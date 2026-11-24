@@ -5,7 +5,10 @@ Todavía no mapea. Saca un patrón de prueba por el proyector: borde de 1 pixel,
 ## Cómo llega al iPad sin pagar a Apple
 
 1. Al subir un cambio a GitHub, un Mac de GitHub compila la app y deja `Mapiko.ipa` sin firmar. Queda en la pestaña Actions del repositorio como artefacto `Mapiko-ipa` y dura 14 días. Desde esta carpeta también se baja con `gh run download --name Mapiko-ipa`.
+   Para compilar sin haber cambiado nada: en GitHub, pestaña Actions > "IPA para el iPad" > Run workflow, o `gh workflow run ipa.yml` desde esta carpeta.
 2. Sideloadly, en Windows, la firma con un Apple ID gratis y la instala por cable.
+
+Los minutos del Mac de GitHub salen de la misma bolsa gratis mensual que todos tus repos privados. Cuando se acaba, GitHub ni arranca la compilación y avisa "recent account payments have failed or your spending limit needs to be increased". Eso pasó en noviembre de 2026: la compilación diaria de Windows de `mangos-tbc-nostalgia` se gastó la bolsa en cuatro días. En github.com/settings/billing se ve cuánto queda y cuándo se reinicia.
 
 ### La primera vez
 

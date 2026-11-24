@@ -10,6 +10,8 @@ on:
       - "Mapiko/Package.swift"
       - "Mapiko/Sources/**"
       - ".github/workflows/ipa.yml"
+      # Cambiar solo la documentación no gasta minutos.
+      - "!**/*.md"
   workflow_dispatch:
 
 # Si se suben dos cambios seguidos, solo se compila el último: los minutos de Mac son contados.
