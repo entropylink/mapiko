@@ -1,0 +1,57 @@
+# Compila la app del iPad en un Mac de GitHub y deja un .ipa SIN FIRMAR para descargar.
+# La firma la pone Sideloadly en Windows con un Apple ID gratis (ver App/LEEME.md).
+name: IPA para el iPad
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App/**"
+      - "Mapiko/Package.swift"
+      - "Mapiko/Sources/**"
+      - ".github/workflows/ipa.yml"
+  workflow_dispatch:
+
+# Si se suben dos cambios seguidos, solo se compila el último: los minutos de Mac son contados.
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Versión de Xcode
+        run: xcodebuild -version
+
+      - name: Generar el proyecto de Xcode
+        run: |
+          brew install xcodegen
+          cd App && xcodegen generate
+
+      - name: Compilar sin firma
+        run: |
+          xcodebuild build \
+            -project App/MapikoApp.xcodeproj \
+            -scheme MapikoApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Empaquetar el .ipa
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MapikoApp.app Payload/
+          zip -qry Mapiko.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mapiko-ipa
+          path: Mapiko.ipa
+          retention-days: 14

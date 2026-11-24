@@ -1,0 +1,9 @@
+{
+  "name": "mapiko-prototipo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pruebas": "node --test pruebas.mjs",
+    "servidor": "node servidor.mjs"
+  }
+}

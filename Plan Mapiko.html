@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Plan Mapiko</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="author" content="Entropy">
+<meta name="description" content="Plan resumido de Mapiko, una app de mapping de proyectores, LEDs y DMX, para que le eches un ojo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,600..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: memo de una columna con un riel de etiquetas a la izquierda; la tabla comparativa, el diagrama y la hoja de ruta usan todo el ancho del contenido.
+   Paleta de entropy.com.mx, solo en oscuro como el sitio. */
+:root {
+  color-scheme: dark;
+  --bg: #101111;
+  --surface: #171818;
+  --ink: #FFFFFF;
+  --text: #ECE3D5;
+  --muted: #B0B0B0;
+  --rule: rgba(176, 176, 176, .18);
+  --accent: #A8D300;
+  --accent-ink: #101111;
+  --accent-soft: rgba(168, 211, 0, .09);
+  --cyan: #00FFFF;
+  --radius: 10px;
+  --font-display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0;
+}
+p, ul, ol, dl, dd, h1, h2, h3 { margin: 0; }
+h1, h2, h3, strong, tbody th { color: var(--ink); }
+a { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: .2em; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+strong { font-weight: 600; }
+
+.wrap { max-width: 62rem; margin-inline: auto; }
+
+/* Encabezado */
+.top { padding-block: 2.5rem 2.25rem; display: flex; flex-direction: column; }
+#graycode { display: block; width: 100%; height: 84px; }
+.band-caption { font-family: var(--font-mono); font-size: .74rem; line-height: 1.5; color: var(--muted); margin-top: .6rem; max-width: 60ch; }
+.eyebrow { font-family: var(--font-mono); font-size: .75rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-top: 2.25rem; }
+h1 {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 122;
+  font-weight: 800;
+  font-size: clamp(3.2rem, 10vw, 5.75rem);
+  line-height: .95;
+  letter-spacing: -.02em;
+  margin-top: .6rem;
+  text-wrap: balance;
+}
+.lede { font-size: clamp(1.12rem, 2.2vw, 1.3rem); line-height: 1.5; max-width: 40rem; margin-top: 1.1rem; text-wrap: pretty; }
+.ask {
+  margin-top: 1.6rem;
+  max-width: 40rem;
+  padding: 1rem 1.15rem;
+  background: var(--accent-soft);
+  border: 1px solid rgba(168, 211, 0, .28);
+  border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem;
+}
+.ask span { flex: 1 1 18rem; }
+.btn {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  text-decoration: none;
+  padding: .6rem 1rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+/* Secciones */
+.sec {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: .75rem 2.5rem;
+  padding-block: 2.75rem;
+  border-top: 1px solid var(--rule);
+}
+.sec-label { font-family: var(--font-mono); font-size: .74rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: .55rem; }
+.sec-body { display: flex; flex-direction: column; gap: 1.15rem; min-width: 0; max-width: 46rem; }
+.sec-body.wide { max-width: none; }
+.sec-body p { max-width: 66ch; text-wrap: pretty; }
+h2 {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 112;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 3.4vw, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+h3 { font-size: 1.05rem; font-weight: 600; line-height: 1.35; }
+.small { font-size: .85rem; color: var(--muted); }
+
+/* En corto */
+.summary { display: grid; gap: 1.1rem; }
+.summary div { display: grid; gap: .2rem; }
+.summary dt { font-family: var(--font-mono); font-size: .74rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+
+/* Tablas */
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; line-height: 1.45; }
+th, td { padding: .72rem .85rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+tbody tr:last-child > * { border-bottom: 0; }
+thead th { font-family: var(--font-mono); font-size: .68rem; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); vertical-align: bottom; }
+tbody th { font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.matrix { min-width: 50rem; }
+.matrix td.c { text-align: center; }
+.matrix tr.ours > * { background: var(--accent-soft); }
+.matrix tr.ours th { color: var(--accent); }
+.fails { min-width: 32rem; }
+.prices { min-width: 36rem; }
+
+/* Marcas de la matriz: forma además de color */
+.m { display: inline-block; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--ink); vertical-align: -.12em; }
+.m.yes { background: var(--ink); }
+.m.part { background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); }
+.m.no { border-color: var(--muted); background: transparent; opacity: .7; }
+.m.unk { border-color: var(--muted); border-style: dashed; background: transparent; }
+.matrix tr.ours .m.yes { background: var(--accent); border-color: var(--accent); }
+.cell-note { display: block; font-size: .76rem; line-height: 1.35; color: var(--muted); margin-top: .25rem; font-weight: 400; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .85rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: .45rem; }
+
+/* Diagrama */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem minmax(0, 1.15fr) 5.5rem minmax(0, 1fr);
+  gap: .75rem 0;
+  align-items: stretch;
+}
+.node { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: .95rem 1rem; display: flex; flex-direction: column; gap: .35rem; }
+.node h3 { font-family: var(--font-display); font-variation-settings: "wdth" 110; font-weight: 700; font-size: 1.02rem; }
+.node p { font-size: .88rem; color: var(--muted); line-height: 1.45; }
+.node.main { border: 2px solid var(--accent); }
+.node.backup { grid-column: 3; border-style: dashed; border-color: rgba(176, 176, 176, .45); }
+.node .role { font-family: var(--font-mono); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; padding-inline: .35rem; text-align: center; font-family: var(--font-mono); font-size: .66rem; line-height: 1.35; color: var(--muted); }
+.link .arrow { font-family: var(--font-body); font-size: 1.35rem; line-height: 1; color: var(--cyan); }
+.up-link { grid-column: 3; display: flex; justify-content: center; align-items: center; gap: .5rem; font-family: var(--font-mono); font-size: .66rem; color: var(--muted); }
+.up-link .arrow { font-family: var(--font-body); font-size: 1.2rem; color: var(--cyan); }
+
+/* Cifras de la barra de calidad */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.stat { padding: 1.1rem 1.15rem; display: flex; flex-direction: column; gap: .35rem; }
+.stat + .stat { border-left: 1px solid var(--rule); }
+.stat b { font-family: var(--font-display); font-variation-settings: "wdth" 118; font-weight: 800; font-size: 2rem; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.stat span { font-size: .88rem; color: var(--muted); line-height: 1.45; }
+
+ul.plain { padding-left: 1.15rem; display: grid; gap: .5rem; }
+ul.plain li::marker { color: var(--accent); }
+
+/* Fases */
+.phases { list-style: none; padding: 0; display: grid; }
+.phases li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0 1rem; padding-block: 1.15rem; border-top: 1px solid var(--rule); }
+.phases li:first-child { border-top: 0; padding-top: .25rem; }
+.ph-num { font-family: var(--font-display); font-variation-settings: "wdth" 122; font-weight: 800; font-size: 2rem; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.phases li.now .ph-num { color: var(--accent); }
+.ph-body { display: flex; flex-direction: column; gap: .35rem; }
+.tag { display: inline-block; font-family: var(--font-mono); font-size: .64rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid currentColor; border-radius: 4px; padding: .05rem .4rem; margin-left: .45rem; vertical-align: .18em; white-space: nowrap; }
+.ph-done { font-size: .9rem; color: var(--muted); line-height: 1.5; }
+.ph-done .k { font-family: var(--font-mono); font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--cyan); margin-right: .45rem; }
+
+/* Decisiones */
+.decisions { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.decisions li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: 0 .85rem; padding: 1rem 1.15rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.d-num { font-family: var(--font-display); font-variation-settings: "wdth" 120; font-weight: 800; font-size: 1.6rem; line-height: 1.05; color: var(--accent); font-variant-numeric: tabular-nums; }
+.d-body { display: flex; flex-direction: column; gap: .3rem; }
+.d-body strong { font-size: 1.02rem; line-height: 1.4; }
+.d-body p { font-size: .92rem; color: var(--muted); line-height: 1.5; }
+.reply { font-family: var(--font-mono); font-size: .84rem; background: var(--surface); border: 1px dashed rgba(176, 176, 176, .35); border-radius: var(--radius); padding: .7rem .9rem; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 2rem 3rem; font-family: var(--font-mono); font-size: .76rem; line-height: 1.6; color: var(--muted); }
+footer p { max-width: 70ch; }
+
+@media (max-width: 760px) {
+  .sec { grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-block: 2.1rem; }
+  .sec-label { padding-top: 0; }
+  .flow { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .link { flex-direction: row; padding-block: .35rem; gap: .6rem; }
+  .link .arrow { transform: rotate(90deg); }
+  .node.backup, .up-link { grid-column: auto; }
+  .stats { grid-template-columns: minmax(0, 1fr); }
+  .stat + .stat { border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 420px) {
+  .phases li { grid-template-columns: 2.25rem minmax(0, 1fr); gap: 0 .75rem; }
+  .ph-num { font-size: 1.6rem; }
+  .decisions li { grid-template-columns: 1.75rem minmax(0, 1fr); padding: .9rem; }
+}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <canvas id="graycode" aria-hidden="true"></canvas>
+  <p class="band-caption">La franja de arriba es un patrón Gray code de verdad. Es lo que Mapiko proyectaría para que la cámara del celular encuentre cada píxel del proyector.</p>
+  <p class="eyebrow">Para que le eches un ojo · 24 de octubre de 2026</p>
+  <h1>Mapiko</h1>
+  <p class="lede">Es una app para hacer mapping de proyectores, LEDs y DMX desde un solo lugar. Usa la cámara del celular y AI para ahorrarnos horas de montaje, y está pensada para que, si algo falla, el show siga.</p>
+  <div class="ask">
+    <span>Nada más necesito que me digas qué te parecen cinco decisiones. Están hasta abajo, numeradas, para que me contestes rápido.</span>
+    <a class="btn" href="#decisiones">Ver las decisiones</a>
+  </div>
+</header>
+
+<main>
+
+<section class="sec" aria-labelledby="corto">
+  <p class="sec-label">En corto</p>
+  <div class="sec-body">
+    <h2 id="corto">La idea en corto</h2>
+    <dl class="summary">
+      <div>
+        <dt>El hueco</dt>
+        <dd>Entre las apps de celular de una sola salida (unos US$20 al año) y Resolume o MadMapper (€400 a €800) no hay nada que junte varias salidas, blending y DMX y que además funcione en iPad y celular. Y la calibración automática con cámara solo la tienen sistemas carísimos como disguise.</dd>
+      </div>
+      <div>
+        <dt>La idea</dt>
+        <dd>La PC o la Mac saca el show. El iPad y el celular sirven de control remoto, cámara para calibrar y escáner de LEDs. Proyección, LEDs y DMX quedan en la misma escena.</dd>
+      </div>
+      <div>
+        <dt>Por dónde empezar</dt>
+        <dd>Una herramienta gratis para diagnosticar la red y los LEDs, el Show Doctor, que sirve en cualquier evento. Luego, el escáner de LEDs con el celular, que hoy no tiene ninguna herramienta profesional.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="hueco">
+  <p class="sec-label">El mercado</p>
+  <div class="sec-body wide">
+    <h2 id="hueco">Nadie tiene todo junto a un precio razonable</h2>
+    <p>Revisé lo que usan hoy los profesionales. La autocalibración con cámara empieza en TouchDesigner Pro y en los sistemas enterprise, igual que el respaldo automático, que solo traen disguise y Pixera. Y ninguna herramienta profesional corre en iPad o celular.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="m yes"></i>Sí</span>
+      <span><i class="m part"></i>A medias</span>
+      <span><i class="m no"></i>No</span>
+      <span><i class="m unk"></i>Sin dato</span>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th scope="col">Herramienta</th>
+            <th scope="col">Precio</th>
+            <th scope="col">Varias salidas y blending</th>
+            <th scope="col">LEDs y DMX</th>
+            <th scope="col">Autocalibración con cámara</th>
+            <th scope="col">Respaldo automático</th>
+            <th scope="col">iPad y celular</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Apps móviles<span class="cell-note">Lazy Lighting, ProMapper</span></th>
+            <td class="num">US$20/año<span class="cell-note">o US$130 de por vida</span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m part" role="img" aria-label="A medias"></span><span class="cell-note">Una salida</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Resolume Arena</th>
+            <td class="num">€799</td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m part" role="img" aria-label="A medias"></span><span class="cell-note">Solo Art-Net</span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+          </tr>
+          <tr>
+            <th scope="row">MadMapper 6</th>
+            <td class="num">€399<span class="cell-note">o €39 al mes</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m part" role="img" aria-label="A medias"></span><span class="cell-note">1 cámara con 1 proyector</span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+          </tr>
+          <tr>
+            <th scope="row">TouchDesigner Pro</th>
+            <td class="num">US$2,200</td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Lo armas tú</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Con VIOSO o Scalable</span></td>
+            <td class="c"><span class="m unk" role="img" aria-label="Sin dato"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+          </tr>
+          <tr>
+            <th scope="row">disguise</th>
+            <td class="num">US$1,500/año<span class="cell-note">más servidores, por cotización</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">OmniCal</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m no" role="img" aria-label="No"></span></td>
+          </tr>
+          <tr class="ours">
+            <th scope="row">Mapiko</th>
+            <td class="num">≈US$449<span class="cell-note">por validar</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Art-Net 4, sACN y DDP</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Con el celular</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Respaldo incluido</span></td>
+            <td class="c"><span class="m yes" role="img" aria-label="Sí"></span><span class="cell-note">Control, cámara y escáner</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Precios publicados a octubre de 2026. El de Mapiko todavía hay que validarlo.</p>
+    <p>Tampoco hay nada profesional para ubicar LEDs con la cámara, solo proyectos de hobby como MariMapper o la webcam de xLights. Y nadie junta proyección con LEDs. Hasta el art car Titanic's End de Burning Man maneja sus 128,000 LEDs en un programa y la proyección en otro.</p>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="funciona">
+  <p class="sec-label">Cómo funciona</p>
+  <div class="sec-body wide">
+    <h2 id="funciona">La compu saca el show y el celular lo prepara</h2>
+    <div class="flow">
+      <div class="node">
+        <span class="role">Prepara y controla</span>
+        <h3>iPad y celular</h3>
+        <p>Control remoto, cámara para calibrar, escáner de LEDs y previz.</p>
+      </div>
+      <div class="link"><span class="arrow" aria-hidden="true">→</span><span>Canal cifrado, emparejado por QR</span></div>
+      <div class="node main">
+        <span class="role">Saca el show</span>
+        <h3>Nodo de render · PC o Mac</h3>
+        <p>Reproduce el video, hace warp y blending, y calcula el color de cada LED y cada fixture desde el mismo canvas.</p>
+      </div>
+      <div class="link"><span class="arrow" aria-hidden="true">→</span><span>HDMI · Art-Net · sACN · DDP</span></div>
+      <div class="node">
+        <span class="role">Salida</span>
+        <h3>Proyectores, LEDs y DMX</h3>
+        <p>Muros LED, cinta de píxeles, controladores y fixtures.</p>
+      </div>
+      <div class="up-link"><span class="arrow" aria-hidden="true">↑</span><span>Toma la salida si la principal se cae</span></div>
+      <div class="node backup">
+        <span class="role">Respaldo</span>
+        <h3>Nodo de respaldo</h3>
+        <p>Viene incluido en cada licencia y corre en una computadora común.</p>
+      </div>
+    </div>
+    <p>¿Por qué no sacar el show desde el celular? Porque iOS corta la red como 30 segundos después de bloquear la pantalla, y Apple ya dijo en 2026 que no hay forma de evitarlo. Además, la pantalla externa del iPad no recibe toques. Para gigs chicos sí habrá un modo de una sola salida en iPad o celular, siempre con la app abierta y nunca como única fuente de DMX.</p>
+    <p>Para art cars, Mapiko también puede guardar el show de LEDs adentro del controlador. Si la laptop se muere, el carro sigue prendido.</p>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="falla">
+  <p class="sec-label">Confiabilidad</p>
+  <div class="sec-body wide">
+    <h2 id="falla">Si algo truena, el show sigue</h2>
+    <p>Cero errores no existe en ningún software. MadMapper lleva años arreglando crashes, TouchDesigner tuvo un bug que hacía que los controladores PixLite rechazaran la señal, y en Dreamstate 2025 un muro LED se puso azul porque los láseres estaban en la misma red. Lo que sí podemos asegurar es que ninguna falla sola apague la salida, que ninguna pase sin que te enteres y que todas queden registradas para poder reproducirlas.</p>
+    <div class="table-wrap">
+      <table class="fails">
+        <thead>
+          <tr><th scope="col">Si pasa esto</th><th scope="col">Qué hace Mapiko</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Truena la interfaz o se desconecta el iPad</th><td>La salida ni se entera y la interfaz se reinicia sola.</td></tr>
+          <tr><th scope="row">Se traba la AI</th><td>Se cambia sola a contenido de respaldo en 3 frames o menos.</td></tr>
+          <tr><th scope="row">Alguien conecta láseres a la red del show</th><td>Avisa con la IP de origen antes de que el conflicto se vea, y filtra por universo.</td></tr>
+          <tr><th scope="row">Un proyector pierde el HDMI</th><td>Al reconectar recupera su warp, porque cada salida se reconoce por su EDID y no por el número de pantalla.</td></tr>
+          <tr><th scope="row">Vence la licencia o se adelanta el reloj</th><td>Nada durante el show.</td></tr>
+          <tr><th scope="row">Se daña el archivo del show</th><td>Abre en modo seguro o con la versión anterior.</td></tr>
+          <tr><th scope="row">Se muere la computadora principal</th><td>El nodo de respaldo toma los LEDs sin que se note y el video en 2 segundos o menos.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>La prueba que pasa cada versión antes de salir</h3>
+    <div class="stats">
+      <div class="stat"><b>72 h</b><span>seguidas sin un frame negro, matando procesos y desconectando cables a propósito.</span></div>
+      <div class="stat"><b>24 h</b><span>de pruebas con datos basura para cada lector de archivos y de red.</span></div>
+      <div class="stat"><b>500</b><span>veces conectando y desconectando el proyector sin perder un solo warp.</span></div>
+    </div>
+    <h3>Lo que no vamos a prometer</h3>
+    <ul class="plain">
+      <li>Calibrar de día o al atardecer. Se calibra de noche.</li>
+      <li>Seguir un art car en movimiento con proyectores fijos. Lo que sí funciona es montar los proyectores en el carro.</li>
+      <li>Quitarle color a superficies oscuras o muy saturadas. Un proyector no puede restar luz.</li>
+      <li>Generar UVs listas para diseñar contenido. Eso sigue siendo trabajo a mano, con ida y vuelta a Blender.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="fases">
+  <p class="sec-label">El plan</p>
+  <div class="sec-body wide">
+    <h2 id="fases">Cómo lo armaríamos, paso a paso</h2>
+    <p>Son nueve fases. Cada una sirve sola en el siguiente evento y deja lista la base para la que sigue. Ninguna cuenta como terminada hasta que pasa su prueba.</p>
+    <ol class="phases">
+      <li class="now">
+        <span class="ph-num">1</span>
+        <div class="ph-body">
+          <h3>Show Doctor <span class="tag">Gratis · empezamos aquí</span></h3>
+          <p>Encuentra los controladores, te dice quién manda cada universo y desde qué IP, detecta conflictos y errores de patch, y saca Art-Net 4, sACN y DDP como dice el estándar. Trae calculadora de energía e inyección.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Manda 512 universos sACN durante 1 hora a un PixLite sin perder un paquete, avisa de problemas en 3 segundos o menos y ya la usamos en 3 eventos reales.</p>
+        </div>
+      </li>
+      <li class="now">
+        <span class="ph-num">2</span>
+        <div class="ph-body">
+          <h3>Escáner de LEDs con el celular</h3>
+          <p>Ubica cada LED en 3D con la cámara, en medidas reales, y lo exporta a WLED, xLights y Pixelblaze.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Con 1,000 LEDs sobre una forma 3D, encuentra el 99.5% o más con error mediano de 1 cm o menos, en 3 minutos o menos.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">3</span>
+        <div class="ph-body">
+          <h3>Nodo de render en Windows</h3>
+          <p>Warp, blending, máscaras, video HAP y LEDs desde el mismo canvas, con retención del último frame y licencia que funciona sin internet.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Aguanta 72 horas con fallas provocadas y cero frames negros, y reproduce video 4K a 60 fps sin cortes en una tarjeta de gama media (RTX 3060 Ti).</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">4</span>
+        <div class="ph-body">
+          <h3>Control desde iPad y celular</h3>
+          <p>Emparejas con un QR, ajustas el warp en vivo caminando el venue y ves la salud del show en un tablero.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Funciona sin internet, rechaza el 100% de los dispositivos que no emparejaste y un punto de warp se ve en el proyector en 100 ms o menos.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">5</span>
+        <div class="ph-body">
+          <h3>Autocalibración con cámara</h3>
+          <p>Patrones Gray code, cálculo de la posición de cada proyector, blending automático, aviso de calentamiento y detección de drift.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Error menor a 1 píxel, y 4 proyectores calibrados en 20 minutos o menos. A mano son como 2 horas.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">6</span>
+        <div class="ph-body">
+          <h3>AI para contenido</h3>
+          <p>Mapas de cada superficie para generar en ComfyUI contenido que respete la geometría, más loops, recorte con alfa y respaldo automático si la AI se traba.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>El contenido se sale de la superficie 2 px o menos, y si la AI se muere el respaldo entra en 3 frames o menos.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">7</span>
+        <div class="ph-body">
+          <h3>Timecode, consolas y respaldo</h3>
+          <p>LTC, MIDI, Ableton Link, Pro DJ Link y consolas de iluminación, más un nodo de respaldo listo para entrar.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Sigue el timecode a ±1 frame durante 2 horas, y si le cortas la luz al nodo principal el respaldo toma el video en 2 segundos o menos.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">8</span>
+        <div class="ph-body">
+          <h3>Previz y propuestas</h3>
+          <p>Del escaneo con el celular a renders, lúmenes, energía, combustible y lista de equipo para cotizar o pedir grants.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>Arma una propuesta completa en 1 hora o menos, con cálculos de proyección dentro de 5% de la calculadora del fabricante.</p>
+        </div>
+      </li>
+      <li>
+        <span class="ph-num">9</span>
+        <div class="ph-body">
+          <h3>Más plataformas</h3>
+          <p>Nodo en Mac, nodo ligero en iPad, iPhone y Android, genlock y Sig-Net, el sucesor de Art-Net con autenticación.</p>
+          <p class="ph-done"><span class="k">Lista cuando</span>El nodo Mac pasa la misma prueba de 72 horas y el nodo ligero aguanta 8 horas sin perder frames.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="negocio">
+  <p class="sec-label">Negocio</p>
+  <div class="sec-body wide">
+    <h2 id="negocio">Cómo ganaríamos dinero</h2>
+    <p>La gente ya está harta de las suscripciones. En 2025 disguise canceló sus licencias viejas y desde 2026 Pixera cobra un paquete de actualización obligatorio. Mi idea es copiar el modelo de Resolume, que a la gente le late. Pagas una vez por computadora y te llevas 12 meses de actualizaciones.</p>
+    <div class="table-wrap">
+      <table class="prices">
+        <thead>
+          <tr><th scope="col">Plan</th><th scope="col">Precio (por validar)</th><th scope="col">Qué trae</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Mapiko Tools</th><td class="num">Gratis</td><td>Show Doctor y escáner de LEDs hasta 2 universos. Nunca pone marca de agua en la salida.</td></tr>
+          <tr><th scope="row">Mapiko Node</th><td class="num">≈US$449 una vez<span class="cell-note">updates ≈US$179/año</span></td><td>Por computadora. Universos ilimitados, autocalibración, escáner y una licencia de respaldo.</td></tr>
+          <tr><th scope="row">Temporada</th><td class="num">≈US$49 al mes</td><td>Lo mismo que Node, sin renovación automática. Para giras o la temporada en la playa.</td></tr>
+          <tr><th scope="row">App de iPad y celular</th><td class="num">Gratis</td><td>Control, cámara y escáner. Lo de pago corre en la computadora.</td></tr>
+          <tr><th scope="row">Nodo ligero móvil</th><td class="num">≈US$79</td><td>Se compra dentro de la app. Una salida de video y Art-Net o sACN desde el dispositivo.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Con eso quedamos arriba de MadMapper (€399), abajo de Resolume Arena (€799) y muy abajo de TouchDesigner Pro (US$2,200), que es lo mínimo que hoy pagas por autocalibración. Antes de amarrar precios, los platicamos con 10 a 20 colegas.</p>
+    <p class="small">Apple obliga a vender dentro de la app todo lo que se desbloquea en iOS. Por eso la app del celular es gratis y lo de pago corre en la computadora.</p>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="riesgos">
+  <p class="sec-label">Riesgos</p>
+  <div class="sec-body">
+    <h2 id="riesgos">Lo que puede salir mal</h2>
+    <ul class="plain">
+      <li>Lo que sabemos de las quejas de los usuarios está flaco. No pude leer Reddit ni el foro de Resolume, y varias cifras vienen de los mismos fabricantes.</li>
+      <li>Hay licencias que confirmar antes de programar: NDI en celular, Pro DJ Link (no tiene SDK oficial) y Ableton Link (es GPL o hay que pagar una licencia).</li>
+      <li>Apple pide un permiso especial para multicast. Se pide con un formulario, así que conviene tramitarlo desde la fase 1.</li>
+      <li>La competencia mete AI cada trimestre. Nada más en 2026, Resolume sacó servidores para que una AI arme composiciones, recorte de fondo y efectos de profundidad. Lo nuestro es el montaje con cámara, la confiabilidad y el precio, que cuestan más trabajo copiar.</li>
+      <li>La librería gráfica que usaríamos (wgpu) saca una versión incompatible cada 3 meses. La dejamos fija y actualizamos entre temporadas, nunca a media gira.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="decisiones" aria-labelledby="decide">
+  <p class="sec-label">Tu opinión</p>
+  <div class="sec-body">
+    <h2 id="decide">Lo que necesito que me digas</h2>
+    <p class="reply">Contéstame con el número y sí, no o qué cambiarías. Algo como: 1 sí, 2 sí, 3 lo cambiaría por…</p>
+    <ol class="decisions">
+      <li>
+        <span class="d-num">1</span>
+        <div class="d-body">
+          <strong>Empezar por el Show Doctor gratis y el escáner de LEDs.</strong>
+          <p>Sirven en cualquier evento, tienen poco riesgo técnico y nos traen usuarios. La autocalibración llega en la fase 5, cuando el motor ya aguante golpes.</p>
+        </div>
+      </li>
+      <li>
+        <span class="d-num">2</span>
+        <div class="d-body">
+          <strong>La compu saca el show; el iPad y el celular lo controlan y lo preparan. Windows primero.</strong>
+          <p>Es lo que dejan hacer iOS y Android, y Windows con NVIDIA es donde corren los shows grandes y la AI local.</p>
+        </div>
+      </li>
+      <li>
+        <span class="d-num">3</span>
+        <div class="d-body">
+          <strong>Motor propio en Rust, sin Unity ni Unreal.</strong>
+          <p>Unreal cobra 5% de lo que ganes arriba de US$1M y Unity US$2,310 por asiento al año. Además, Rust evita toda una familia de crashes de memoria.</p>
+        </div>
+      </li>
+      <li>
+        <span class="d-num">4</span>
+        <div class="d-body">
+          <strong>Licencia perpetua por computadora, con respaldo incluido y sin cobrar por universo.</strong>
+          <p>Le pega a las dos quejas que más se repiten: las suscripciones y no poder pagar una segunda máquina. Los precios exactos los validamos con colegas.</p>
+        </div>
+      </li>
+      <li>
+        <span class="d-num">5</span>
+        <div class="d-body">
+          <strong>No prometer lo que hoy no funciona.</strong>
+          <p>Calibrar de día y seguir art cars en movimiento se quedan fuera. Si lo prometemos y falla en campo, nos quemamos.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>Esto es el resumen de una investigación del 24 de octubre de 2026 con 102 fuentes. Si quieres el detalle de algo, te paso el informe completo.</p>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  var canvas = document.getElementById("graycode");
+  if (!canvas || !canvas.getContext) return;
+  var BITS = 7;
+
+  function draw() {
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--cyan").trim() || "#00FFFF";
+    var n = 1 << BITS, rowH = h / BITS, gap = 2;
+    for (var b = 0; b < BITS; b++) {
+      var shift = BITS - 1 - b, start = -1;
+      for (var i = 0; i <= n; i++) {
+        var on = i < n && (((i ^ (i >> 1)) >> shift) & 1);
+        if (on && start < 0) start = i;
+        if (!on && start >= 0) {
+          var x0 = Math.round(start * w / n), x1 = Math.round(i * w / n);
+          ctx.fillRect(x0, b * rowH, x1 - x0, rowH - gap);
+          start = -1;
+        }
+      }
+    }
+  }
+
+  draw();
+  if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
+  else window.addEventListener("resize", draw);
+})();
+</script>
+
+</body>
+
+</html>

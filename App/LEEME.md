@@ -1,0 +1,36 @@
+# App del iPad: prueba de la Fase 0
+
+Todavía no mapea. Saca un patrón de prueba por el proyector: borde de 1 pixel, rejilla cada 120 pixeles, cruz al centro, la resolución real y un cuadro verde que da una vuelta cada 4 segundos. En el iPad muestra lo que dice el sistema de esa salida, la temperatura, si hay texturas BC y si `MapikoCore` funciona.
+
+## Cómo llega al iPad sin pagar a Apple
+
+1. Al subir un cambio a GitHub, un Mac de GitHub compila la app y deja `Mapiko.ipa` sin firmar. Queda en la pestaña Actions del repositorio como artefacto `Mapiko-ipa` y dura 14 días. Desde esta carpeta también se baja con `gh run download --name Mapiko-ipa`.
+2. Sideloadly, en Windows, la firma con un Apple ID gratis y la instala por cable.
+
+### La primera vez
+
+1. En Windows instala iTunes e iCloud **de la página de Apple**, no los de Microsoft Store. Luego instala Sideloadly desde [sideloadly.io](https://sideloadly.io/), que tiene los enlaces a los tres.
+2. Crea un Apple ID gratis solo para esto y no uses el tuyo. Sideloadly te pide la contraseña, y Apple ha bloqueado cuentas gratis que firman apps (en otoño de 2026 hubo varios casos).
+3. Conecta el iPad por USB-C y toca "Confiar" en el iPad.
+4. En Sideloadly arrastra `Mapiko.ipa`, escribe el Apple ID nuevo y dale Start.
+5. En el iPad activa Ajustes > Privacidad y seguridad > Modo de desarrollador. El iPad se reinicia.
+6. En Ajustes > General > VPN y gestión de dispositivos, confía en el perfil del Apple ID nuevo.
+
+### Lo que hay que saber
+
+- **La firma gratis dura 7 días.** Después la app ya no abre hasta volver a firmarla con Sideloadly. Su renovación automática lo hace sola si la PC está prendida. Antes de usarla en algo que importe, vuelve a firmarla el día anterior.
+- El Apple ID gratis permite 3 apps instaladas así a la vez y 10 identificadores de app nuevos por semana.
+- Si Sideloadly da el error `0xe8008024` ("banned provisioning profile"), crea otro Apple ID gratis.
+- Mientras dure la Fase 0, no actualices el iPad a iPadOS 27: cambia la forma de pedir la pantalla externa, y esta app está hecha para iPadOS 26.
+
+## Las pruebas
+
+Conecta el hub al proyector por HDMI y a la corriente, y abre la app.
+
+1. **Salida limpia.** El proyector debe mostrar el patrón con el borde blanco completo en los cuatro lados. Si falta un lado, apaga el sobrebarrido (overscan) en el menú del Epson. Anota los "Modos que ofrece".
+2. **Si el proyector muestra la pantalla del iPad** en vez del patrón, activa la duplicación de pantalla en Ajustes > Pantalla y brillo y vuelve a abrir la app.
+3. **Texturas BC.** Anota el sí o no; decide si algún día entra HAP.
+4. **Algo sale mal.** Con el patrón en el proyector, bloquea el iPad y luego cambia de app. Anota qué ve el público: negro, imagen congelada o la pantalla del iPad.
+5. **Resistencia.** Deja el patrón 30 minutos conectado a corriente. El cuadro verde no debe brincar. Anota la temperatura al final.
+
+La prueba de varios videos HEVC queda para la siguiente versión. Anota los resultados en `pruebas/fase-0.md` o mándame una foto de la pantalla del iPad y otra de la pared.

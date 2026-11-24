@@ -1,0 +1,14 @@
+# Swift y Xcode
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+build/
+Payload/
+*.ipa
+
+# Node
+node_modules/
+
+# Ajustes locales de Claude Code
+.claude/

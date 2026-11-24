@@ -1,0 +1,21 @@
+# Mapiko (paquete Swift)
+
+Por ahora solo trae `MapikoCore`: las matemáticas del mapeo, portadas de `prototipo/geometria.js`, en Swift puro sin nada de Apple. Por eso compila y se prueba en Windows.
+
+## Correr las pruebas en Windows
+
+Necesita Swift 6.4.3 para Windows (instalado con `winget install --id Swift.Toolchain -e`) y Visual Studio con las herramientas de C++.
+
+En una terminal nueva, dentro de esta carpeta:
+
+```bash
+swift test
+```
+
+Son las mismas 12 pruebas de `prototipo/pruebas.mjs`.
+
+El aviso `unable to create symbolic link` es inofensivo: Windows no deja crear el enlace `.build/debug` sin el Modo de desarrollador. Si molesta, se quita activándolo en Configuración > Privacidad y seguridad > Para programadores.
+
+## Lo que sigue
+
+Los módulos `MapikoRender`, `MapikoMedia`, `MapikoIO` y `MapikoApp` dependen de Metal, AVFoundation y CoreMIDI, así que esos se compilan en la nube, no en Windows. La app de prueba del iPad vive en `../App` y ya usa `MapikoCore`.
