@@ -200,7 +200,7 @@ final class Motor {
                 videos.insert(nombre)
                 t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
-                let clave = MotorISF.clave(c.id, efecto: false)
+                let clave = MotorISF.clave(c.id, efecto: false, ruta: ruta)
                 estados.insert(clave)
                 t = isf.textura(ruta, clave: clave, parametros: c.parametros, entrada: nil, tamano: tamano,
                                 revision: revision, hora: hora, comandos: comandos).map { ($0, true) }
@@ -208,7 +208,7 @@ final class Motor {
                 break
             }
             if let ruta = c.efecto, let base = t {
-                let clave = MotorISF.clave(c.id, efecto: true)
+                let clave = MotorISF.clave(c.id, efecto: true, ruta: ruta)
                 estados.insert(clave)
                 // Mientras el efecto compila se ve el contenido sin él.
                 if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto,

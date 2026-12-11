@@ -130,9 +130,11 @@ final class MotorISF {
         negro = n
     }
 
-    /// La clave del estado de una superficie: su contenido y su efecto llevan cada uno el suyo.
-    static func clave(_ id: Int, efecto: Bool) -> String {
-        "\(id) \(efecto ? "efecto" : "contenido")"
+    /// La clave del estado de un shader en una superficie: su contenido y su efecto llevan cada uno el suyo.
+    /// Lleva el archivo para que, en un fundido entre dos shaders, el que sale siga con su tiempo y su cuadro
+    /// anterior. La copia que sale en un fundido (id negativo) usa la clave de su superficie.
+    static func clave(_ id: Int, efecto: Bool, ruta: String) -> String {
+        "\(id < 0 ? -id - 1 : id) \(efecto ? "efecto" : "contenido") \(ruta)"
     }
 
     /// Un botón (entrada "event"): vale verdadero en el siguiente cuadro y luego vuelve a falso.

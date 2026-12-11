@@ -29,15 +29,24 @@ struct PanelDelIPad: View {
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
+                // En modo show la geometría no se toca.
                 EditorDeMapeo()
+                    .disabled(proyecto.show.modoShow)
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(white: 0.08))
                 Divider()
-                lista
-                    .frame(width: 360)
+                Group {
+                    if proyecto.show.modoShow {
+                        PanelDelShow()
+                    } else {
+                        lista
+                    }
+                }
+                .frame(width: 360)
             }
-            .navigationTitle("Mapiko")
+            .task { EntradaMIDI.compartido.arrancar() }
+            .navigationTitle(proyecto.show.modoShow ? "Mapiko · modo show" : "Mapiko")
             .navigationBarTitleDisplayMode(.inline)
             // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
             .fileImporter(isPresented: $importando, allowedContentTypes: [.data, .folder], allowsMultipleSelection: true) { resultado in
@@ -151,6 +160,7 @@ struct PanelDelIPad: View {
                 Toggle("Ver el contenido en el iPad", isOn: $proyecto.vistaPrevia)
                 Toggle("Soldar esquinas", isOn: $proyecto.soldar)
             }
+            SeccionDeCues()
             fotoDeFondo
             show
             medicion

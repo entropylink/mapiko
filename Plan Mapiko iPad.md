@@ -267,6 +267,16 @@ La parte "profesional como MadMapper".
 
 **Criterio de salida:** un show de 10 cues corre completo con un controlador MIDI, y la prueba de recalibrar pasa.
 
+**Estado:** la primera mitad está escrita; le falta probarla en el iPad con un controlador.
+
+- **Cues, fundidos y MIDI:** en `MapikoCore/Show.swift`, probados en Windows. La prueba de recalibrar es una de ellas y pasa.
+- **En la app:**
+  - sección "Cues" y modo show con GO, Atrás, Apagón, Congelar, cues, opacidades y Aprender MIDI;
+  - el show se reanuda al abrir;
+  - la entrada MIDI escucha todo lo conectado.
+
+Falta la segunda mitad: audio reactivo, vigilancia de calor y memoria, y la guía del operador.
+
 ### Fase 6. Endurecimiento y beta (3 a 4 semanas)
 
 - Las ocho pruebas de la tabla de arriba, completas, con resultados escritos.

@@ -139,6 +139,22 @@ final class Proyecto {
     /// La resolución del proyector conectado, para escalar un show que llega de otro lado.
     @ObservationIgnored private var pantalla: CGSize?
 
+    /// Los cues, el MIDI y en qué cue va el show (show.json).
+    private(set) var show = Show()
+    /// Todo en negro, sin tocar el mapeo.
+    var apagon = false
+    /// El proyector se queda con el último cuadro.
+    var congelado = false
+    /// "Aprender MIDI": tocar un control del show lo elige, y el siguiente control MIDI que se mueva queda asignado.
+    var aprendiendoMIDI = false
+    /// El control del show que espera su control MIDI.
+    var porAprender: AccionMIDI?
+    /// El fundido en curso: cómo se veía cada superficie al empezar, cuándo empezó y cuántos segundos dura.
+    @ObservationIgnored private var transicion: (desde: [Int: EstadoDeCapa], inicio: CFTimeInterval, duracion: Double)?
+    /// Cuándo se entró al cue actual, para pasar solo al siguiente.
+    @ObservationIgnored private(set) var entradaAlCue = CACurrentMediaTime()
+    @ObservationIgnored private var despachador = DespachadorMIDI()
+
     @ObservationIgnored private var historial = Historial<Mapeo>()
     private(set) var puedeDeshacer = false
     private(set) var puedeRehacer = false
@@ -154,10 +170,20 @@ final class Proyecto {
 
     static var carpeta: URL { URL.documentsDirectory.appending(path: "Proyecto.mapiko", directoryHint: .isDirectory) }
     static var archivo: URL { carpeta.appending(path: "mapeo.json") }
+    static var archivoDelShow: URL { carpeta.appending(path: "show.json") }
     static var carpetaDeMedios: URL { carpeta.appending(path: "medios", directoryHint: .isDirectory) }
     static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
-    /// Los shaders que trae la app.
-    static let incluidos: [ShaderIncluido] = {
+    /// Los shaders que trae la app. Se leen la primera vez que se piden.
+    static var incluidos: [ShaderIncluido] {
+        if let l = listaDeIncluidos { return l }
+        let l = leerIncluidos()
+        listaDeIncluidos = l
+        return l
+    }
+
+    private static var listaDeIncluidos: [ShaderIncluido]?
+
+    private static func leerIncluidos() -> [ShaderIncluido] {
         let fm = FileManager.default
         func lista(_ c: URL?) -> [String] {
             (c.flatMap { try? fm.contentsOfDirectory(atPath: $0.path(percentEncoded: false)) } ?? []).sorted()
@@ -178,7 +204,7 @@ final class Proyecto {
             r.append(ShaderIncluido(nombre: n, fs: carpeta.appending(path: fs), carpeta: carpeta, efecto: efecto(carpeta.appending(path: fs))))
         }
         return r
-    }()
+    }
     static var archivoDeFondo: URL { carpeta.appending(path: "fondo.jpg") }
     static var carpetaDeVersiones: URL { carpeta.appending(path: "versiones", directoryHint: .isDirectory) }
     /// Al abrir otro show, el de ahora se pasa aquí entero, para no perder nada.
@@ -192,6 +218,13 @@ final class Proyecto {
         cargar()
         // Al abrir la app queda una versión de cómo estaba todo, para poder volver a ella.
         guardarVersion(siCambio: true)
+        // Los cues con duración pasan solos al siguiente.
+        Task { [self] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(100))
+                avanzarSolo()
+            }
+        }
     }
 
     /// Lee todo de la carpeta del proyecto. Si no hay mapeo.json, o no se entiende, se queda el mapeo de ahora.
@@ -206,6 +239,19 @@ final class Proyecto {
                 registro.error("mapeo.json ilegible, se empieza de cero: \(error.localizedDescription, privacy: .public)")
             }
         }
+        // El mapeo ya quedó como el último cue: el show se reanuda donde iba, en modo show si estaba en él.
+        show = Show()
+        if let datos = try? Data(contentsOf: Self.archivoDelShow) {
+            do {
+                show = try JSONDecoder().decode(Show.self, from: datos)
+            } catch {
+                registro.error("show.json ilegible, se empieza sin cues: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        transicion = nil
+        apagon = false
+        congelado = false
+        entradaAlCue = CACurrentMediaTime()
         seleccion = mapeo.capas.last.map { Toque($0.id) }
         fondo = UIImage(contentsOfFile: Self.archivoDeFondo.path(percentEncoded: false))
         leerMedios()
@@ -662,6 +708,112 @@ final class Proyecto {
             throw Falla("En \(nombre) no hay ningún archivo .fs: un shader ISF o un Material de MadMapper lleva uno.")
         }
         return fs.map { "shaders/\(nombre)/\($0)" }
+    }
+
+    // MARK: Cues y modo show
+
+    /// Todo cambio a los cues pasa por aquí, y se escribe show.json.
+    func cambiarShow(_ cambio: (inout Show) -> Void) {
+        cambio(&show)
+        do {
+            try JSONEncoder().encode(show).write(to: Self.archivoDelShow, options: .atomic)
+        } catch {
+            registro.error("no se pudo guardar el show: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Guarda cómo se ve todo ahora en un cue nuevo, después del actual, y lo deja como actual.
+    func guardarCue() {
+        cambiarShow { s in
+            s.actual = s.capturar(mapeo)
+        }
+        entradaAlCue = CACurrentMediaTime()
+    }
+
+    /// Entra a un cue: pone lo suyo en el mapeo (se puede deshacer, como cualquier cambio) y funde desde lo que
+    /// se veía. Si estaba a la mitad de otro fundido, ese se termina de golpe.
+    func irA(_ id: Int) {
+        guard let cue = show.cues.first(where: { $0.id == id }) else { return }
+        let ahora = CACurrentMediaTime()
+        let desde = Show.estados(mapeo)
+        cambiar { cue.aplicar(a: &$0) }
+        cambiarShow { $0.actual = id }
+        transicion = cue.fundido > 0 ? (desde, ahora, cue.fundido) : nil
+        entradaAlCue = ahora
+    }
+
+    /// Lo que va al proyector en este cuadro: negro, a la mitad de un fundido o el mapeo tal cual.
+    func mapeoEnPantalla(_ hora: CFTimeInterval) -> Mapeo {
+        if apagon {
+            var m = mapeo
+            m.capas = []
+            return m
+        }
+        guard let t = transicion else { return mapeo }
+        let k = (hora - t.inicio) / t.duracion
+        if k >= 1 {
+            transicion = nil
+            return mapeo
+        }
+        return mapeoEnFundido(mapeo, desde: t.desde, k: k)
+    }
+
+    /// Lo que hace un botón del show, o un control MIDI con su valor (0 a 1).
+    func hacer(_ accion: AccionMIDI, _ valor: Double = 1) {
+        switch accion {
+        case .go:
+            if let s = show.siguienteCue { irA(s.id) }
+        case .anterior:
+            if let s = show.cueAnterior { irA(s.id) }
+        case .apagon:
+            apagon.toggle()
+        case .congelar:
+            congelado.toggle()
+        case .cue(let id):
+            irA(id)
+        case .opacidad(let id):
+            cambiar(clave: "opacidad \(id)") { m in
+                if let i = m.indice(id) { m.capas[i].opacidad = min(max(valor, 0), 1) }
+            }
+        }
+    }
+
+    /// Un control del show tocado en la pantalla: con "Aprender MIDI" se elige para asignarle un control.
+    func tocar(_ accion: AccionMIDI) {
+        if aprendiendoMIDI {
+            porAprender = accion
+        } else {
+            hacer(accion)
+        }
+    }
+
+    /// Lo que llega de un controlador MIDI.
+    func recibir(_ e: EventoMIDI) {
+        if aprendiendoMIDI, let a = porAprender {
+            guard DespachadorMIDI.sirveParaAprender(e) else { return }
+            cambiarShow { $0.asignar(e.mensaje, a: a) }
+            porAprender = nil
+            // Que el despachador sepa dónde quedó el control, para no dispararlo al soltarlo.
+            _ = despachador.acciones(e, [])
+            return
+        }
+        for (accion, valor) in despachador.acciones(e, show.midi) {
+            hacer(accion, valor)
+        }
+    }
+
+    /// Los segundos que le quedan al cue actual antes de pasar solo al siguiente, si tiene duración.
+    func restante(_ hora: CFTimeInterval) -> Double? {
+        guard let a = show.actual, let d = show.cues.first(where: { $0.id == a })?.duracion, show.siguienteCue != nil else {
+            return nil
+        }
+        return max(d - (hora - entradaAlCue), 0)
+    }
+
+    /// Solo en modo show, y no con el proyector congelado.
+    private func avanzarSolo() {
+        guard show.modoShow, !congelado, let r = restante(CACurrentMediaTime()), r <= 0 else { return }
+        hacer(.go)
     }
 
     private static func contenido(de nombre: String) -> Contenido {

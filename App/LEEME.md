@@ -140,3 +140,34 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
    - No debe trabarse ni calentarse de más.
    - El medidor tiene que seguir en 60 cuadros por segundo.
 3. **Paquete:** repite la prueba del paquete de arriba con shaders puestos. Deben volver con sus valores.
+
+## Cues, modo show y MIDI (Fase 5, primera mitad)
+
+Un cue guarda qué lleva cada superficie y cómo se ve: contenido, opacidad, mezcla, si está oculta, el efecto y los valores de sus shaders. Nunca guarda dónde está la superficie. Los cues viven en `show.json`, aparte del mapeo, y viajan en el paquete de show.
+
+- **Guardar cues:** en la sección "Cues" del panel.
+  - "Guardar cue nuevo con lo de ahora" lo pone después del actual.
+  - Toca un cue para ir a él.
+  - Déjalo apretado para actualizarlo, renombrarlo, cambiar su fundido, hacer que pase solo al siguiente, moverlo o borrarlo.
+- **Fundidos:** cada cue dice cuántos segundos tarda en entrar; 0 es un corte.
+  - Con el mismo contenido, la superficie cambia poco a poco de opacidad y de valores.
+  - Con otro contenido, se dibujan los dos, uno encima del otro.
+  - Ir a un cue se puede deshacer, como cualquier cambio.
+- **Modo show:** "Entrar a modo show".
+  - El editor deja de responder a los dedos y el panel enseña solo GO, Atrás, Apagón, Congelar, la lista de cues y la opacidad de cada superficie.
+  - GO también va con la barra espaciadora de un teclado.
+  - Un cue con duración pasa solo al siguiente. Congelado se detiene.
+  - Para salir, deja el dedo apretado sobre "Mantén apretado para salir del modo show".
+- **Reanudar:** si la app se cierra, al abrirla vuelve al mismo cue y al modo show si estaba en él.
+- **MIDI:** conecta el controlador por USB al adaptador del iPad.
+  - Enciende "Aprender MIDI" en el modo show.
+  - Toca un botón, un cue o una opacidad: se pone naranja.
+  - Mueve o aprieta el control MIDI. Queda asignado y su nombre sale junto al botón.
+  - Las notas y los CC disparan los botones al apretarlos; un fader o una perilla mueve la opacidad.
+  - Un control hace una sola cosa: asignarlo a otra le quita la anterior.
+
+**Pruebas de salida de la Fase 5:**
+
+1. **Recalibrar:** arma 10 cues con contenidos distintos. Mueve el proyector, reajusta las esquinas una vez y recorre los 10 cues: todos deben quedar alineados.
+2. **Show con MIDI:** asigna GO, Atrás, Apagón, Congelar y una opacidad a un controlador. Corre los 10 cues completos solo con el controlador, con fundidos y al menos un cue que pase solo.
+3. **Reanudar:** a la mitad del show, cierra la app desde el selector de apps y ábrela otra vez. Debe volver al mismo cue, en modo show.

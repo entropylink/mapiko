@@ -69,8 +69,9 @@ final class ControlDeSalida: UIViewController {
         let enPatron = p.salida == .patron || motor == nil
         if patron.view.isHidden == enPatron { patron.view.isHidden = !enPatron }
         if lienzo.isHidden != enPatron { lienzo.isHidden = enPatron }
-        if !enPatron, let motor {
-            motor.dibujar(en: lienzo.capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp)
+        // Congelado, no se dibuja nada nuevo y el proyector se queda con el último cuadro.
+        if !enPatron, !p.congelado, let motor {
+            motor.dibujar(en: lienzo.capa, mapeo: p.mapeoEnPantalla(e.targetTimestamp), revision: p.revision, hora: e.targetTimestamp)
         }
         Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
@@ -121,8 +122,8 @@ final class VistaPrevia: VistaMetal {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
-        guard p.vistaPrevia, let motor = Motor.compartido, bounds.width > 0 else { return }
-        motor.dibujar(en: capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp, zona: zona)
+        guard p.vistaPrevia, !p.congelado, let motor = Motor.compartido, bounds.width > 0 else { return }
+        motor.dibujar(en: capa, mapeo: p.mapeoEnPantalla(e.targetTimestamp), revision: p.revision, hora: e.targetTimestamp, zona: zona)
     }
 }
 

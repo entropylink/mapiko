@@ -30,7 +30,9 @@ struct EditorDeMapeo: View {
                     .frame(width: CGFloat(l.x * escala), height: CGFloat(l.y * escala))
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
-            controles
+            if !proyecto.show.modoShow {
+                controles
+            }
         }
     }
 
@@ -48,10 +50,12 @@ struct EditorDeMapeo: View {
                     .opacity(proyecto.fondoOpacidad)
                     .allowsHitTesting(false)
             }
-            Canvas { ctx, _ in
-                Self.dibujarGuias(&ctx, mapeo: mapeo, seleccion: seleccion, escala: escala)
+            if !proyecto.show.modoShow {
+                Canvas { ctx, _ in
+                    Self.dibujarGuias(&ctx, mapeo: mapeo, seleccion: seleccion, escala: escala)
+                }
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
         }
         .overlay(Rectangle().stroke(Color(white: 0.35), lineWidth: 1))
         .overlay(alignment: .topLeading) {

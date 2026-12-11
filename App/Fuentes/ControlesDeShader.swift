@@ -65,7 +65,7 @@ struct ControlesDeShader: View {
         case .bool:
             Toggle(etiqueta, isOn: Binding(get: { (v.first ?? 0) != 0 }, set: { poner(e.nombre, [$0 ? 1 : 0]) }))
         case .event:
-            Button(etiqueta) { motor.disparar(MotorISF.clave(capa.id, efecto: efecto), e.nombre) }
+            Button(etiqueta) { motor.disparar(MotorISF.clave(capa.id, efecto: efecto, ruta: ruta), e.nombre) }
         case .long:
             let valores = e.valores ?? []
             let actual = Int((v.first ?? 0).rounded())
