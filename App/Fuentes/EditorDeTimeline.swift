@@ -240,11 +240,7 @@ struct EditorDeTimeline: View {
                 bandera(m)
                     .offset(x: CGFloat(m.t) * escala - 1)
                     .onTapGesture { elegido = .marcador(m.id) }
-                    .gesture(arrastre(desde: m.t, empezar: { elegido = .marcador(m.id) }) { t in
-                        proyecto.cambiarTimeline(guardar: false) { tl in
-                            if let i = tl.marcadores.firstIndex(where: { $0.id == m.id }) { tl.marcadores[i].t = t }
-                        }
-                    })
+                    .gesture(arrastre(desde: m.t, empezar: { elegido = .marcador(m.id) }) { moverMarcador(m.id, $0) })
             }
         }
     }
@@ -271,29 +267,74 @@ struct EditorDeTimeline: View {
         ZStack(alignment: .topLeading) {
             Color(white: 0.15)
             ForEach(Array(tl.cues.enumerated()), id: \.offset) { i, c in
-                let fin = i + 1 < tl.cues.count ? tl.cues[i + 1].t : tl.duracion
-                Text(proyecto.show.cues.first { $0.id == c.cue }?.nombre ?? "?")
-                    .font(.caption)
-                    .lineLimit(1)
-                    .padding(.horizontal, 4)
-                    .frame(width: max(CGFloat(fin - c.t) * escala - 2, 12), height: alto - 6, alignment: .leading)
-                    .background(elegido == .cue(i) ? Color.accentColor : Color.teal.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
-                    .offset(x: CGFloat(c.t) * escala, y: 3)
-                    .onTapGesture { elegido = .cue(i) }
-                    .gesture(arrastre(desde: c.t, empezar: { elegido = .cue(i) }) { t in
-                        guard case .cue(let j) = elegido else { return }
-                        var nuevo = j
-                        proyecto.cambiarTimeline(guardar: false) { nuevo = $0.cambiarCue(j) { $0.t = t } }
-                        elegido = .cue(nuevo)
-                    })
+                bloqueDeCue(tl, i, c)
             }
         }
         .frame(height: alto)
     }
 
+    private func bloqueDeCue(_ tl: Timeline, _ i: Int, _ c: ClaveDeCue) -> some View {
+        let fin = i + 1 < tl.cues.count ? tl.cues[i + 1].t : tl.duracion
+        let nombre = proyecto.show.cues.first(where: { $0.id == c.cue })?.nombre ?? "?"
+        let ancho = max(CGFloat(fin - c.t) * escala - 2, 12)
+        let fondo: Color = elegido == .cue(i) ? .accentColor : .teal.opacity(0.5)
+        return Text(nombre)
+            .font(.caption)
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .frame(width: ancho, height: alto - 6, alignment: .leading)
+            .background(fondo, in: RoundedRectangle(cornerRadius: 4))
+            .offset(x: CGFloat(c.t) * escala, y: 3)
+            .onTapGesture { elegido = .cue(i) }
+            .gesture(arrastre(desde: c.t, empezar: { elegido = .cue(i) }) { moverCue($0) })
+    }
+
+    private func moverAudio(_ id: Int, _ t: Double) {
+        cambiarAudio(id, guardar: false) { $0.inicio = t }
+    }
+
+    private func moverCue(_ t: Double) {
+        guard case .cue(let j) = elegido else { return }
+        var nuevo = j
+        proyecto.cambiarTimeline(guardar: false) { tl in nuevo = tl.cambiarCue(j) { $0.t = t } }
+        elegido = .cue(nuevo)
+    }
+
+    private func moverMarcador(_ id: Int, _ t: Double) {
+        proyecto.cambiarTimeline(guardar: false) { tl in
+            if let i = tl.marcadores.firstIndex(where: { $0.id == id }) { tl.marcadores[i].t = t }
+        }
+    }
+
+    private func moverKeyframe(_ pista: Int, _ t: Double) {
+        guard case .keyframe(let pid, let j) = elegido, pid == pista else { return }
+        var nuevo = j
+        proyecto.cambiarTimeline(guardar: false) { tl in
+            if let n = tl.indice(pista: pid) { nuevo = tl.pistas[n].cambiar(j) { $0.t = t } }
+        }
+        elegido = .keyframe(pista: pid, i: nuevo)
+    }
+
+    private func diamante(_ p: Pista, _ i: Int, _ k: MapikoCore.Keyframe, _ lo: Double, _ hi: Double) -> some View {
+        let color: Color = elegido == .keyframe(pista: p.id, i: i) ? .white : .orange
+        let x = CGFloat(k.t) * escala - 14
+        let y = yDe(k.valor, lo, hi) - 14
+        return Rectangle()
+            .fill(color)
+            .frame(width: 10, height: 10)
+            .rotationEffect(.degrees(45))
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .offset(x: x, y: y)
+            .onTapGesture { elegido = .keyframe(pista: p.id, i: i) }
+            .gesture(arrastre(desde: k.t, empezar: { elegido = .keyframe(pista: p.id, i: i) }) { moverKeyframe(p.id, $0) })
+    }
+
     /// El audio es un bloque con su forma de onda; se arrastra para cambiar cuándo empieza.
     private func carrilDeAudio(_ a: PistaDeAudio) -> some View {
         let onda = ReproductorDeAudio.compartido.onda(a.archivo)
+        let ancho = max(CGFloat(a.duracion) * escala, 12)
+        let fondo: Color = elegido == .audio(a.id) ? .accentColor.opacity(0.5) : .mint.opacity(a.silenciada ? 0.08 : 0.2)
         return ZStack(alignment: .topLeading) {
             Color(white: 0.15)
             Canvas { ctx, size in
@@ -309,14 +350,11 @@ struct EditorDeTimeline: View {
                     x += 2
                 }
             }
-            .frame(width: max(CGFloat(a.duracion) * escala, 12), height: alto - 6)
-            .background(elegido == .audio(a.id) ? Color.accentColor.opacity(0.5) : Color.mint.opacity(a.silenciada ? 0.08 : 0.2),
-                        in: RoundedRectangle(cornerRadius: 4))
+            .frame(width: ancho, height: alto - 6)
+            .background(fondo, in: RoundedRectangle(cornerRadius: 4))
             .offset(x: CGFloat(a.inicio) * escala, y: 3)
             .onTapGesture { elegido = .audio(a.id) }
-            .gesture(arrastre(desde: a.inicio, empezar: { elegido = .audio(a.id) }) { t in
-                cambiarAudio(a.id, guardar: false) { $0.inicio = t }
-            })
+            .gesture(arrastre(desde: a.inicio, empezar: { elegido = .audio(a.id) }) { moverAudio(a.id, $0) })
         }
         .frame(height: alto)
     }
@@ -336,22 +374,7 @@ struct EditorDeTimeline: View {
                 ctx.stroke(camino, with: .color(.orange.opacity(p.silenciada ? 0.3 : 0.9)), lineWidth: 1.5)
             }
             ForEach(Array(p.keyframes.enumerated()), id: \.offset) { i, k in
-                Rectangle()
-                    .fill(elegido == .keyframe(pista: p.id, i: i) ? Color.white : Color.orange)
-                    .frame(width: 10, height: 10)
-                    .rotationEffect(.degrees(45))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-                    .offset(x: CGFloat(k.t) * escala - 14, y: yDe(k.valor, lo, hi) - 14)
-                    .onTapGesture { elegido = .keyframe(pista: p.id, i: i) }
-                    .gesture(arrastre(desde: k.t, empezar: { elegido = .keyframe(pista: p.id, i: i) }) { t in
-                        guard case .keyframe(let pid, let j) = elegido, pid == p.id else { return }
-                        var nuevo = j
-                        proyecto.cambiarTimeline(guardar: false) { tl in
-                            if let n = tl.indice(pista: pid) { nuevo = tl.pistas[n].cambiar(j) { $0.t = t } }
-                        }
-                        elegido = .keyframe(pista: pid, i: nuevo)
-                    })
+                diamante(p, i, k, lo, hi)
             }
         }
         .frame(height: alto)
