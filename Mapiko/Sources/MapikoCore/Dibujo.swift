@@ -18,10 +18,17 @@ extension Homografia {
     }
 }
 
-/// Vértices de (n+1)×(n+1) puntos e índices de dos triángulos por celda.
-/// Por ahora solo cuadros: un triángulo (tres esquinas) devuelve una malla vacía.
+/// Cuadro y círculo: (n+1)×(n+1) vértices y dos triángulos por celda (el círculo se recorta en el shader).
+/// Triángulo: sus tres esquinas, con el contenido puesto como en el prototipo (arriba al centro, abajo a los lados).
 public func mallaDeDibujo(_ s: Superficie, divisiones n: Int) -> (vertices: [VerticeDeDibujo], indices: [UInt16]) {
     precondition(n >= 1 && (n + 1) * (n + 1) <= Int(UInt16.max), "divisiones fuera de rango")
+    if s.forma == .triangulo, s.pts.count == 3 {
+        let uv: [(Float, Float)] = [(0.5, 0), (1, 1), (0, 1)]
+        let v = (0..<3).map { k in
+            VerticeDeDibujo(x: Float(s.pts[k].x), y: Float(s.pts[k].y), u: uv[k].0, v: uv[k].1, w: 1)
+        }
+        return (v, [0, 1, 2])
+    }
     guard s.pts.count == 4 else { return ([], []) }
     let h = Homografia(s.pts)
     var vertices: [VerticeDeDibujo] = []

@@ -9,6 +9,12 @@ struct Vertice {
     float x, y, u, v, w;
 };
 
+// Mismo orden y tamaño que Estilo en Motor.swift.
+struct Estilo {
+    int forma;          // 0 cuadro, 1 círculo, 2 triángulo
+    float difuminado;   // fracción del contenido; 0 = borde duro
+};
+
 struct Fragmento {
     float4 posicion [[position]];
     float2 uv;
@@ -25,19 +31,34 @@ vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
     return f;
 }
 
+// Cuánto se ve de cada punto: el círculo recorta la elipse inscrita, y el difuminado suaviza la orilla.
+// Es la misma regla del prototipo.
+static float mascara(float2 uv, constant Estilo &e) {
+    if (e.forma == 1) {
+        float d = 1.0 - length(uv - 0.5) * 2.0;
+        return smoothstep(0.0, max(e.difuminado, fwidth(d)), d);
+    }
+    if (e.forma == 0 && e.difuminado > 0.0) {
+        float o = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        return smoothstep(0.0, e.difuminado, o);
+    }
+    return 1.0;
+}
+
 fragment float4 conTextura(Fragmento f [[stage_in]],
+                           constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
                            sampler muestreo [[sampler(0)]]) {
-    return float4(textura.sample(muestreo, f.uv).rgb, 1.0);
+    return float4(textura.sample(muestreo, f.uv).rgb, mascara(f.uv, e));
 }
 
-fragment float4 blanco(Fragmento f [[stage_in]]) {
-    return float4(1.0);
+fragment float4 blanco(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
+    return float4(1.0, 1.0, 1.0, mascara(f.uv, e));
 }
 
-// Rejilla de 8×8 sobre la superficie, borde grueso y una marca arriba: sirve para alinear las esquinas
+// Rejilla de 8×8 sobre la superficie, borde grueso y una flecha arriba: sirve para alinear las esquinas
 // con la pieza real y ver si la perspectiva está bien (las líneas deben quedar rectas sobre la pieza).
-fragment float4 alineacion(Fragmento f [[stage_in]]) {
+fragment float4 alineacion(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
     float2 celdas = f.uv * 8.0;
     float2 ancho = fwidth(celdas);
     float2 d = abs(fract(celdas + 0.5) - 0.5) / ancho;
@@ -45,6 +66,7 @@ fragment float4 alineacion(Fragmento f [[stage_in]]) {
 
     float2 orilla = min(f.uv, 1.0 - f.uv) / fwidth(f.uv);
     float borde = 1.0 - clamp(min(orilla.x, orilla.y) - 2.0, 0.0, 1.0);
+    if (e.forma != 0) borde = 0.0;
 
     // Flecha en el centro de la orilla de arriba, con la punta en la orilla: dice dónde queda "arriba" del contenido.
     float2 c = f.uv - float2(0.5, 0.0);
@@ -53,5 +75,5 @@ fragment float4 alineacion(Fragmento f [[stage_in]]) {
     float3 color = float3(0.04);
     color = mix(color, float3(0.659, 0.827, 0.0), linea * 0.85);
     color = mix(color, float3(1.0), max(borde, arriba));
-    return float4(color, 1.0);
+    return float4(color, mascara(f.uv, e));
 }

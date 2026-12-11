@@ -1,6 +1,11 @@
 # App del iPad
 
-Mapea una superficie: en el iPad mueves sus cuatro esquinas sobre el cuadro del proyector, y el proyector dibuja con perspectiva exacta lo que elijas, sea la rejilla de alineación, blanco, una imagen o un video en bucle. Además conserva el patrón de prueba de la Fase 0: borde de 1 pixel, rejilla cada 120 pixeles, cruz al centro, la resolución real y un cuadro verde que da una vuelta cada 4 segundos. El panel del iPad muestra lo que el sistema dice de la salida, el medidor de cuadros, la temperatura y si hay texturas BC.
+Mapea varias superficies: cuadros, triángulos y círculos.
+
+- **Editor:** el iPad muestra el cuadro del proyector con el contenido ya dibujado, así que se puede mapear con o sin proyector. Encima van los contornos y los puntos que se arrastran.
+- **Contenido:** cada superficie lleva el suyo, sea la rejilla de alineación, blanco, una imagen o un video en bucle.
+- **Patrón de prueba:** conserva el de la Fase 0, con borde de 1 pixel, rejilla cada 120 pixeles, cruz al centro, la resolución real y un cuadro verde que da una vuelta cada 4 segundos.
+- **Panel del iPad:** muestra lo que el sistema dice de la salida, el medidor de cuadros, la temperatura y si hay texturas BC.
 
 ## Cómo llega al iPad sin pagar a Apple
 
@@ -42,10 +47,26 @@ La prueba de varios videos HEVC queda para la siguiente versión. Anota los resu
 
 ## La prueba de la Fase 2: un video sobre una caja
 
-1. Pon una caja frente al proyector. En el panel elige "Salida: Mapeo" y "Rejilla de alineación".
+1. Pon una caja frente al proyector. En el panel elige "Salida: Mapeo". La primera superficie ya trae la rejilla de alineación.
 2. Arrastra las cuatro esquinas hasta que el borde blanco caiga en las orillas de una cara de la caja. Afina con las flechas: 1 pixel del proyector por toque, o 10 con "×10". Las líneas de la rejilla deben verse rectas sobre la caja y la flecha debe quedar arriba.
 3. "Importar imagen o video…" abre Archivos. Si el video está en Fotos, primero guárdalo en Archivos desde Fotos (Compartir > Guardar en Archivos). Se usan videos H.264 o HEVC. El video se repite sin sonido.
 4. Con el iPad conectado a la corriente, toca "Reiniciar el contador" y deja correr el video 30 minutos. Al final anota en `pruebas/fase-0.md` los cuadros por segundo, los cuadros perdidos y la temperatura. La meta es 60 de 60 y 0 perdidos.
 5. Desconecta y vuelve a conectar el cable del proyector 20 veces. La app no debe cerrarse, y la salida debe volver sola con el video donde iba.
 
 El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido siguen igual. Si conectas un proyector de otra resolución, la superficie se escala para quedar en el mismo lugar.
+
+## El editor (Fase 3, primera mitad)
+
+- **Elegir y mover:**
+  - Toca una superficie para elegirla. Arrastra sus esquinas, o arrástrala desde adentro para moverla entera.
+  - Tocar fuera de todas quita la elección.
+  - Si la superficie tiene malla, sus puntos también se arrastran.
+- **Afinar:** las flechas de abajo empujan el punto elegido 1 pixel del proyector por toque, o 10 con "×10". Si no hay punto elegido, mueven la superficie entera. Con teclado, sirven las flechas, y Mayús empuja 10.
+- **Esquinas soldadas:** dos esquinas que caen en el mismo lugar se mueven juntas. Al soltar una cerca de otra, se pega. Se apaga con "Soldar esquinas".
+- **Deshacer y rehacer:** con los botones de abajo, o con ⌘Z y ⌘⇧Z en un teclado. Varios empujes seguidos cuentan como un solo paso.
+- **La lista "Superficies":**
+  - "Agregar" pone un cuadro, un triángulo o un círculo.
+  - El ojo oculta una superficie y el candado evita moverla por accidente.
+  - En "Superficie elegida" se cambian el contenido, la malla de ajuste (3×3 a 8×8), el borde difuminado, el nombre y el orden. También ahí se duplica o se borra.
+- **Medios:** cada archivo importado queda en la lista de contenidos y se puede poner en varias superficies. Los videos que ninguna superficie visible usa se pausan solos.
+- **Vista previa:** "Ver el contenido en el iPad" se puede apagar para ahorrar batería durante un show.

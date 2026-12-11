@@ -122,6 +122,18 @@ public struct Superficie: Equatable, Sendable, Codable {
     public func contorno(porLado: Int = 16) -> [Punto] {
         if forma == .triangulo { return pts }
         let h = Homografia(pts)
+        if forma == .circulo {
+            // La elipse inscrita en el cuadro del contenido, en 64 pasos. Se rota un vector unitario
+            // por π/32 en cada paso para no depender de sin/cos de Foundation.
+            let (c, s) = (0.99518472667219688624, 0.09801714032956060199)
+            var (x, y) = (1.0, 0.0)
+            var out: [Punto] = []
+            for _ in 0..<64 {
+                out.append(punto(0.5 + 0.5 * x, 0.5 + 0.5 * y, con: h))
+                (x, y) = (x * c - y * s, x * s + y * c)
+            }
+            return out
+        }
         let lados: [(Double, Double, Double, Double)] = [(0, 0, 1, 0), (1, 0, 1, 1), (1, 1, 0, 1), (0, 1, 0, 0)]
         var out: [Punto] = []
         for (u0, v0, u1, v1) in lados {

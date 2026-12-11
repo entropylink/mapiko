@@ -61,10 +61,23 @@ func mallaSinPerspectiva() {
     #expect(v.allSatisfy { $0.w == 1 })
 }
 
-@Test("un triángulo todavía no se dibuja")
-func trianguloVacio() {
-    let (v, i) = mallaDeDibujo(Superficie(forma: .triangulo, pts: [Punto(0, 0), Punto(1, 0), Punto(0, 1)]), divisiones: 2)
-    #expect(v.isEmpty && i.isEmpty)
+@Test("un triángulo se dibuja con sus tres esquinas")
+func trianguloDeTres() {
+    let pts = [Punto(10, 0), Punto(20, 30), Punto(0, 30)]
+    let (v, i) = mallaDeDibujo(Superficie(forma: .triangulo, pts: pts), divisiones: 8)
+    #expect(v.count == 3 && i == [0, 1, 2])
+    #expect(v[0].x == 10 && v[0].u == 0.5 && v[0].v == 0)
+}
+
+@Test("el contorno del círculo es la elipse inscrita en sus cuatro esquinas")
+func contornoCirculo() {
+    let s = Superficie(forma: .circulo, pts: [Punto(0, 0), Punto(200, 0), Punto(200, 100), Punto(0, 100)])
+    let c = s.contorno()
+    #expect(c.count == 64)
+    for p in c {
+        let (x, y) = ((p.x - 100) / 100, (p.y - 50) / 50)
+        #expect(abs(x * x + y * y - 1) < 1e-9)
+    }
 }
 
 @Test("la superficie con malla se guarda y se lee igual")

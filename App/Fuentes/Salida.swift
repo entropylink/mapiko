@@ -70,16 +70,58 @@ final class ControlDeSalida: UIViewController {
         if patron.view.isHidden == enPatron { patron.view.isHidden = !enPatron }
         if lienzo.isHidden != enPatron { lienzo.isHidden = enPatron }
         if !enPatron, let motor {
-            motor.dibujar(en: lienzo.capa, proyecto: p, hora: e.targetTimestamp)
+            motor.dibujar(en: lienzo.capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp)
         }
         Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
     }
 }
 
-final class VistaMetal: UIView {
+class VistaMetal: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     var capa: CAMetalLayer { layer as! CAMetalLayer }
+}
+
+/// El mismo dibujo del proyector, en el editor del iPad: así se mapea viendo el contenido, con o sin proyector.
+/// Lleva su propio CADisplayLink, el de la pantalla del iPad, mientras está en una ventana.
+final class VistaPrevia: VistaMetal {
+    private var enlace: CADisplayLink?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        capa.device = Motor.compartido?.gpu
+        capa.pixelFormat = Motor.formato
+        capa.framebufferOnly = true
+        isUserInteractionEnabled = false
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("no se crea desde un storyboard")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        enlace?.invalidate()
+        enlace = nil
+        guard let window else { return }
+        capa.contentsScale = window.traitCollection.displayScale
+        let e = CADisplayLink(target: self, selector: #selector(cuadro(_:)))
+        e.add(to: .main, forMode: .common)
+        enlace = e
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let s = capa.contentsScale
+        capa.drawableSize = CGSize(width: max(bounds.width * s, 1), height: max(bounds.height * s, 1))
+    }
+
+    @objc private func cuadro(_ e: CADisplayLink) {
+        let p = Proyecto.compartido
+        guard p.vistaPrevia, let motor = Motor.compartido, bounds.width > 0 else { return }
+        motor.dibujar(en: capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp)
+    }
 }
 
 /// Cuadros por segundo y cuadros perdidos, para la prueba de 30 minutos a 60 fps.

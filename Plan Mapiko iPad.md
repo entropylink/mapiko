@@ -172,6 +172,18 @@ Una página HTML que corre en Chrome en tu equipo y en Safari en el iPad, para d
 
 ### Fase 3. Editor de mapeo (3 a 4 semanas)
 
+**Estado (11 de diciembre de 2026):** primera mitad escrita, sin probar en el iPad. Tiene:
+
+- varias superficies con lista: nombre, orden, ocultar, candado, duplicar y borrar;
+- cuadro, triángulo y círculo, con borde difuminado;
+- malla de ajuste de 3×3 a 8×8;
+- esquinas que se sueldan y se pegan;
+- flechas y teclado para empujar 1 o 10 pixeles;
+- deshacer y rehacer;
+- la vista previa del contenido en el iPad, que sirve para mapear sin proyector.
+
+Las reglas del editor viven en `MapikoCore/Mapeo.swift`, con pruebas en Windows. Falta la segunda mitad: lupa, línea, grupos, máscaras bezier, recorte de entrada, foto de fondo y el paquete `.mapiko`.
+
 La parte "fácil como Lazy Lighting".
 
 - Lista de superficies: nombre, orden, ocultar, candado, grupo, duplicar.

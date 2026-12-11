@@ -1,27 +1,15 @@
-// Lo que se está mapeando: la superficie, qué contenido lleva y qué sale por el proyector.
-// Se guarda en Documentos/mapeo.json (escritura atómica) cada vez que se suelta una esquina o se cambia algo,
-// y los archivos importados se copian a Documentos/medios.
+// El estado de la app: el mapeo (varias superficies, ver MapikoCore/Mapeo.swift), qué está elegido,
+// qué sale por el proyector, y deshacer. Se guarda en Documentos/mapeo.json (escritura atómica) con
+// cada cambio, y los archivos importados se copian a Documentos/medios.
 import CoreGraphics
 import Foundation
 import MapikoCore
 import Observation
+import QuartzCore
 import UniformTypeIdentifiers
 import os
 
 private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "proyecto")
-
-nonisolated enum Contenido: String, Codable, CaseIterable, Sendable {
-    case alineacion, blanco, imagen, video
-
-    var nombre: String {
-        switch self {
-        case .alineacion: "Rejilla de alineación"
-        case .blanco: "Blanco"
-        case .imagen: "Imagen"
-        case .video: "Video en bucle"
-        }
-    }
-}
 
 nonisolated enum ModoDeSalida: String, Codable, CaseIterable, Sendable {
     case patron, mapeo
@@ -34,79 +22,156 @@ nonisolated enum ModoDeSalida: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension Contenido {
+    var nombre: String {
+        switch self {
+        case .alineacion: "Rejilla de alineación"
+        case .blanco: "Blanco"
+        case .imagen(let a), .video(let a): a
+        }
+    }
+}
+
 @Observable
 final class Proyecto {
     static let compartido = Proyecto()
 
-    /// Tamaño en pixeles del proyector al que se refieren las esquinas.
-    private(set) var lienzo = Punto(1920, 1080)
-    var superficie = Proyecto.superficieInicial(Punto(1920, 1080))
-    var contenido = Contenido.alineacion
+    private(set) var mapeo: Mapeo
     var salida = ModoDeSalida.mapeo
-    private(set) var archivoImagen: String?
-    private(set) var archivoVideo: String?
+    /// La superficie elegida y, si hay, su punto elegido (para las flechas).
+    var seleccion: Toque?
+    /// El contenido se dibuja también en el editor del iPad, para mapear sin proyector.
+    var vistaPrevia = true
     /// Sube con cada importación, para que el motor recargue aunque el archivo nuevo se llame igual.
     private(set) var revision = 0
+    /// Archivos de la carpeta de medios, para elegirlos como contenido.
+    private(set) var medios: [Contenido] = []
+
+    @ObservationIgnored private var historial = Historial<Mapeo>()
+    private(set) var puedeDeshacer = false
+    private(set) var puedeRehacer = false
+    @ObservationIgnored private var grupo: (clave: String, hora: CFTimeInterval)?
 
     private nonisolated struct Guardado: Codable, Sendable {
-        var lienzo: Punto
-        var superficie: Superficie
-        var contenido: Contenido
+        var mapeo: Mapeo
         var salida: ModoDeSalida
-        var archivoImagen: String?
-        var archivoVideo: String?
     }
 
     static var archivo: URL { URL.documentsDirectory.appending(path: "mapeo.json") }
     static var carpetaDeMedios: URL { URL.documentsDirectory.appending(path: "medios", directoryHint: .isDirectory) }
 
     private init() {
-        guard let datos = try? Data(contentsOf: Self.archivo) else { return }
-        do {
-            let g = try JSONDecoder().decode(Guardado.self, from: datos)
-            lienzo = g.lienzo
-            superficie = g.superficie
-            contenido = g.contenido
-            salida = g.salida
-            archivoImagen = g.archivoImagen
-            archivoVideo = g.archivoVideo
-        } catch {
-            registro.error("mapeo.json ilegible, se empieza de cero: \(error.localizedDescription, privacy: .public)")
+        var m = Mapeo(lienzo: Punto(1920, 1080))
+        m.nueva(.cuadro)
+        mapeo = m
+        if let datos = try? Data(contentsOf: Self.archivo) {
+            do {
+                let g = try JSONDecoder().decode(Guardado.self, from: datos)
+                mapeo = g.mapeo
+                salida = g.salida
+            } catch {
+                registro.error("mapeo.json ilegible, se empieza de cero: \(error.localizedDescription, privacy: .public)")
+            }
         }
+        seleccion = mapeo.capas.last.map { Toque($0.id) }
+        leerMedios()
+    }
+
+    /// Para el interruptor del panel: cambiarlo es un paso de deshacer como cualquier otro.
+    var soldar: Bool {
+        get { mapeo.soldar }
+        set { cambiar { $0.soldar = newValue } }
+    }
+
+    var elegida: CapaDeMapeo? {
+        seleccion.flatMap { mapeo.capa($0.id) }
     }
 
     func guardar() {
-        let g = Guardado(lienzo: lienzo, superficie: superficie, contenido: contenido, salida: salida,
-                         archivoImagen: archivoImagen, archivoVideo: archivoVideo)
         do {
-            try JSONEncoder().encode(g).write(to: Self.archivo, options: .atomic)
+            try JSONEncoder().encode(Guardado(mapeo: mapeo, salida: salida)).write(to: Self.archivo, options: .atomic)
         } catch {
             registro.error("no se pudo guardar: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    /// Al conectar un proyector de otra resolución, la superficie se escala para quedar en el mismo lugar.
+    // MARK: Cambios con deshacer
+
+    /// Todo cambio al mapeo pasa por aquí: guarda el paso para deshacer y escribe el archivo.
+    /// Con `clave`, los toques seguidos sobre lo mismo (empujes con las flechas) cuentan como un solo paso.
+    func cambiar(clave: String? = nil, _ cambio: (inout Mapeo) -> Void) {
+        let antes = mapeo
+        var nuevo = mapeo
+        cambio(&nuevo)
+        guard nuevo != antes else { return }
+        let ahora = CACurrentMediaTime()
+        if let clave, let g = grupo, g.clave == clave, ahora - g.hora < 1 {
+            grupo = (clave, ahora)
+        } else {
+            historial.registrar(antes)
+            grupo = clave.map { (clave: $0, hora: ahora) }
+        }
+        mapeo = nuevo
+        terminarCambio()
+    }
+
+    /// Para arrastres: el mapeo se mueve en vivo con `mover` y el paso se guarda una vez al soltar.
+    func mover(_ cambio: (inout Mapeo) -> Void) {
+        cambio(&mapeo)
+    }
+
+    func soltar(antes: Mapeo) {
+        guard antes != mapeo else { return }
+        historial.registrar(antes)
+        grupo = nil
+        terminarCambio()
+    }
+
+    func deshacer() {
+        guard let m = historial.deshacer(mapeo) else { return }
+        mapeo = m
+        terminarCambio()
+    }
+
+    func rehacer() {
+        guard let m = historial.rehacer(mapeo) else { return }
+        mapeo = m
+        terminarCambio()
+    }
+
+    private func terminarCambio() {
+        puedeDeshacer = historial.puedeDeshacer
+        puedeRehacer = historial.puedeRehacer
+        // La selección no debe apuntar a algo que ya no existe (por ejemplo, después de deshacer).
+        if let s = seleccion {
+            if let c = mapeo.capa(s.id) {
+                switch s.punto {
+                case .esquina(let k) where !c.superficie.pts.indices.contains(k):
+                    seleccion = Toque(s.id)
+                case .malla(let i, let j) where !(c.superficie.malla.map { i < $0.nx && j < $0.ny } ?? false):
+                    seleccion = Toque(s.id)
+                default:
+                    break
+                }
+            } else {
+                seleccion = nil
+            }
+        }
+        guardar()
+    }
+
+    // MARK: Proyector y medios
+
+    /// Al conectar un proyector de otra resolución, todo se escala para quedar en el mismo lugar.
+    /// No es un paso de deshacer: no lo hizo la persona.
     func ajustarLienzo(_ pixeles: CGSize) {
         let nuevo = Punto(Double(pixeles.width), Double(pixeles.height))
-        guard nuevo.x > 0, nuevo.y > 0, nuevo != lienzo else { return }
-        superficie.escalar(nuevo.x / lienzo.x, nuevo.y / lienzo.y)
-        lienzo = nuevo
+        guard nuevo != mapeo.lienzo else { return }
+        mapeo.escalar(a: nuevo)
         guardar()
     }
 
-    func restablecer() {
-        superficie = Self.superficieInicial(lienzo)
-        guardar()
-    }
-
-    static func superficieInicial(_ l: Punto) -> Superficie {
-        Superficie(forma: .cuadro, pts: [
-            Punto(l.x * 0.25, l.y * 0.25), Punto(l.x * 0.75, l.y * 0.25),
-            Punto(l.x * 0.75, l.y * 0.75), Punto(l.x * 0.25, l.y * 0.75),
-        ])
-    }
-
-    /// Copia el archivo elegido a Documentos/medios y lo pone como contenido de la superficie.
+    /// Copia el archivo elegido a Documentos/medios y lo pone como contenido de la superficie elegida.
     func importar(_ url: URL) throws {
         let acceso = url.startAccessingSecurityScopedResource()
         defer { if acceso { url.stopAccessingSecurityScopedResource() } }
@@ -117,14 +182,23 @@ final class Proyecto {
             try fm.removeItem(at: destino)
         }
         try fm.copyItem(at: url, to: destino)
-        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .audiovisualContent) == true {
-            archivoVideo = destino.lastPathComponent
-            contenido = .video
-        } else {
-            archivoImagen = destino.lastPathComponent
-            contenido = .imagen
-        }
         revision += 1
-        guardar()
+        leerMedios()
+        let contenido = Self.contenido(de: destino.lastPathComponent)
+        if let id = seleccion?.id {
+            cambiar { m in
+                if let i = m.indice(id) { m.capas[i].contenido = contenido }
+            }
+        }
+    }
+
+    private func leerMedios() {
+        let nombres = (try? FileManager.default.contentsOfDirectory(atPath: Self.carpetaDeMedios.path(percentEncoded: false))) ?? []
+        medios = nombres.filter { !$0.hasPrefix(".") }.sorted().map(Self.contenido(de:))
+    }
+
+    private static func contenido(de nombre: String) -> Contenido {
+        let ext = (nombre as NSString).pathExtension
+        return UTType(filenameExtension: ext)?.conforms(to: .audiovisualContent) == true ? .video(nombre) : .imagen(nombre)
     }
 }
