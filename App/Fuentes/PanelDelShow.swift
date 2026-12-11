@@ -163,6 +163,7 @@ struct PanelDelShow: View {
                 LabeledContent("Controladores conectados", value: "\(midi.fuentes)")
             }
             SeccionDeAudio()
+            SeccionDeBitacora()
             Section {
                 Label("Mantén apretado para salir del modo show", systemImage: "lock.open")
                     .foregroundStyle(.secondary)
@@ -205,6 +206,37 @@ struct PanelDelShow: View {
                 LabeledContent(c.nombre, value: midiDe(accion, proyecto.show) ?? "\(Int((c.opacidad * 100).rounded())) %")
                 Slider(value: Binding(get: { c.opacidad }, set: { proyecto.hacer(accion, $0) }), in: 0...1)
             }
+        }
+    }
+}
+
+/// La bitácora en el panel: las últimas líneas y un botón para anotar a mano una falla o un estorbo.
+struct SeccionDeBitacora: View {
+    private let bitacora = Bitacora.compartido
+    @State private var anotando = false
+    @State private var texto = ""
+
+    var body: some View {
+        Section("Bitácora") {
+            Button("Anotar algo…", systemImage: "square.and.pencil") {
+                texto = ""
+                anotando = true
+            }
+            ForEach(Array(bitacora.ultimas.reversed().enumerated()), id: \.offset) { _, l in
+                Text(l).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Text("Mapiko anota solo el proyector, los cuadros perdidos, el calor, la memoria y cada cue. Está en Archivos > En mi iPad > Mapiko > Bitácora, un archivo por día.")
+                .foregroundStyle(.secondary)
+        }
+        .alert("Anotar en la bitácora", isPresented: $anotando) {
+            TextField("Qué pasó", text: $texto)
+            Button("Cancelar", role: .cancel) {}
+            Button("Anotar") {
+                let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { bitacora.anotar("Nota: \(t)") }
+            }
+        } message: {
+            Text("Se guarda con la hora y con cómo iba todo en ese momento.")
         }
     }
 }

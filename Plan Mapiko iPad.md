@@ -288,6 +288,12 @@ La parte "profesional como MadMapper".
 
 **Criterio de salida:** las ocho pruebas pasan y tus tres eventos salieron sin depender de la laptop.
 
+**Estado:** lo que se programa está escrito; faltan las pruebas, que son tuyas.
+
+- La bitácora diaria mide sola lo que piden las pruebas: el tiempo al primer cuadro al reconectar y al abrir, los cuadros perdidos, el calor, la memoria y los cierres inesperados.
+- Si el iPad se llena, la app avisa en vez de quedarse callada.
+- La hoja para anotar los resultados es `pruebas/fase-6.md`.
+
 **Solo si decides distribuirla después:** primera sesión guiada en español e inglés, beta por TestFlight con 10 a 20 personas que vivan de esto (la única forma de saber si el público profesional existe y cuánto paga), y precio y publicación en la App Store. Para publicar, Apple pide RFC, CURP y Cédula de Identificación Fiscal; el IVA y el ISR hay que verlos con contador.
 
 **Total estimado de la versión 1:** 16 a 23 semanas de trabajo enfocado, contando la Fase 1 en paralelo con la Fase 0.

@@ -4,6 +4,7 @@
 import Foundation
 import Observation
 import UIKit
+import os
 
 @Observable
 final class Vigilante {
@@ -17,7 +18,11 @@ final class Vigilante {
     private init() {
         let centro = NotificationCenter.default
         avisos.append(centro.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Vigilante.compartido.termico = ProcessInfo.processInfo.thermalState }
+            MainActor.assumeIsolated {
+                let t = ProcessInfo.processInfo.thermalState
+                Vigilante.compartido.termico = t
+                Bitacora.compartido.anotar("Calor: \(Vigilante.nombre(t)).")
+            }
         })
         avisos.append(centro.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Vigilante.compartido.liberar() }
@@ -50,5 +55,16 @@ final class Vigilante {
     private func liberar() {
         avisosDeMemoria += 1
         Motor.compartido?.liberar(dejando: Proyecto.compartido.mapeo)
+        Bitacora.compartido.anotar("iOS avisó que falta memoria; se soltó lo que no se usaba. Quedan \(Bitacora.megas(Int64(os_proc_available_memory()))).")
+    }
+
+    static func nombre(_ t: ProcessInfo.ThermalState) -> String {
+        switch t {
+        case .nominal: "normal"
+        case .fair: "tibio"
+        case .serious: "serio"
+        case .critical: "crítico"
+        @unknown default: "desconocido"
+        }
     }
 }

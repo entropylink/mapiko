@@ -191,3 +191,15 @@ Un cue guarda qué lleva cada superficie y cómo se ve: contenido, opacidad, mez
 3. **Reanudar:** a la mitad del show, cierra la app desde el selector de apps y ábrela otra vez. Debe volver al mismo cue, en modo show.
 4. **Audio:** pon Spectrum en una superficie y Waveform en otra, con música cerca del iPad. Deben moverse con la música; sube y baja la ganancia. Conecta una interfaz USB: "Entra por" debe cambiar a su nombre y seguir funcionando.
 5. **Calor:** en la prueba de 30 minutos de la Fase 4, si la sección "iPad" llega a calor serio, el medidor del proyector debe seguir en 60 cuadros por segundo.
+
+## Bitácora y pruebas de la Fase 6
+
+La Fase 6 son pruebas en el iPad: las ocho del plan, las de caos y tres eventos reales. La hoja para llenar está en [`../pruebas/fase-6.md`](../pruebas/fase-6.md), con cómo correr cada una.
+
+- **Bitácora:** Mapiko escribe un archivo de texto por día en Archivos > En mi iPad > Mapiko > Bitácora.
+  - Anota solo cuándo se conecta y se desconecta el proyector, y cuánto tardó el primer cuadro (desde que se conectó y desde que se abrió la app).
+  - También los cuadros perdidos y las pausas de la salida, el calor, los avisos de memoria, los guardados que fallaron, cada cue, apagón y congelado, y si la app se cerró sola la vez anterior.
+  - Cada 10 minutos escribe una línea de "Salud": cuadros, calor, memoria libre, espacio libre y el cue actual.
+  - "Anotar algo…" (en el panel y en el modo show) agrega una nota a mano con la hora.
+- **iPad lleno:** si no se puede guardar, el panel avisa una vez con el espacio libre. Lo guardado antes queda intacto, porque cada guardado se escribe aparte y se cambia de un golpe.
+- **Antes del show:** la lista también revisa que queden al menos 2 GB libres.

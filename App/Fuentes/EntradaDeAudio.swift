@@ -110,7 +110,9 @@ final class EntradaDeAudio {
     }
 
     private func leerOrigen() {
-        origen = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? ""
+        let nuevo = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? ""
+        if nuevo != origen { Bitacora.compartido.anotar("El audio entra por: \(nuevo.isEmpty ? "nada" : nuevo).") }
+        origen = nuevo
     }
 
     /// El tap corre en el hilo del audio: se crea fuera del actor principal.

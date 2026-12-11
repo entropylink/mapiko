@@ -5,10 +5,19 @@ import UIKit
 @main
 struct Aplicacion: App {
     @UIApplicationDelegateAdaptor(Delegado.self) private var delegado
+    @Environment(\.scenePhase) private var fase
+
+    init() {
+        Bitacora.compartido.abrir()
+    }
 
     var body: some Scene {
         WindowGroup {
             PanelDelIPad()
+        }
+        .onChange(of: fase) { _, f in
+            if f == .background { Bitacora.compartido.alFrente(false) }
+            if f == .active { Bitacora.compartido.alFrente(true) }
         }
     }
 }

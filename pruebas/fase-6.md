@@ -1,0 +1,126 @@
+# Pruebas de la Fase 6
+
+Son las ocho pruebas de "Cómo sabremos que funciona perfectamente" del plan, más las de caos y tus tres eventos. Basta con llenar los huecos.
+
+Mapiko anota casi todo solo en la bitácora: Archivos > En mi iPad > Mapiko > Bitácora, un archivo por día. Anota:
+
+- cuándo se conecta y se desconecta el proyector, y cuánto tardó el primer cuadro;
+- los cuadros perdidos y las pausas de la salida;
+- el calor, los avisos de memoria y los guardados que fallaron;
+- cada cue, apagón y congelado;
+- si la app se cerró sola;
+- cada 10 minutos, una línea de "Salud" con cuadros, calor, memoria libre, espacio libre y el cue actual.
+
+Durante una prueba o un evento, "Anotar algo…" (en el panel y en el modo show) agrega una nota con la hora. Al terminar, copia aquí las líneas que importan.
+
+**iPadOS:**
+**Versión de Mapiko** (primera línea de la bitácora del día):
+**Hub o adaptador:**
+
+## Las ocho pruebas
+
+### 1. Resistencia
+
+8 horas de salida a 1080p60 con 4 videos HEVC de 1080p, conectado a corriente, sin un solo cuadro perdido.
+
+Pon los 4 videos en 4 superficies y toca "Reiniciar el contador" en la sección "Medidor" antes de empezar. Al final, la última línea de "Salud" dice los cuadros perdidos desde ese momento.
+
+- Hora de inicio y de fin:
+- Cuadros perdidos (de la última línea de "Salud"):
+- Pausas:
+- Calor más alto que anotó la bitácora:
+- Memoria libre al principio y al final:
+- ¿Pasa? (sí / no):
+
+### 2. Salida limpia
+
+Borde de 1 pixel visible completo en el proyector; nunca aparece interfaz en la proyección. El borde es el del "Patrón de prueba", en la sección "Salida".
+
+- ¿Se ve el borde completo en los cuatro lados?:
+- ¿Apareció alguna vez algo de la interfaz del iPad en la pared? (en el modo show, al abrir menús, al importar):
+- ¿Pasa?:
+
+### 3. Desconexión
+
+Desconecta y reconecta el hub 20 veces seguidas. La app no debe tronar y la imagen debe volver sola en menos de 3 segundos.
+
+Cada reconexión deja en la bitácora "Primer cuadro en el proyector: X s después de conectarlo". El tiempo que cuenta es el de la pared: desde que el iPad ve el proyector, que puede tardar más que el cable.
+
+- Las 20 líneas de "Primer cuadro" (o la más lenta):
+- ¿Alguna vez no volvió sola?:
+- ¿Tronó? (la bitácora diría "la app se cerró sola"):
+- ¿Pasa?:
+
+### 4. Pérdida de datos
+
+Mata la app 50 veces en momentos al azar mientras editas. Para matarla, sube el dedo desde abajo y avienta Mapiko hacia arriba, a la mitad de un arrastre, justo después de soltar una esquina, al importar, al guardar un cue…
+
+El proyecto debe abrir siempre. Lo más que se puede perder es el último gesto: un arrastre que no se había soltado.
+
+- Veces:
+- ¿Abrió siempre?:
+- ¿Qué se perdió, la peor vez?:
+- ¿Pasa?:
+
+### 5. Recalibrar
+
+Mueve el proyector, reajusta las esquinas una vez y recorre todos los cues: deben quedar alineados sin tocarlos. Es la misma de la Fase 5, con 10 cues.
+
+- ¿Pasa?:
+
+### 6. Primer uso
+
+Tres personas que no conocen la app mapean una caja en menos de 5 minutos sin ayuda. Que lo hagan con el proyector ya conectado; tú solo cronometras y no dices nada.
+
+| Persona | Minutos | Dónde se atoró |
+|---|---|---|
+| 1 | | |
+| 2 | | |
+| 3 | | |
+
+- ¿Pasa?:
+
+### 7. Reanudar
+
+Apaga y enciende el iPad. Al abrir la app, el último show debe estar en el proyector en menos de 10 segundos.
+
+La bitácora anota "X s después de abrir la app". Ese tiempo no cuenta lo que tarda iPadOS en lanzar la app; cronometra también desde que tocas el ícono.
+
+- Segundos con cronómetro:
+- Segundos según la bitácora:
+- ¿Volvió al mismo cue y al modo show?:
+- ¿Pasa?:
+
+### 8. Calor
+
+En la prueba de resistencia el iPad no debe llegar al estado térmico "serio". Si llega, la app baja carga antes de perder cuadros: pausa la vista previa y baja la resolución de los shaders.
+
+- Calor más alto (de la prueba 1):
+- Si llegó a "serio": ¿hubo cuadros perdidos después de esa línea?:
+- ¿Pasa?:
+
+## Pruebas de caos
+
+Lo que puede pasar en un evento.
+
+| Prueba | Qué hacer | Qué debe pasar | Qué pasó |
+|---|---|---|---|
+| Jalar el hub | En modo show, a la mitad de un fundido, desconecta el hub y vuelve a conectarlo | El show sigue en el mismo cue; la imagen vuelve sola | |
+| Jalar el controlador MIDI | Desconéctalo y conéctalo en modo show | "Controladores conectados" baja y sube; los controles vuelven a funcionar sin asignarlos otra vez | |
+| Jalar la interfaz de audio | Con un shader de espectro, desconecta la interfaz USB | El audio pasa al micrófono del iPad y sigue moviéndose | |
+| Almacenamiento lleno | Llena el iPad con videos hasta que queden menos de 200 MB y edita | Sale el aviso "No se pudo guardar"; al liberar espacio vuelve a guardar; el proyecto nunca queda roto | |
+| Memoria baja | Abre otras apps pesadas (Cámara, juegos) con Mapiko en pantalla dividida o cambiando rápido | La bitácora anota el aviso de memoria y la salida sigue | |
+| Cuarto caliente | Corre la prueba de resistencia sin ventilación o al sol indirecto | La bitácora anota el calor y lo que hizo Mapiko; la salida no pierde cuadros | |
+| Toques accidentales | En modo show, toca y arrastra sobre el editor | Nada se mueve | |
+
+## Tres eventos reales
+
+Al terminar cada uno, copia de la bitácora las notas y las fallas.
+
+| Fecha | Evento | ¿Dependió de la laptop? | Fallas o estorbos |
+|---|---|---|---|
+| | | | |
+| | | | |
+| | | | |
+
+**Criterio de salida:** las ocho pruebas pasan y los tres eventos salieron sin depender de la laptop.

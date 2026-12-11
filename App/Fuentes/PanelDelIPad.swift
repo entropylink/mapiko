@@ -162,6 +162,7 @@ struct PanelDelIPad: View {
             }
             SeccionDeCues()
             SeccionDeAudio()
+            SeccionDeBitacora()
             fotoDeFondo
             show
             medicion

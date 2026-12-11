@@ -41,6 +41,7 @@ final class EntradaMIDI {
             MIDIPortDisconnectSource(puerto, fuente)
             MIDIPortConnectSource(puerto, fuente, nil)
         }
+        if n != fuentes { Bitacora.compartido.anotar("Controladores MIDI conectados: \(n).") }
         fuentes = n
     }
 

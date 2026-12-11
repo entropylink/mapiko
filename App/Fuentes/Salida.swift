@@ -11,6 +11,8 @@ final class ControlDeSalida: UIViewController {
     private let lienzo = VistaMetal()
     private let patron = UIHostingController(rootView: PatronDePrueba())
     private var enlace: CADisplayLink?
+    /// Cuándo se conectó, para anotar cuánto tardó el primer cuadro (pruebas de desconexión y de reanudar).
+    private var conectadoEn: CFTimeInterval?
 
     init(pantalla: UIScreen) {
         self.pantalla = pantalla
@@ -53,6 +55,7 @@ final class ControlDeSalida: UIViewController {
         e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
         e.add(to: .main, forMode: .common)
         enlace = e
+        conectadoEn = CACurrentMediaTime()
     }
 
     /// El CADisplayLink retiene a este controlador: hay que detenerlo al desconectar.
@@ -75,6 +78,12 @@ final class ControlDeSalida: UIViewController {
         }
         Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
+        if let c = conectadoEn {
+            conectadoEn = nil
+            let b = Bitacora.compartido
+            b.anotar(String(format: "Primer cuadro en el proyector: %.1f s después de conectarlo, %.1f s después de abrir la app.",
+                            inicio - c, inicio - b.inicio))
+        }
     }
 }
 
@@ -169,6 +178,12 @@ final class Medidor {
             fps = Int((Double(cuadrosDelSegundo) / (t - inicioDelSegundo)).rounded())
             if duracion > 0 { hz = Int((1 / duracion).rounded()) }
             msPorCuadro = msDelSegundo / Double(cuadrosDelSegundo)
+            if perdidosVivos > perdidos {
+                Bitacora.compartido.anotar("Se perdieron \(perdidosVivos - perdidos) cuadros (\(fps) fps, \(String(format: "%.1f", msPorCuadro)) ms por cuadro).")
+            }
+            if pausasVivas > pausas {
+                Bitacora.compartido.anotar("La salida se detuvo más de medio segundo (iPad bloqueado, otra app o la app trabada).")
+            }
             perdidos = perdidosVivos
             pausas = pausasVivas
             cuadrosDelSegundo = 0

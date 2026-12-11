@@ -154,6 +154,7 @@ final class Proyecto {
     /// Cuándo se entró al cue actual, para pasar solo al siguiente.
     @ObservationIgnored private(set) var entradaAlCue = CACurrentMediaTime()
     @ObservationIgnored private var despachador = DespachadorMIDI()
+    @ObservationIgnored private var guardadoFallando = false
 
     @ObservationIgnored private var historial = Historial<Mapeo>()
     private(set) var puedeDeshacer = false
@@ -317,9 +318,21 @@ final class Proyecto {
         do {
             let g = Guardado(formato: 1, mapeo: mapeo, salida: salida, fondoOpacidad: fondoOpacidad)
             try JSONEncoder().encode(g).write(to: Self.archivo, options: .atomic)
+            guardadoFallando = false
         } catch {
             registro.error("no se pudo guardar: \(error.localizedDescription, privacy: .public)")
+            avisarQueNoGuardo(error)
         }
+    }
+
+    /// Una vez por racha: si no se puede guardar (casi siempre, el iPad lleno), se avisa en el panel y en la
+    /// bitácora. Lo guardado antes sigue intacto: se escribe aparte y se cambia de un golpe.
+    private func avisarQueNoGuardo(_ error: any Error) {
+        guard !guardadoFallando else { return }
+        guardadoFallando = true
+        let libre = Bitacora.espacioLibre().map(Bitacora.megas) ?? "?"
+        falla = "No se pudo guardar (quedan \(libre) libres en el iPad). Lo último que cambiaste se pierde si la app se cierra. \(error.localizedDescription)"
+        Bitacora.compartido.anotar("No se pudo guardar: \(error.localizedDescription) Espacio libre: \(libre).")
     }
 
     // MARK: Cambios con deshacer
@@ -719,6 +732,7 @@ final class Proyecto {
             try JSONEncoder().encode(show).write(to: Self.archivoDelShow, options: .atomic)
         } catch {
             registro.error("no se pudo guardar el show: \(error.localizedDescription, privacy: .public)")
+            avisarQueNoGuardo(error)
         }
     }
 
@@ -738,6 +752,7 @@ final class Proyecto {
         let desde = Show.estados(mapeo)
         cambiar { cue.aplicar(a: &$0) }
         cambiarShow { $0.actual = id }
+        Bitacora.compartido.anotar("Cue: \(cue.nombre).")
         transicion = cue.fundido > 0 ? (desde, ahora, cue.fundido) : nil
         entradaAlCue = ahora
     }
@@ -767,8 +782,10 @@ final class Proyecto {
             if let s = show.cueAnterior { irA(s.id) }
         case .apagon:
             apagon.toggle()
+            Bitacora.compartido.anotar(apagon ? "Apagón." : "Se quitó el apagón.")
         case .congelar:
             congelado.toggle()
+            Bitacora.compartido.anotar(congelado ? "Congelado." : "Se soltó el congelado.")
         case .cue(let id):
             irA(id)
         case .opacidad(let id):

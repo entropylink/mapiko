@@ -23,6 +23,8 @@ struct GuiaDelOperador: View {
                              "Conecta el adaptador. Si el proyector enseña la pantalla del iPad, activa la duplicación en Ajustes > Pantalla y brillo.")
                         paso("Cargador conectado", [UIDevice.BatteryState.charging, .full].contains(UIDevice.current.batteryState),
                              "Un show con proyector y shaders gasta la batería en poco tiempo.")
+                        paso("Espacio libre", (Bitacora.espacioLibre() ?? 0) >= 2 << 30,
+                             "Quedan \(Bitacora.espacioLibre().map(Bitacora.megas) ?? "?"). Con menos de 2 GB, el guardado y los videos convertidos pueden fallar: borra algo o pasa los medios al SSD.")
                         paso("Temperatura normal", vigilante.termico == .nominal || vigilante.termico == .fair,
                              "Con calor, Mapiko pausa la vista previa y baja la resolución de los shaders. Dale aire al iPad y quítale la funda.")
                         if !proyecto.show.midi.isEmpty {
