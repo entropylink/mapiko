@@ -14,10 +14,17 @@ targets:
   MapikoApp:
     type: application
     platform: iOS
-    sources: [Fuentes]
+    sources:
+      - Fuentes
+      # Los shaders de ejemplo y las librerías de MadMapper, como carpeta tal cual dentro de la app.
+      - path: Shaders
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: Mapiko
         product: MapikoCore
+      - package: Mapiko
+        product: MapikoShaders
     # Lo que no cabe en INFOPLIST_KEY_: el tipo .mapiko. Es una carpeta que Archivos enseña como un solo
     # archivo (un paquete) y que se abre con Mapiko. Xcode junta este Info.plist con las claves de abajo.
     info:

@@ -1,0 +1,103 @@
+// De punta a punta: un ISF o un Material de MadMapper, analizado y traducido por MapikoCore, llega a MSL.
+import Foundation
+import Testing
+import MapikoCore
+import MapikoShaders
+
+private let prototipo = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("prototipo/shaders")
+
+private func leer(_ ruta: String) throws -> String {
+    try String(contentsOf: prototipo.appendingPathComponent(ruta), encoding: .utf8)
+}
+
+private func aMetal(_ fuente: String, vs: String? = nil, incluidos: [String: String] = [:]) throws -> (ShaderISF, ShaderMetal) {
+    let isf = try analizarISF(fuente)
+    let glsl = try traducirISF(isf, vs: vs, incluidos: incluidos, defines: definesDe(isf, valores: valoresPorDefecto(isf.entradas)))
+    do {
+        return (isf, try traducirAMetal(vertice: glsl.vertice, fragmento: glsl.fragmento))
+    } catch let e as ErrorDeShader {
+        let archivos = e.etapa == "vértice" ? glsl.archivosVertice : glsl.archivosFragmento
+        throw ErrorISF("\(e.etapa): \(explicarError(e.registro, archivos: archivos))")
+    }
+}
+
+@Test("los cuatro shaders de ejemplo llegan a Metal", arguments: ["rayas.fs", "ondas.fs", "eco.fs", "caleidoscopio.fs"])
+func ejemplos(_ archivo: String) throws {
+    let (isf, s) = try aMetal(try leer(archivo))
+    #expect(s.fragmento.codigo.contains("fragment"))
+    for e in isf.entradas where !e.tipo.esImagen {
+        #expect(s.fragmento.desplazamientos[e.nombre] != nil || !(isf.glsl.contains(e.nombre)), "\(archivo): \(e.nombre)")
+    }
+}
+
+@Test("un Material con las tres librerías de MadMapper, un .vs y el cuadro anterior llega a Metal")
+func materialCompleto() throws {
+    let incluidos = try Dictionary(uniqueKeysWithValues: ["MadCommon.glsl", "MadNoise.glsl", "MadSDF.glsl"].map { ($0, try leer("madmapper/\($0)")) })
+    let fs = """
+    /*{
+        "RESOURCE_TYPE": "Material For MadMapper",
+        "INPUTS": [
+            { "LABEL": "Escala", "NAME": "mat_escala", "TYPE": "float", "MIN": 1, "MAX": 20, "DEFAULT": 4 },
+            { "LABEL": "Color", "NAME": "mat_color", "TYPE": "color", "DEFAULT": [1, 0.5, 0, 1] },
+            { "LABEL": "Forma", "NAME": "mat_forma", "TYPE": "long", "VALUES": ["Círculo", "Cuadro"], "DEFAULT": "Cuadro", "FLAGS": "generate_as_define" },
+            { "LABEL": "Curva", "NAME": "mat_curva", "TYPE": "curve" },
+        ],
+        "GENERATORS": [ { "NAME": "mat_t", "TYPE": "animator", "PARAMS": { "speed": 0.5 } } ],
+    }*/
+    #include "MadCommon.glsl"
+    #include "MadNoise.glsl"
+    #include "MadSDF.glsl"
+
+    in vec2 desdeElVertice;
+
+    vec4 materialColorForPixel(vec2 uv) {
+        float n = vnoise(uv * mat_escala + mat_t);
+        #ifdef mat_forma_IS_Cuadro
+        float d = rectangle(uv - 0.5, vec2(0.3));
+        #else
+        float d = circle(uv - 0.5, 0.3);
+        #endif
+        vec3 c = hsv2rgb(vec3(n, 1, 1)) * mat_color.rgb * IMG_NORM_PIXEL(mat_curva, vec2(n, 0.5)).r;
+        vec4 antes = IMG_NORM_PIXEL(mm_LastFrame, uv);
+        int k = 2;
+        return mix(vec4(c * step(d, 0) + desdeElVertice.x * k, 1), antes, 0.5);
+    }
+    """
+    let vs = """
+    out vec2 desdeElVertice;
+    void materialVsFunc(vec2 uv) { desdeElVertice = uv * 2; }
+    """
+    let (isf, s) = try aMetal(fs, vs: vs, incluidos: incluidos)
+    #expect(isf.usaUltimoCuadro)
+    #expect(s.fragmento.texturas.keys.contains("mm_LastFrame"))
+    #expect(s.fragmento.texturas.keys.contains("mat_curva"))
+    #expect(s.fragmento.desplazamientos["mat_t"] != nil)
+    #expect(s.fragmento.desplazamientos["mat_color"] != nil)
+    #expect(s.vertice.codigo.contains("vertex"))
+}
+
+@Test("un Surface FX llega a Metal con el medio como textura")
+func fx() throws {
+    let (_, s) = try aMetal("""
+    /*{ "INPUTS": [ { "NAME": "fx_k", "TYPE": "float", "DEFAULT": 0.5 } ] }*/
+    vec4 fxColorForPixel(vec2 mm_FragNormCoord) {
+        vec2 t = 1.0 / FX_IMG_SIZE();
+        return FX_NORM_PIXEL(mm_FragNormCoord + t) * fx_k + FX_TEXEL_FETCH(ivec2(0), 0);
+    }
+    """)
+    #expect(s.fragmento.texturas.keys.contains(entradaDelFX))
+}
+
+@Test("un error en una librería dice el archivo y la línea")
+func errorEnLibreria() throws {
+    let fs = """
+    /*{ "INPUTS": [] }*/
+    #include "Rota.glsl"
+    vec4 materialColorForPixel(vec2 uv) { return vec4(f(uv)); }
+    """
+    #expect { try aMetal(fs, incluidos: ["Rota.glsl": "float f(vec2 p) {\n  return p.x + noExiste;\n}"]) } throws: {
+        "\($0)".contains("Rota.glsl, línea 2")
+    }
+}

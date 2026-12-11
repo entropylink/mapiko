@@ -1,6 +1,10 @@
 # Mapiko (paquete Swift)
 
-Por ahora solo trae `MapikoCore`: las matemáticas del mapeo, portadas de `prototipo/geometria.js`, en Swift puro sin nada de Apple. Por eso compila y se prueba en Windows.
+Nada de aquí usa Apple, así que todo compila y se prueba en Windows:
+
+- `MapikoCore`: las matemáticas del mapeo (portadas de `prototipo/geometria.js`), el mapeo con sus superficies, y el análisis de los shaders ISF y de MadMapper con sus generadores (portados de `prototipo/isf.js` y `prototipo/generadores.js`). Swift puro.
+- `MapikoShaders`: lleva el GLSL de un shader a Metal. glslang lo compila a SPIR-V y SPIRV-Cross lo traduce a MSL para iOS.
+- `Glslang` y `SpirvCross`: el código de esas dos librerías de Khronos, copiado tal cual (ver el `LEEME.md` de cada una).
 
 ## Correr las pruebas en Windows
 
@@ -12,16 +16,36 @@ En una terminal nueva, dentro de esta carpeta:
 swift test
 ```
 
-Son 37 pruebas:
+`MapikoCore` tiene 56 pruebas:
 
 - las 12 de `prototipo/pruebas.mjs`;
 - 7 de la malla que dibuja la GPU (`DibujoTests.swift`), entre ellas una que simula cómo interpola la GPU y comprueba que la perspectiva sale exacta;
 - 9 del mapeo con varias superficies (`MapeoTests.swift`): qué toca el dedo, esquinas soldadas, imán, malla, candado, escalar, deshacer y guardado.
 - 6 de la segunda mitad del editor (`FormasYGruposTests.swift`): la línea, la curva de las máscaras y sus puntos, los grupos, el recorte de entrada y que un proyecto guardado antes se siga abriendo.
-- 3 de la Fase 4 (`MediosYMezclaTests.swift`): qué videos avisan y cuáles se arreglan convirtiéndolos, y que la opacidad, la mezcla y los generadores se guarden sin romper los proyectos viejos.
+- 4 de la Fase 4 (`MediosYMezclaTests.swift`): qué videos avisan y cuáles se arreglan convirtiéndolos, y que la opacidad, la mezcla, los generadores y los shaders se guarden sin romper los proyectos viejos.
+- 19 de los shaders (`ISFTests.swift`): las de `prototipo/pruebas-isf.mjs` (encabezado, JSON tolerante, macros, includes, defines, Materials, Surface FX, tamaños de pase, curvas y generadores), cambiadas donde Mapiko genera GLSL 4.50, más archivos con fin de línea de Windows y qué shaders son efectos.
+
+`MapikoShaders` tiene 6 más, que compilan de punta a punta hasta MSL: un fragmento suelto, un error con su registro, los cuatro shaders de ejemplo, un Material con las tres librerías de MadMapper, su `.vs` y el cuadro anterior, un Surface FX, y un error dentro de una librería que dice el archivo y la línea.
+
+### Los Materials de MadMapper
+
+La prueba `materialesDeMadMapper` solo corre si `MAPIKO_MATERIALES` apunta a una copia del repositorio público [MadMapper-Materials](https://github.com/madmappersoftware/MadMapper-Materials). Traduce los 638 Materials de video y falla si llegan a Metal menos del 95 %:
+
+```bash
+git clone --depth 1 https://github.com/madmappersoftware/MadMapper-Materials.git ../materiales
+MAPIKO_MATERIALES=../materiales MAPIKO_REPORTE=reporte.txt swift test --filter materialesDeMadMapper
+```
+
+En Windows llegan 620 de 638 (97.2 %). De los 18 que no:
+
+- 4 usan texturas cúbicas;
+- 3 truenan en SPIRV-Cross;
+- el resto trae errores en su propio código: funciones repetidas, una constante que no existe, un Material sin encabezado.
+
+En GitHub, `.github/workflows/materiales.yml` hace lo mismo en un Mac y además compila cada MSL con el compilador de Metal de Apple.
 
 El aviso `unable to create symbolic link` es inofensivo: Windows no deja crear el enlace `.build/debug` sin el Modo de desarrollador. Si molesta, se quita activándolo en Configuración > Privacidad y seguridad > Para programadores.
 
 ## Lo que sigue
 
-Los módulos `MapikoRender`, `MapikoMedia`, `MapikoIO` y `MapikoApp` dependen de Metal, AVFoundation y CoreMIDI, así que esos se compilan en la nube, no en Windows. La app de prueba del iPad vive en `../App` y ya usa `MapikoCore`.
+Lo que depende de Metal, AVFoundation y CoreMIDI vive en la app (`../App`) y se compila en la nube, no en Windows. La app usa `MapikoCore` y `MapikoShaders`.

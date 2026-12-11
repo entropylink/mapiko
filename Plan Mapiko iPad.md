@@ -225,13 +225,16 @@ La regla de qué videos avisan está en `MapikoCore/RevisionDeVideo.swift`, con 
 
 La conversión del iPad no baja los cuadros por segundo; un video de más de 60 se convierte en la computadora.
 
-Falta la segunda mitad:
+La segunda mitad también está escrita. Le falta probarla en el iPad.
 
-- los shaders ISF y los de MadMapper, con glslang y SPIRV-Cross;
-- la biblioteca de generadores ISF;
-- las pruebas de salida.
+- **Shaders:** ISF, Materials y Surface FX de MadMapper, compilados en el iPad.
+  - El análisis está en `MapikoCore/ISF.swift` y `MapikoCore/GeneradoresISF.swift`; el paso a Metal, en `MapikoShaders`.
+  - Todo eso se prueba en Windows.
+  - Cada shader se dibuja en su propia textura, con sus pases, el cuadro anterior y sus generadores. Lleva controles para cada entrada.
+- **Biblioteca:** 4 ejemplos propios y los 42 Materials de fábrica de MadMapper (Apache 2.0), con las librerías MadCommon, MadNoise y MadSDF.
+- **Materials:** en Windows, 620 de los 638 Materials de video llegan a MSL (97.2 %). GitHub vuelve a medirlo en un Mac en cada cambio del paquete, ya con el compilador de Metal.
 
-Los generadores propios no llevan parámetros por ahora: los parámetros llegan con ISF, que ya los trae en su encabezado.
+Faltan las pruebas en el iPad: 30 minutos con varias capas, y el paquete después de reinstalar. Las entradas de imagen y de audio de los shaders llegan en negro hasta la Fase 5.
 
 Lo que trae la fase completa:
 

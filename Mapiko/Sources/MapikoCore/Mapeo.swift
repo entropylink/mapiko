@@ -10,6 +10,8 @@ public enum Contenido: Equatable, Hashable, Sendable, Codable {
     case video(String)
     /// Contenido que se dibuja solo, sin importar nada.
     case generador(Generador)
+    /// Un shader ISF o un Material de MadMapper: la ruta de su .fs dentro de la carpeta de medios.
+    case shader(String)
 }
 
 /// Los generadores incluidos. Cada uno es un shader que solo depende de la posición en la superficie y del tiempo.
@@ -48,6 +50,11 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// De 0 (no se ve) a 1.
     public var opacidad = 1.0
     public var mezcla = Mezcla.normal
+    /// Los valores de las entradas del shader (solo las que se cambiaron; las demás llevan su valor por defecto).
+    public var parametros: [String: [Double]] = [:]
+    /// Un Surface FX o un filtro ISF encima del contenido: la ruta de su .fs dentro de la carpeta de medios.
+    public var efecto: String?
+    public var parametrosDelEfecto: [String: [Double]] = [:]
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -68,6 +75,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         invertida = try c.decodeIfPresent(Bool.self, forKey: .invertida) ?? false
         opacidad = try c.decodeIfPresent(Double.self, forKey: .opacidad) ?? 1
         mezcla = try c.decodeIfPresent(Mezcla.self, forKey: .mezcla) ?? .normal
+        parametros = try c.decodeIfPresent([String: [Double]].self, forKey: .parametros) ?? [:]
+        efecto = try c.decodeIfPresent(String.self, forKey: .efecto)
+        parametrosDelEfecto = try c.decodeIfPresent([String: [Double]].self, forKey: .parametrosDelEfecto) ?? [:]
     }
 }
 

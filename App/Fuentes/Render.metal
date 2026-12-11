@@ -65,7 +65,10 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
                            texture2d<float> textura [[texture(0)]],
                            sampler muestreo [[sampler(0)]]) {
     float2 st = e.recorte.xy + f.uv * e.recorte.zw;
-    return premultiplicado(textura.sample(muestreo, st).rgb, f.uv, e);
+    // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
+    float4 c = textura.sample(muestreo, st);
+    float a = orilla(f.uv, e) * e.opacidad * saturate(c.a);
+    return float4(c.rgb * a, a);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.

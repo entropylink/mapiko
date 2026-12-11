@@ -112,3 +112,31 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 3. Abre la copia desde el SSD.
 
 Tiene que verse todo igual: superficies, medios y foto.
+
+## Shaders (Fase 4, segunda mitad)
+
+Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y Surface FX de MadMapper sin editarlos. El iPad los compila: glslang y SPIRV-Cross los llevan a Metal (ver `../Mapiko/LEEME.md`).
+
+- **Ponerlos:** en "Contenido > Shaders" de la superficie elegida.
+  - "Ejemplos de Mapiko" trae 4: rayas, ondas, eco (deja estela) y caleidoscopio.
+  - "Materials de MadMapper" trae los 42 de fábrica (licencia Apache 2.0).
+  - Al elegir uno se copia dentro del proyecto, así que viaja con el show.
+- **Importar los tuyos:** con "Importar de Archivos…".
+  - Elige la carpeta de un Material, o el `.fs` junto con sus `.vs`, `.glsl` e imágenes.
+  - Las librerías MadCommon, MadNoise y MadSDF ya vienen en la app.
+- **Efectos:** los Surface FX y los filtros ISF (los que reciben `inputImage`) van en "Efecto", encima de una imagen, un video o un shader.
+- **Controles:** cada entrada del shader sale abajo, en "Shader" o "Efecto": deslizadores, interruptores, menús, colores y botones.
+  - Mover uno se deshace como cualquier cambio.
+  - Los generadores de los Materials (animadores, filtros, contadores) corren solos.
+- **Compilación:**
+  - Un shader compila en segundo plano la primera vez. Mientras tanto se ve la rejilla.
+  - Si no compila, el error sale en rojo con el archivo y la línea.
+- **Pendiente:** las entradas de imagen y de audio llegan en negro. El audio llega en la Fase 5.
+
+**Pruebas de salida de la Fase 4:**
+
+1. **Materials:** al menos el 95 % de los 638 Materials de video de MadMapper compilan. Lo mide GitHub en cada cambio del paquete (workflow "Materials de MadMapper en Metal"); el resultado queda en el resumen de la corrida.
+2. **30 minutos:** pon un shader distinto en cada superficie, más un video con un efecto encima. Déjalo 30 minutos con el proyector.
+   - No debe trabarse ni calentarse de más.
+   - El medidor tiene que seguir en 60 cuadros por segundo.
+3. **Paquete:** repite la prueba del paquete de arriba con shaders puestos. Deben volver con sus valores.

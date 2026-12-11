@@ -29,6 +29,8 @@ final class Motor {
 
     let gpu: MTLDevice
     let medios: Medios
+    /// Los shaders ISF y de MadMapper: se dibujan cada uno en su textura antes que las superficies.
+    let isf: MotorISF
     private let cola: MTLCommandQueue
     /// Una tubería por cada shader y cada mezcla: la mezcla es el blending de la GPU, fijo en la tubería.
     private let tuberias: [String: MTLRenderPipelineState]
@@ -94,7 +96,8 @@ final class Motor {
                 tuberias[Motor.clave(f, mezcla)] = t
             }
         }
-        guard let m = gpu.makeSamplerState(descriptor: dm) else { return nil }
+        guard let m = gpu.makeSamplerState(descriptor: dm), let isf = MotorISF(gpu: gpu) else { return nil }
+        self.isf = isf
         self.gpu = gpu
         self.cola = cola
         self.tuberias = tuberias
@@ -106,6 +109,8 @@ final class Motor {
     /// para pedirle a cada video justo ese cuadro. `zona` es la parte del lienzo que se ve (la lupa); sin ella, todo.
     func dibujar(en capa: CAMetalLayer, mapeo: Mapeo, revision: Int, hora: CFTimeInterval, zona: CGRect? = nil) {
         guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
+        var videosEnUso = Set<String>()
+        let texturas = texturasDe(mapeo, revision: revision, hora: hora, comandos: comandos, videos: &videosEnUso)
         let pase = MTLRenderPassDescriptor()
         pase.colorAttachments[0].texture = dibujable.texture
         pase.colorAttachments[0].loadAction = .clear
@@ -118,7 +123,6 @@ final class Motor {
         cod.setVertexBytes(&vista, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         cod.setFragmentSamplerState(muestreo, index: 0)
         let tiempo = Float(hora - inicio)
-        var videosEnUso = Set<String>()
         for c in mapeo.capas where !c.oculta {
             if c.superficie.forma == .mascara {
                 guard let t = tapaDe(c, lienzo: mapeo.lienzo), let q = cuadroDe(mapeo.lienzo) else { continue }
@@ -152,16 +156,12 @@ final class Motor {
             case .generador(let g):
                 fragmento = "generador"
                 estilo.generador = Int32(Generador.allCases.firstIndex(of: g) ?? 0)
-            case .imagen(let nombre):
-                if let t = medios.textura(imagen: nombre, revision: revision) {
+            case .imagen, .video, .shader:
+                if let t = texturas[c.id] {
                     fragmento = "conTextura"
-                    cod.setFragmentTexture(t, index: 0)
-                }
-            case .video(let nombre):
-                videosEnUso.insert(nombre)
-                if let t = medios.textura(video: nombre, revision: revision, hora: hora) {
-                    fragmento = "conTextura"
-                    cod.setFragmentTexture(t, index: 0)
+                    cod.setFragmentTexture(t.textura, index: 0)
+                    // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
+                    if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
                 }
             }
             cod.setRenderPipelineState(tuberia(fragmento, c.mezcla))
@@ -182,6 +182,55 @@ final class Motor {
             let ids = Set(mapeo.capas.filter { $0.superficie.forma == .mascara }.map(\.id))
             tapas = tapas.filter { ids.contains($0.key) }
         }
+    }
+
+    /// La textura de cada superficie con imagen, video o shader, con su efecto encima si tiene. Los shaders y
+    /// los efectos se dibujan aquí, antes de empezar a dibujar las superficies.
+    private func texturasDe(_ mapeo: Mapeo, revision: Int, hora: CFTimeInterval, comandos: any MTLCommandBuffer,
+                            videos: inout Set<String>) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
+        var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
+        var estados = Set<String>()
+        for c in mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
+            let tamano = Self.tamanoDeShader(c.superficie)
+            var t: (textura: any MTLTexture, deAbajo: Bool)?
+            switch c.contenido {
+            case .imagen(let nombre):
+                t = medios.textura(imagen: nombre, revision: revision).map { ($0, false) }
+            case .video(let nombre):
+                videos.insert(nombre)
+                t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
+            case .shader(let ruta):
+                let clave = MotorISF.clave(c.id, efecto: false)
+                estados.insert(clave)
+                t = isf.textura(ruta, clave: clave, parametros: c.parametros, entrada: nil, tamano: tamano,
+                                revision: revision, hora: hora, comandos: comandos).map { ($0, true) }
+            case .alineacion, .blanco, .generador:
+                break
+            }
+            if let ruta = c.efecto, let base = t {
+                let clave = MotorISF.clave(c.id, efecto: true)
+                estados.insert(clave)
+                // Mientras el efecto compila se ve el contenido sin él.
+                if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto,
+                                       entrada: (base.textura, !base.deAbajo), tamano: tamano,
+                                       revision: revision, hora: hora, comandos: comandos) {
+                    t = (f, true)
+                }
+            }
+            r[c.id] = t
+        }
+        isf.conservar(estados)
+        return r
+    }
+
+    /// Un shader se dibuja del tamaño de la superficie en el lienzo (a lo más 1920 por lado), redondeado a
+    /// múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
+    private static func tamanoDeShader(_ s: Superficie) -> (Int, Int) {
+        let xs = s.pts.map(\.x), ys = s.pts.map(\.y)
+        let w = (xs.max() ?? 0) - (xs.min() ?? 0), h = (ys.max() ?? 0) - (ys.min() ?? 0)
+        let f = min(1, 1920 / max(w, h, 1))
+        func lado(_ x: Double) -> Int { min(max(Int((x * f / 32).rounded(.up)) * 32, 32), 1920) }
+        return (lado(w), lado(h))
     }
 
     private static func clave(_ fragmento: String, _ mezcla: Mezcla) -> String {

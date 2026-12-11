@@ -39,8 +39,8 @@ struct PanelDelIPad: View {
             }
             .navigationTitle("Mapiko")
             .navigationBarTitleDisplayMode(.inline)
-            // Archivos incluye el SSD o la memoria conectada al iPad.
-            .fileImporter(isPresented: $importando, allowedContentTypes: [.image, .movie]) { resultado in
+            // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
+            .fileImporter(isPresented: $importando, allowedContentTypes: [.data, .folder], allowsMultipleSelection: true) { resultado in
                 do {
                     try proyecto.importar(resultado.get())
                 } catch {
@@ -135,8 +135,16 @@ struct PanelDelIPad: View {
             superficies
             if let c = proyecto.elegida {
                 ajustes(c)
-                if c.superficie.forma != .mascara, Self.esArchivo(c.contenido) {
-                    recorte
+                if c.superficie.forma != .mascara {
+                    if case .shader(let ruta) = c.contenido {
+                        ControlesDeShader(capa: c, efecto: false, ruta: ruta)
+                    }
+                    if let ruta = c.efecto, Self.llevaEfecto(c.contenido) {
+                        ControlesDeShader(capa: c, efecto: true, ruta: ruta)
+                    }
+                    if Self.esArchivo(c.contenido) {
+                        recorte
+                    }
                 }
             }
             Section("Opciones") {
@@ -249,11 +257,32 @@ struct PanelDelIPad: View {
                             Button(g.nombre) { asignar(.generador(g), a: c.id) }
                         }
                     }
+                    Menu("Shaders") {
+                        ForEach(proyecto.shaders.filter { !$0.efecto }, id: \.self) { sh in
+                            Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
+                        }
+                        incluidos(efecto: false)
+                    }
                     ForEach(proyecto.medios, id: \.self) { m in
                         Button(m.nombre) { asignar(m, a: c.id) }
                     }
                 } label: {
                     LabeledContent("Contenido", value: c.contenido.nombre)
+                }
+                if Self.llevaEfecto(c.contenido) {
+                    Menu {
+                        Button("Sin efecto") {
+                            proyecto.cambiar { m in
+                                if let i = m.indice(c.id) { m.capas[i].efecto = nil }
+                            }
+                        }
+                        ForEach(proyecto.shaders.filter(\.efecto), id: \.self) { sh in
+                            Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
+                        }
+                        incluidos(efecto: true)
+                    } label: {
+                        LabeledContent("Efecto", value: c.efecto.map(nombreDeShader) ?? "ninguno")
+                    }
                 }
                 HStack {
                     Button("Importar de Archivos…") { importando = true }
@@ -509,7 +538,40 @@ struct PanelDelIPad: View {
     private static func esArchivo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video: true
+        case .alineacion, .blanco, .generador, .shader: false
+        }
+    }
+
+    /// Un efecto va encima de una imagen, un video o un shader.
+    private static func llevaEfecto(_ c: Contenido) -> Bool {
+        switch c {
+        case .imagen, .video, .shader: true
         case .alineacion, .blanco, .generador: false
+        }
+    }
+
+    /// Los shaders que trae la app, en dos menús: los ejemplos de Mapiko y los Materials de fábrica de MadMapper.
+    @ViewBuilder
+    private func incluidos(efecto: Bool) -> some View {
+        let todos = Proyecto.incluidos.filter { $0.efecto == efecto }
+        let propios = todos.filter { $0.carpeta == nil }, deMadMapper = todos.filter { $0.carpeta != nil }
+        if !propios.isEmpty {
+            Menu("Ejemplos de Mapiko") {
+                ForEach(propios, id: \.self) { s in Button(s.nombre) { ponerIncluido(s) } }
+            }
+        }
+        if !deMadMapper.isEmpty {
+            Menu("Materials de MadMapper") {
+                ForEach(deMadMapper, id: \.self) { s in Button(s.nombre) { ponerIncluido(s) } }
+            }
+        }
+    }
+
+    private func ponerIncluido(_ s: ShaderIncluido) {
+        do {
+            try proyecto.ponerIncluido(s)
+        } catch {
+            avisar("No se pudo poner el shader", error)
         }
     }
 

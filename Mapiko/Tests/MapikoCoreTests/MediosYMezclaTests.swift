@@ -43,3 +43,20 @@ func mezclaYGeneradores() throws {
     #expect(viejo.opacidad == 1 && viejo.mezcla == .normal && viejo.contenido == .generador(.ondas))
     #expect(Generador.allCases.count == 6 && Mezcla.allCases.count == 4)
 }
+
+@Test("un shader con sus valores y su efecto se guarda, y un proyecto viejo abre sin ellos")
+func shaderYEfecto() throws {
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let id = m.nueva(.cuadro, contenido: .shader("shaders/rayas/rayas.fs"))
+    var c = try #require(m.capa(id))
+    c.parametros = ["ancho": [0.3], "colorA": [1, 0, 0, 1]]
+    c.efecto = "shaders/caleidoscopio/caleidoscopio.fs"
+    c.parametrosDelEfecto = ["lados": [8]]
+    #expect(try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c)) == c)
+
+    var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
+    for k in ["parametros", "efecto", "parametrosDelEfecto"] { json[k] = nil }
+    let viejo = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(viejo.parametros.isEmpty && viejo.efecto == nil && viejo.parametrosDelEfecto.isEmpty)
+    #expect(viejo.contenido == .shader("shaders/rayas/rayas.fs"))
+}

@@ -1,0 +1,56 @@
+# Criterio de salida de la Fase 4: cuántos de los Materials de video de MadMapper (repositorio público
+# madmappersoftware/MadMapper-Materials) llegan a Metal. Corre las pruebas del paquete, traduce cada Material
+# a MSL y lo compila con el compilador de Metal de Apple, que es lo que haría el iPad.
+name: Materials de MadMapper en Metal
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Mapiko/**"
+      - ".github/workflows/materiales.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: materiales-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  materiales:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Bajar los Materials
+        run: git clone --depth 1 https://github.com/madmappersoftware/MadMapper-Materials.git "$RUNNER_TEMP/materiales"
+
+      - name: Pruebas del paquete y traducción de cada Material
+        working-directory: Mapiko
+        env:
+          MAPIKO_MATERIALES: ${{ runner.temp }}/materiales
+          MAPIKO_MSL: ${{ runner.temp }}/msl
+          MAPIKO_REPORTE: ${{ runner.temp }}/reporte.txt
+        run: swift test
+
+      - name: Compilar cada MSL con el compilador de Metal
+        run: |
+          cd "$RUNNER_TEMP/msl"
+          ls *.metal | xargs -P 4 -I{} sh -c 'xcrun -sdk iphoneos metal -std=metal3.1 -c "{}" -o /dev/null 2> "{}.log" || echo "{}" >> fallas.txt'
+          total=$(grep -m1 -oE 'de [0-9]+' "$RUNNER_TEMP/reporte.txt" | grep -oE '[0-9]+')
+          traducidos=$(ls *.frag.metal | wc -l | tr -d ' ')
+          malos=$(sed -E 's/\.(vert|frag)\.metal$//' fallas.txt 2>/dev/null | sort -u | wc -l | tr -d ' ')
+          bien=$((traducidos - malos))
+          {
+            echo "## Materials de MadMapper"
+            echo "$bien de $total compilan en Metal ($(echo "scale=1; $bien*100/$total" | bc)%)"
+            echo
+            echo "Traducidos a MSL: $traducidos. Fallan en el compilador de Metal: $malos."
+            for f in $(cat fallas.txt 2>/dev/null); do echo; echo "### $f"; echo '```'; head -5 "$f.log"; echo '```'; done
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/reporte.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test $((bien * 100)) -ge $((total * 95))

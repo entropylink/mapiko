@@ -33,8 +33,34 @@ extension Contenido {
         case .blanco: "Blanco"
         case .generador(let g): g.nombre
         case .imagen(let a), .video(let a): a
+        case .shader(let ruta): nombreDeShader(ruta)
         }
     }
+}
+
+/// El nombre de un shader para enseñarlo: el de su .fs, sin la extensión.
+func nombreDeShader(_ ruta: String) -> String {
+    ((ruta as NSString).lastPathComponent as NSString).deletingPathExtension
+}
+
+/// Un shader guardado en la carpeta de medios del proyecto.
+struct ShaderDelProyecto: Hashable {
+    /// La ruta de su .fs dentro de la carpeta de medios.
+    let ruta: String
+    /// Es un Surface FX o un filtro ISF: va encima de otro contenido.
+    let efecto: Bool
+
+    var nombre: String { nombreDeShader(ruta) }
+}
+
+/// Un shader que trae la app: los ejemplos de Mapiko (un .fs suelto) y los Materials de fábrica de MadMapper
+/// (una carpeta cada uno).
+struct ShaderIncluido: Hashable {
+    let nombre: String
+    let fs: URL
+    /// La carpeta entera, si el shader viene con más archivos.
+    let carpeta: URL?
+    let efecto: Bool
 }
 
 extension Generador {
@@ -97,6 +123,8 @@ final class Proyecto {
     private(set) var revision = 0
     /// Archivos de la carpeta de medios, para elegirlos como contenido.
     private(set) var medios: [Contenido] = []
+    /// Los shaders del proyecto, en medios/shaders/<nombre>/, cada uno con sus .vs, .glsl e imágenes.
+    private(set) var shaders: [ShaderDelProyecto] = []
     /// Foto del lugar tomada desde el proyector, para trazar encima. Solo se ve en el iPad.
     private(set) var fondo: UIImage?
     var fondoOpacidad = 0.6
@@ -127,6 +155,30 @@ final class Proyecto {
     static var carpeta: URL { URL.documentsDirectory.appending(path: "Proyecto.mapiko", directoryHint: .isDirectory) }
     static var archivo: URL { carpeta.appending(path: "mapeo.json") }
     static var carpetaDeMedios: URL { carpeta.appending(path: "medios", directoryHint: .isDirectory) }
+    static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
+    /// Los shaders que trae la app.
+    static let incluidos: [ShaderIncluido] = {
+        let fm = FileManager.default
+        func lista(_ c: URL?) -> [String] {
+            (c.flatMap { try? fm.contentsOfDirectory(atPath: $0.path(percentEncoded: false)) } ?? []).sorted()
+        }
+        func efecto(_ fs: URL) -> Bool {
+            (try? analizarISF(MotorISF.leer(fs)))?.entradaDeEfecto != nil
+        }
+        var r: [ShaderIncluido] = []
+        let ejemplos = Bundle.main.url(forResource: "Ejemplos", withExtension: nil, subdirectory: "Shaders")
+        for n in lista(ejemplos) where n.hasSuffix(".fs") {
+            guard let fs = ejemplos?.appending(path: n) else { continue }
+            r.append(ShaderIncluido(nombre: nombreDeShader(n), fs: fs, carpeta: nil, efecto: efecto(fs)))
+        }
+        let madmapper = Bundle.main.url(forResource: "MadMapper", withExtension: nil, subdirectory: "Shaders")
+        for n in lista(madmapper) {
+            guard let carpeta = madmapper?.appending(path: n, directoryHint: .isDirectory),
+                  let fs = lista(carpeta).first(where: { $0.lowercased().hasSuffix(".fs") }) else { continue }
+            r.append(ShaderIncluido(nombre: n, fs: carpeta.appending(path: fs), carpeta: carpeta, efecto: efecto(carpeta.appending(path: fs))))
+        }
+        return r
+    }()
     static var archivoDeFondo: URL { carpeta.appending(path: "fondo.jpg") }
     static var carpetaDeVersiones: URL { carpeta.appending(path: "versiones", directoryHint: .isDirectory) }
     /// Al abrir otro show, el de ahora se pasa aquí entero, para no perder nada.
@@ -495,8 +547,121 @@ final class Proyecto {
     }
 
     private func leerMedios() {
-        let nombres = (try? FileManager.default.contentsOfDirectory(atPath: Self.carpetaDeMedios.path(percentEncoded: false))) ?? []
-        medios = nombres.filter { !$0.hasPrefix(".") }.sorted().map(Self.contenido(de:))
+        let fm = FileManager.default
+        let nombres = (try? fm.contentsOfDirectory(atPath: Self.carpetaDeMedios.path(percentEncoded: false))) ?? []
+        medios = nombres.filter { n in
+            var carpeta: ObjCBool = false
+            fm.fileExists(atPath: Self.carpetaDeMedios.appending(path: n).path(percentEncoded: false), isDirectory: &carpeta)
+            return !n.hasPrefix(".") && !carpeta.boolValue
+        }.sorted().map(Self.contenido(de:))
+        var lista: [ShaderDelProyecto] = []
+        for carpeta in ((try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.path(percentEncoded: false))) ?? []).sorted() {
+            let dentro = (try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.appending(path: carpeta).path(percentEncoded: false))) ?? []
+            for fs in dentro.filter({ $0.lowercased().hasSuffix(".fs") }).sorted() {
+                let ruta = "shaders/\(carpeta)/\(fs)"
+                let isf = try? analizarISF(MotorISF.leer(Self.carpetaDeMedios.appending(path: ruta)))
+                lista.append(ShaderDelProyecto(ruta: ruta, efecto: isf?.entradaDeEfecto != nil))
+            }
+        }
+        shaders = lista
+    }
+
+    // MARK: Shaders
+
+    /// Importa lo elegido en Archivos. Una carpeta es un shader con todo lo suyo (un Material de MadMapper);
+    /// si entre los archivos hay un .fs, todos van juntos a la carpeta de ese shader; si no, cada uno es un medio.
+    func importar(_ urls: [URL]) throws {
+        let fm = FileManager.default
+        var carpetas: [URL] = []
+        var archivos: [URL] = []
+        for u in urls {
+            let acceso = u.startAccessingSecurityScopedResource()
+            defer { if acceso { u.stopAccessingSecurityScopedResource() } }
+            var esCarpeta: ObjCBool = false
+            fm.fileExists(atPath: u.path(percentEncoded: false), isDirectory: &esCarpeta)
+            if esCarpeta.boolValue { carpetas.append(u) } else { archivos.append(u) }
+        }
+        var nuevos: [String] = []
+        for c in carpetas {
+            nuevos += try copiarShader(nombre: c.lastPathComponent, archivos: [c], carpetaEntera: true)
+        }
+        if let fs = archivos.first(where: { $0.pathExtension.lowercased() == "fs" }) {
+            nuevos += try copiarShader(nombre: fs.deletingPathExtension().lastPathComponent, archivos: archivos, carpetaEntera: false)
+        } else {
+            for a in archivos { try importar(a) }
+        }
+        guard let primero = nuevos.first else { return }
+        revision += 1
+        leerMedios()
+        // De una carpeta con varios .fs se pone el que se llama como ella.
+        let elegido = nuevos.first { r in
+            nombreDeShader(r) == ((r as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        } ?? primero
+        ponerShader(elegido)
+    }
+
+    /// Copia un shader de los que trae la app al proyecto, para que viaje con el show, y lo pone.
+    func ponerIncluido(_ s: ShaderIncluido) throws {
+        let rutas = try copiarShader(nombre: s.nombre, archivos: [s.carpeta ?? s.fs], carpetaEntera: s.carpeta != nil)
+        revision += 1
+        leerMedios()
+        if let r = rutas.first(where: { ($0 as NSString).lastPathComponent == s.fs.lastPathComponent }) ?? rutas.first {
+            ponerShader(r)
+        }
+    }
+
+    /// Pone un shader en la superficie elegida: como contenido, o como efecto si es un Surface FX o un filtro.
+    /// Con otro shader, los valores que se habían movido vuelven a su valor por defecto.
+    func ponerShader(_ ruta: String) {
+        guard let id = seleccion?.id else { return }
+        let efecto = shaders.first { $0.ruta == ruta }?.efecto ?? false
+        cambiar { m in
+            guard let i = m.indice(id) else { return }
+            if efecto {
+                if m.capas[i].efecto != ruta { m.capas[i].parametrosDelEfecto = [:] }
+                m.capas[i].efecto = ruta
+            } else {
+                if m.capas[i].contenido != .shader(ruta) { m.capas[i].parametros = [:] }
+                m.capas[i].contenido = .shader(ruta)
+            }
+        }
+    }
+
+    /// Cambia el valor de una entrada del shader (o del efecto) de una superficie. Arrastrar un control es un
+    /// solo paso de deshacer.
+    func cambiarParametro(_ id: Int, efecto: Bool, _ nombre: String, _ valor: [Double]) {
+        cambiar(clave: "parametro \(id) \(efecto) \(nombre)") { m in
+            guard let i = m.indice(id) else { return }
+            if efecto { m.capas[i].parametrosDelEfecto[nombre] = valor } else { m.capas[i].parametros[nombre] = valor }
+        }
+    }
+
+    /// Copia los archivos (o la carpeta entera) a medios/shaders/<nombre>/, reemplazando la que había, y
+    /// devuelve las rutas de sus .fs.
+    private func copiarShader(nombre: String, archivos: [URL], carpetaEntera: Bool) throws -> [String] {
+        let fm = FileManager.default
+        let destino = Self.carpetaDeShaders.appending(path: nombre, directoryHint: .isDirectory)
+        try fm.createDirectory(at: Self.carpetaDeShaders, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
+        if carpetaEntera, let c = archivos.first {
+            let acceso = c.startAccessingSecurityScopedResource()
+            defer { if acceso { c.stopAccessingSecurityScopedResource() } }
+            try fm.copyItem(at: c, to: destino)
+        } else {
+            try fm.createDirectory(at: destino, withIntermediateDirectories: true)
+            for a in archivos {
+                let acceso = a.startAccessingSecurityScopedResource()
+                defer { if acceso { a.stopAccessingSecurityScopedResource() } }
+                try fm.copyItem(at: a, to: destino.appending(path: a.lastPathComponent))
+            }
+        }
+        let dentro = try fm.contentsOfDirectory(atPath: destino.path(percentEncoded: false))
+        let fs = dentro.filter { $0.lowercased().hasSuffix(".fs") }.sorted()
+        guard !fs.isEmpty else {
+            try? fm.removeItem(at: destino)
+            throw Falla("En \(nombre) no hay ningún archivo .fs: un shader ISF o un Material de MadMapper lleva uno.")
+        }
+        return fs.map { "shaders/\(nombre)/\($0)" }
     }
 
     private static func contenido(de nombre: String) -> Contenido {
