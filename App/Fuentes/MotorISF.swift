@@ -90,8 +90,10 @@ final class MotorISF {
     @ObservationIgnored private var estados: [String: Estado] = [:]
     @ObservationIgnored private var importadas: [String: any MTLTexture] = [:]
     @ObservationIgnored private var disparos: Set<String> = []
-    /// Para las imágenes que no hay: las entradas de imagen y de audio, por ahora.
+    /// Para las imágenes que no hay: las entradas de imagen, por ahora.
     @ObservationIgnored private let negro: any MTLTexture
+    /// Lo que se oyó en este cuadro: se analiza una vez aunque varios shaders lo usen.
+    @ObservationIgnored private var audio: (hora: CFTimeInterval, cuadro: CuadroDeAudio)?
 
     /// Lo que cada superficie lleva de un cuadro al siguiente.
     private final class Estado {
@@ -107,6 +109,10 @@ final class MotorISF {
         /// Cada pase con destino también en dos texturas: [0] es la que se lee.
         var objetivos: [String: [any MTLTexture]] = [:]
         var curvas: [String: (puntos: [Double], textura: any MTLTexture)] = [:]
+        /// Por entrada de audio: la envolvente del espectro y tres texturas que se turnan (la GPU puede seguir
+        /// leyendo las de los cuadros anteriores).
+        var envolventes: [String: Envolvente] = [:]
+        var audio: [String: (texturas: [any MTLTexture], turno: Int)] = [:]
         var resultado: (any MTLTexture)?
 
         init(clave: String, inicio: CFTimeInterval, generadores: Generadores) {
@@ -184,12 +190,17 @@ final class MotorISF {
         let generados = e.generadores.paso(dt, entradas: valores)
 
         guard preparar(e, isf, tamano: tamano, comandos: comandos) else { return nil }
+        var deAudio: [String: any MTLTexture] = [:]
+        for ent in isf.entradas where ent.tipo == .audio || ent.tipo == .audiofft {
+            if let t = texturaDeAudio(e, ent, dt: dt, hora: hora) { deAudio[ent.nombre] = t }
+        }
         let entradaDeEfecto = isf.entradaDeEfecto
         let carpeta = Proyecto.carpetaDeMedios.appending(path: ruta).deletingLastPathComponent()
 
         // Dónde está cada imagen que el shader puede leer, y si hay que voltearla.
         func imagen(_ n: String) -> (any MTLTexture, Bool)? {
             if n == "mm_LastFrame" { return (e.salidas[1 - e.actual], false) }
+            if let t = deAudio[n] { return (t, false) }
             if let o = e.objetivos[n] { return (o[0], false) }
             if n == entradaDeEfecto, let entrada { return (entrada.textura, entrada.voltear) }
             if let i = isf.importados.first(where: { $0.nombre == n }), let t = importada(i, carpeta: carpeta, revision: revision) {
@@ -272,6 +283,14 @@ final class MotorISF {
         e.actual = 1 - e.actual
         e.cuadro &+= 1
         return e.resultado
+    }
+
+    /// Cuando iOS avisa que falta memoria: las imágenes de los shaders se vuelven a leer cuando hagan falta, y
+    /// de lo compilado se queda solo lo que se está dibujando.
+    func liberar() {
+        importadas = [:]
+        let enUso = Set(estados.values.map(\.clave))
+        compilados = compilados.filter { enUso.contains($0.key) }
     }
 
     /// Se olvida de las superficies que ya no dibujan un shader.
@@ -399,6 +418,36 @@ final class MotorISF {
             registro.error("no se pudo abrir \(i.ruta, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
+    }
+
+    /// Una entrada de audio es una textura de una fila: la onda (de -1 a 1) o el espectro con su envolvente
+    /// (de 0 a 1). Pedirla enciende el micrófono la primera vez.
+    private func texturaDeAudio(_ e: Estado, _ ent: EntradaISF, dt: Double, hora: CFTimeInterval) -> (any MTLTexture)? {
+        let fuente = EntradaDeAudio.compartido
+        fuente.encender()
+        if audio?.hora != hora { audio = (hora, fuente.cuadro(ganancia: Proyecto.compartido.show.gananciaDeAudio)) }
+        guard let a = audio?.cuadro else { return nil }
+        let valores: [Float]
+        if ent.tipo == .audio {
+            valores = a.onda(ent.muestras ?? 512)
+        } else {
+            var env = e.envolventes[ent.nombre] ?? Envolvente()
+            valores = env.paso(a.espectro(ent.muestras ?? 256), dt: dt, ataque: ent.ataque, caida: ent.caida, liberacion: ent.liberacion)
+            e.envolventes[ent.nombre] = env
+        }
+        var medios = valores.map { Float16($0) }
+        var par = e.audio[ent.nombre] ?? (texturas: [], turno: 0)
+        if par.texturas.first?.width != medios.count {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: medios.count, height: 1, mipmapped: false)
+            d.usage = .shaderRead
+            par.texturas = (0..<3).compactMap { _ in gpu.makeTexture(descriptor: d) }
+            guard par.texturas.count == 3 else { return nil }
+        }
+        par.turno = (par.turno + 1) % 3
+        let t = par.texturas[par.turno]
+        t.replace(region: MTLRegionMake2D(0, 0, medios.count, 1), mipmapLevel: 0, withBytes: &medios, bytesPerRow: medios.count * 2)
+        e.audio[ent.nombre] = par
+        return t
     }
 
     /// Una curva de MadMapper es una textura de 256×1 con su valor en cada x.

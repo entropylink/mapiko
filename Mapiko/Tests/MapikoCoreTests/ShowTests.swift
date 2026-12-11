@@ -85,11 +85,12 @@ func guardarShow() throws {
     show.cues[0].duracion = 10
     show.actual = id
     show.modoShow = true
+    show.gananciaDeAudio = 4
     show.asignar(MensajeMIDI(.control, canal: 9, numero: 7), a: .opacidad(1))
     let leido = try JSONDecoder().decode(Show.self, from: JSONEncoder().encode(show))
     #expect(leido == show)
     let viejo = try JSONDecoder().decode(Show.self, from: Data(#"{"cues": []}"#.utf8))
-    #expect(viejo.cues.isEmpty && !viejo.modoShow && viejo.actual == nil)
+    #expect(viejo.cues.isEmpty && !viejo.modoShow && viejo.actual == nil && viejo.gananciaDeAudio == 1)
 }
 
 @Test("fundido con el mismo contenido: una sola superficie con la opacidad y las entradas interpoladas")

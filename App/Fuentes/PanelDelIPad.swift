@@ -161,6 +161,7 @@ struct PanelDelIPad: View {
                 Toggle("Soldar esquinas", isOn: $proyecto.soldar)
             }
             SeccionDeCues()
+            SeccionDeAudio()
             fotoDeFondo
             show
             medicion
@@ -183,6 +184,12 @@ struct PanelDelIPad: View {
                 // Se refresca cada 2 segundos para que la temperatura esté al día.
                 TimelineView(.periodic(from: .now, by: 2)) { _ in
                     LabeledContent("Temperatura", value: Self.termico)
+                }
+                if !Vigilante.compartido.medidas.isEmpty {
+                    Text(Vigilante.compartido.medidas).foregroundStyle(.orange)
+                }
+                if Vigilante.compartido.avisosDeMemoria > 0 {
+                    LabeledContent("Avisos de poca memoria", value: "\(Vigilante.compartido.avisosDeMemoria)")
                 }
                 LabeledContent("Texturas BC (para HAP)", value: Self.bc)
                 LabeledContent("MapikoCore", value: Self.nucleo)

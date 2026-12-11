@@ -131,7 +131,7 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
 - **Compilación:**
   - Un shader compila en segundo plano la primera vez. Mientras tanto se ve la rejilla.
   - Si no compila, el error sale en rojo con el archivo y la línea.
-- **Pendiente:** las entradas de imagen y de audio llegan en negro. El audio llega en la Fase 5.
+- **Pendiente:** las entradas de imagen llegan en negro. Las de audio ya llegan (ver la Fase 5).
 
 **Pruebas de salida de la Fase 4:**
 
@@ -153,7 +153,7 @@ Un cue guarda qué lleva cada superficie y cómo se ve: contenido, opacidad, mez
   - Con el mismo contenido, la superficie cambia poco a poco de opacidad y de valores.
   - Con otro contenido, se dibujan los dos, uno encima del otro.
   - Ir a un cue se puede deshacer, como cualquier cambio.
-- **Modo show:** "Entrar a modo show".
+- **Modo show:** "Entrar a modo show…" abre primero la lista de antes del show (ver abajo).
   - El editor deja de responder a los dedos y el panel enseña solo GO, Atrás, Apagón, Congelar, la lista de cues y la opacidad de cada superficie.
   - GO también va con la barra espaciadora de un teclado.
   - Un cue con duración pasa solo al siguiente. Congelado se detiene.
@@ -166,8 +166,28 @@ Un cue guarda qué lleva cada superficie y cómo se ve: contenido, opacidad, mez
   - Las notas y los CC disparan los botones al apretarlos; un fader o una perilla mueve la opacidad.
   - Un control hace una sola cosa: asignarlo a otra le quita la anterior.
 
+## Audio, calor y guía del operador (Fase 5, segunda mitad)
+
+- **Audio reactivo:** los shaders con entradas de audio reaccionan solos a lo que suena.
+  - Los Materials de MadMapper de espectro (Spectrum, Radial Spectrum, Arcs, Particles, Fluid Noise, Wave Synth) y de onda (Waveform) ya se mueven.
+  - El micrófono se enciende la primera vez que un shader pide audio. Esa vez iPadOS pregunta el permiso.
+  - Con una interfaz de audio USB conectada, iPadOS la usa en lugar del micrófono.
+  - En la sección "Audio" se ve por dónde entra y cuánto suena. Ahí está la ganancia, que se guarda con el show.
+  - El espectro va de 30 Hz a 16 kHz, con más bandas en los graves. ATTACK, DECAY y RELEASE de MadMapper suavizan la subida, la caída del pico y la bajada.
+- **Calor:** Mapiko baja la carga antes de que iPadOS frene el chip.
+  - Con calor serio pausa la vista previa del iPad, que dibuja todo otra vez, y baja los shaders a 3/4 de resolución. El proyector sigue.
+  - Con calor crítico, los shaders bajan a la mitad.
+  - El panel y el modo show dicen qué está haciendo.
+- **Memoria:** si iOS avisa que falta, Mapiko suelta las imágenes y videos que nadie usa y los shaders compilados que no se dibujan. Los avisos se cuentan en la sección "iPad".
+- **Antes del show:** al entrar a modo show sale una lista.
+  - Mapiko revisa solo el proyector, el cargador, la temperatura, el controlador MIDI (si hay asignaciones) y el permiso del audio.
+  - Recuerda lo que solo tú puedes hacer: Acceso guiado (este sí lo revisa), No molestar, Bloqueo automático en Nunca y probar el show completo.
+  - En modo show el iPad no se bloquea solo, aunque no haya proyector.
+
 **Pruebas de salida de la Fase 5:**
 
 1. **Recalibrar:** arma 10 cues con contenidos distintos. Mueve el proyector, reajusta las esquinas una vez y recorre los 10 cues: todos deben quedar alineados.
 2. **Show con MIDI:** asigna GO, Atrás, Apagón, Congelar y una opacidad a un controlador. Corre los 10 cues completos solo con el controlador, con fundidos y al menos un cue que pase solo.
 3. **Reanudar:** a la mitad del show, cierra la app desde el selector de apps y ábrela otra vez. Debe volver al mismo cue, en modo show.
+4. **Audio:** pon Spectrum en una superficie y Waveform en otra, con música cerca del iPad. Deben moverse con la música; sube y baja la ganancia. Conecta una interfaz USB: "Entra por" debe cambiar a su nombre y seguir funcionando.
+5. **Calor:** en la prueba de 30 minutos de la Fase 4, si la sección "iPad" llega a calor serio, el medidor del proyector debe seguir en 60 cuadros por segundo.

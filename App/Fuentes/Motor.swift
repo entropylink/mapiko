@@ -224,13 +224,26 @@ final class Motor {
     }
 
     /// Un shader se dibuja del tamaño de la superficie en el lienzo (a lo más 1920 por lado), redondeado a
-    /// múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
+    /// múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina. Con calor, más chico.
     private static func tamanoDeShader(_ s: Superficie) -> (Int, Int) {
         let xs = s.pts.map(\.x), ys = s.pts.map(\.y)
         let w = (xs.max() ?? 0) - (xs.min() ?? 0), h = (ys.max() ?? 0) - (ys.min() ?? 0)
-        let f = min(1, 1920 / max(w, h, 1))
+        let f = min(1, 1920 / max(w, h, 1)) * Vigilante.compartido.escalaDeShaders
         func lado(_ x: Double) -> Int { min(max(Int((x * f / 32).rounded(.up)) * 32, 32), 1920) }
         return (lado(w), lado(h))
+    }
+
+    /// Con poca memoria: suelta las imágenes y los videos que ninguna superficie usa, y lo que sobra de los shaders.
+    func liberar(dejando mapeo: Mapeo) {
+        var nombres = Set<String>()
+        for c in mapeo.capas {
+            switch c.contenido {
+            case .imagen(let n), .video(let n): nombres.insert(n)
+            default: break
+            }
+        }
+        medios.liberar(dejando: nombres)
+        isf.liberar()
     }
 
     private static func clave(_ fragmento: String, _ mezcla: Mezcla) -> String {
@@ -376,6 +389,17 @@ final class Medios {
             }
         }
         return v.cuadro
+    }
+
+    /// Con poca memoria: se sueltan las imágenes y los videos que no están en `nombres`.
+    func liberar(dejando nombres: Set<String>) {
+        imagenes = imagenes.filter { k, _ in nombres.contains { k.hasPrefix("\($0)#") } }
+        for (n, v) in videos where !nombres.contains(n) {
+            v.reproductor.pause()
+            if let o = v.alTerminar { NotificationCenter.default.removeObserver(o) }
+            videos[n] = nil
+        }
+        if let cache { CVMetalTextureCacheFlush(cache, 0) }
     }
 
     /// Los videos que ninguna superficie visible usa se pausan, para no gastar batería decodificándolos.

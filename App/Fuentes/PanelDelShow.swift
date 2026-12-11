@@ -4,6 +4,7 @@
 import MapikoCore
 import QuartzCore
 import SwiftUI
+import UIKit
 
 /// "Corte", "1 s", "0.5 s".
 private func segundos(_ s: Double) -> String {
@@ -18,6 +19,7 @@ struct SeccionDeCues: View {
     private let proyecto = Proyecto.compartido
     @State private var renombrando: Int?
     @State private var nombre = ""
+    @State private var antesDelShow = false
 
     var body: some View {
         let show = proyecto.show
@@ -37,13 +39,18 @@ struct SeccionDeCues: View {
                 .contextMenu { menu(cue) }
             }
             Button("Guardar cue nuevo con lo de ahora", systemImage: "plus") { proyecto.guardarCue() }
-            Button("Entrar a modo show", systemImage: "play.rectangle") {
+            Button("Entrar a modo show…", systemImage: "play.rectangle") { antesDelShow = true }
+                .disabled(show.cues.isEmpty)
+            Text("Un cue guarda qué lleva cada superficie y cómo se ve, no dónde está: si se mueve el proyector, reajusta las esquinas una vez y todos los cues siguen alineados. Toca un cue para ir a él; déjalo apretado para cambiarlo.")
+                .foregroundStyle(.secondary)
+        }
+        .sheet(isPresented: $antesDelShow) {
+            GuiaDelOperador { entrar in
+                antesDelShow = false
+                guard entrar else { return }
                 proyecto.seleccion = nil
                 proyecto.cambiarShow { $0.modoShow = true }
             }
-            .disabled(show.cues.isEmpty)
-            Text("Un cue guarda qué lleva cada superficie y cómo se ve, no dónde está: si se mueve el proyector, reajusta las esquinas una vez y todos los cues siguen alineados. Toca un cue para ir a él; déjalo apretado para cambiarlo.")
-                .foregroundStyle(.secondary)
         }
         .alert("Nombre del cue", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
             TextField("Nombre", text: $nombre)
@@ -94,10 +101,14 @@ struct SeccionDeCues: View {
 struct PanelDelShow: View {
     @Bindable private var proyecto = Proyecto.compartido
     private let midi = EntradaMIDI.compartido
+    private let vigilante = Vigilante.compartido
 
     var body: some View {
         let show = proyecto.show
         List {
+            if !vigilante.medidas.isEmpty {
+                Text(vigilante.medidas).foregroundStyle(.orange)
+            }
             Section {
                 control(.go, enfasis: true) {
                     VStack(alignment: .leading) {
@@ -151,6 +162,7 @@ struct PanelDelShow: View {
                 }
                 LabeledContent("Controladores conectados", value: "\(midi.fuentes)")
             }
+            SeccionDeAudio()
             Section {
                 Label("Mantén apretado para salir del modo show", systemImage: "lock.open")
                     .foregroundStyle(.secondary)
@@ -160,6 +172,9 @@ struct PanelDelShow: View {
                     }
             }
         }
+        // En modo show el iPad no se bloquea solo, aunque no haya proyector.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = EstadoSalida.compartido.info != nil }
     }
 
     /// Un control del show: hace lo suyo, o con "Aprender MIDI" se elige para asignarle un control.

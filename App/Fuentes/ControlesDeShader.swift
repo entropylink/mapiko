@@ -32,8 +32,8 @@ struct ControlesDeShader: View {
                     ForEach(isf.entradas.filter { !$0.oculta && $0.nombre != isf.entradaDeEfecto }, id: \.nombre) { e in
                         control(e, valores[e.nombre] ?? [0], motor: motor)
                     }
-                    if isf.entradas.contains(where: { $0.tipo.esImagen && $0.nombre != isf.entradaDeEfecto }) {
-                        Text("Las entradas de imagen y de audio todavía llegan en negro.")
+                    if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != isf.entradaDeEfecto }) {
+                        Text("Las entradas de imagen todavía llegan en negro.")
                             .foregroundStyle(.secondary)
                     }
                 }

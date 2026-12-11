@@ -122,7 +122,9 @@ final class VistaPrevia: VistaMetal {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
-        guard p.vistaPrevia, !p.congelado, let motor = Motor.compartido, bounds.width > 0 else { return }
+        // Con calor, la vista previa se detiene para dejarle la GPU al proyector.
+        guard p.vistaPrevia, !p.congelado, !Vigilante.compartido.vistaPreviaEnPausa,
+              let motor = Motor.compartido, bounds.width > 0 else { return }
         motor.dibujar(en: capa, mapeo: p.mapeoEnPantalla(e.targetTimestamp), revision: p.revision, hora: e.targetTimestamp, zona: zona)
     }
 }

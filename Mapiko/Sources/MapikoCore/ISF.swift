@@ -43,6 +43,12 @@ public struct EntradaISF: Sendable, Equatable {
     public var oculta = false
     /// generate_as_define de MadMapper: el valor elegido se vuelve un #define y cambiarlo recompila.
     public var comoDefine = false
+    /// Audio: cuántas muestras (la onda) o bandas (el espectro) pide; SIZE en MadMapper, MAX en ISF.
+    public var muestras: Int?
+    /// El espectro de MadMapper: segundos para subir (ATTACK), para que baje el pico (DECAY) y para bajar (RELEASE).
+    public var ataque = 0.0
+    public var caida = 0.0
+    public var liberacion = 0.0
 }
 
 public struct PaseISF: Sendable, Equatable {
@@ -247,6 +253,11 @@ private func normalizarEntrada(_ e: [String: Any]) throws -> EntradaISF {
         if r.defecto == nil || r.defecto!.count < 2 { r.defecto = [r.minimo?.first ?? 0, r.maximo?.first ?? 1] }
     case .color:
         r.defecto = r.defecto.map { d in (0..<4).map { $0 < d.count ? d[$0] : 1 } }
+    case .audio, .audiofft:
+        r.muestras = (e["SIZE"].flatMap(numero) ?? r.maximo?.first).map { min(max(Int($0.rounded()), 1), 4096) }
+        r.ataque = max(e["ATTACK"].flatMap(numero) ?? 0, 0)
+        r.caida = max(e["DECAY"].flatMap(numero) ?? 0, 0)
+        r.liberacion = max(e["RELEASE"].flatMap(numero) ?? 0, 0)
     default:
         break
     }
@@ -358,6 +369,8 @@ private func declaraciones(_ isf: ShaderISF) -> String {
     }
     for e in isf.entradas {
         if e.tipo.esImagen || e.tipo == .curve { imagen(e.nombre) } else { lineas.append("uniform \(e.tipo.glsl) \(e.nombre);") }
+        // MadMapper llama nombre_size al tamaño de una entrada de audio.
+        if e.tipo == .audio || e.tipo == .audiofft { lineas.append("#define \(e.nombre)_size _\(e.nombre)_imgSize") }
     }
     for i in isf.importados { imagen(i.nombre) }
     for p in isf.pases {

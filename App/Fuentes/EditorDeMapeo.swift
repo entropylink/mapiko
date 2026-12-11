@@ -43,6 +43,12 @@ struct EditorDeMapeo: View {
             PreviaMetal()
             if !proyecto.vistaPrevia {
                 Color.black
+            } else if Vigilante.compartido.vistaPreviaEnPausa {
+                Text("Vista previa en pausa por calor. El proyector sigue.")
+                    .padding(8)
+                    .background(.black.opacity(0.7), in: .rect(cornerRadius: 6))
+                    .foregroundStyle(.orange)
+                    .allowsHitTesting(false)
             }
             if let fondo = proyecto.fondo {
                 Image(uiImage: fondo)

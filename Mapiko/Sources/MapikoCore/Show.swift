@@ -65,6 +65,8 @@ public struct Show: Equatable, Sendable, Codable {
     public var actual: Int?
     /// En modo show la geometría no se toca y el panel enseña solo los controles del show.
     public var modoShow = false
+    /// Cuánto se sube el audio que oyen los shaders (1 es tal cual).
+    public var gananciaDeAudio = 1.0
     private var siguiente = 1
 
     public init() {}
@@ -129,6 +131,7 @@ public struct Show: Equatable, Sendable, Codable {
         midi = try c.decodeIfPresent([AsignacionMIDI].self, forKey: .midi) ?? []
         actual = try c.decodeIfPresent(Int.self, forKey: .actual)
         modoShow = try c.decodeIfPresent(Bool.self, forKey: .modoShow) ?? false
+        gananciaDeAudio = try c.decodeIfPresent(Double.self, forKey: .gananciaDeAudio) ?? 1
         siguiente = try c.decodeIfPresent(Int.self, forKey: .siguiente) ?? ((cues.map(\.id).max() ?? 0) + 1)
     }
 }

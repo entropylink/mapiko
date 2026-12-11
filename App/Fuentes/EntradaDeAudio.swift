@@ -1,0 +1,120 @@
+// Lo que oyen los shaders: el micrófono del iPad o, si está conectada, la interfaz de audio USB (iPadOS usa
+// la última que se conectó). Se enciende sola la primera vez que un shader pide audio. La onda y el espectro
+// los saca MapikoCore (Audio.swift), que se prueba en Windows.
+import AVFoundation
+import MapikoCore
+import Observation
+import os
+
+private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "audio")
+
+/// Las últimas muestras, en mono. Lo escribe el hilo del audio y lo lee el del dibujo.
+nonisolated final class AnilloDeAudio: @unchecked Sendable {
+    private let cerrojo = NSLock()
+    private var muestras: [Float] = []
+    private var frecuencia = 48000.0
+
+    func escribir(_ b: AVAudioPCMBuffer) {
+        guard let canales = b.floatChannelData else { return }
+        let n = Int(b.frameLength), k = Int(b.format.channelCount)
+        guard n > 0, k > 0 else { return }
+        var mono = [Float](repeating: 0, count: n)
+        for c in 0..<k {
+            for i in 0..<n { mono[i] += canales[c][i] }
+        }
+        if k > 1 { for i in 0..<n { mono[i] /= Float(k) } }
+        cerrojo.lock()
+        muestras += mono
+        if muestras.count > 4096 { muestras.removeFirst(muestras.count - 4096) }
+        frecuencia = b.format.sampleRate
+        cerrojo.unlock()
+    }
+
+    func leer() -> (muestras: [Float], frecuencia: Double) {
+        cerrojo.lock()
+        defer { cerrojo.unlock() }
+        return (muestras, frecuencia)
+    }
+}
+
+@Observable
+final class EntradaDeAudio {
+    static let compartido = EntradaDeAudio()
+
+    private(set) var encendida = false
+    /// Sin permiso del micrófono: hay que darlo en Ajustes.
+    private(set) var sinPermiso = false
+    /// De dónde entra: "Micrófono del iPad", el nombre de la interfaz USB…
+    private(set) var origen = ""
+    private(set) var falla: String?
+
+    @ObservationIgnored private let motor = AVAudioEngine()
+    @ObservationIgnored private let anillo = AnilloDeAudio()
+    @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
+
+    private init() {}
+
+    /// Lo que se oyó, con la ganancia del show.
+    func cuadro(ganancia: Double) -> CuadroDeAudio {
+        let (m, f) = anillo.leer()
+        return CuadroDeAudio(muestras: m, frecuencia: f, ganancia: ganancia)
+    }
+
+    func encender() {
+        guard !encendida else { return }
+        encendida = true
+        Task { [self] in
+            guard await AVAudioApplication.requestRecordPermission() else {
+                sinPermiso = true
+                return
+            }
+            let sesion = AVAudioSession.sharedInstance()
+            do {
+                // Sin procesar (measurement): el espectro sale como suena, sin control automático de volumen.
+                try sesion.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
+                try sesion.setActive(true)
+            } catch {
+                falla = "No se pudo abrir el audio: \(error.localizedDescription)"
+                return
+            }
+            // Al conectar o quitar una interfaz, el motor se detiene y cambia de formato: se vuelve a arrancar.
+            let centro = NotificationCenter.default
+            avisos.append(centro.addObserver(forName: .AVAudioEngineConfigurationChange, object: motor, queue: .main) { _ in
+                MainActor.assumeIsolated { EntradaDeAudio.compartido.arrancar() }
+            })
+            avisos.append(centro.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { EntradaDeAudio.compartido.leerOrigen() }
+            })
+            arrancar()
+        }
+    }
+
+    private func arrancar() {
+        motor.stop()
+        let entrada = motor.inputNode
+        entrada.removeTap(onBus: 0)
+        let formato = entrada.outputFormat(forBus: 0)
+        guard formato.sampleRate > 0, formato.channelCount > 0 else {
+            falla = "No hay ninguna entrada de audio."
+            return
+        }
+        entrada.installTap(onBus: 0, bufferSize: 1024, format: formato, block: Self.alOir(anillo))
+        do {
+            try motor.start()
+            falla = nil
+        } catch {
+            registro.error("no arrancó el audio: \(error.localizedDescription, privacy: .public)")
+            falla = "No se pudo escuchar: \(error.localizedDescription)"
+        }
+        leerOrigen()
+    }
+
+    private func leerOrigen() {
+        origen = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? ""
+    }
+
+    /// El tap corre en el hilo del audio: se crea fuera del actor principal.
+    private nonisolated static func alOir(_ anillo: AnilloDeAudio) -> AVAudioNodeTapBlock {
+        { buffer, _ in anillo.escribir(buffer) }
+    }
+}

@@ -16,7 +16,7 @@ En una terminal nueva, dentro de esta carpeta:
 swift test
 ```
 
-`MapikoCore` tiene 65 pruebas:
+`MapikoCore` tiene 70 pruebas:
 
 - las 12 de `prototipo/pruebas.mjs`;
 - 7 de la malla que dibuja la GPU (`DibujoTests.swift`), entre ellas una que simula cómo interpola la GPU y comprueba que la perspectiva sale exacta;
@@ -25,6 +25,7 @@ swift test
 - 4 de la Fase 4 (`MediosYMezclaTests.swift`): qué videos avisan y cuáles se arreglan convirtiéndolos, y que la opacidad, la mezcla, los generadores y los shaders se guarden sin romper los proyectos viejos.
 - 19 de los shaders (`ISFTests.swift`): las de `prototipo/pruebas-isf.mjs` (encabezado, JSON tolerante, macros, includes, defines, Materials, Surface FX, tamaños de pase, curvas y generadores), cambiadas donde Mapiko genera GLSL 4.50, más archivos con fin de línea de Windows y qué shaders son efectos.
 - 9 del show (`ShowTests.swift`): la de recalibrar (se mueven las esquinas después de guardar los cues y todos siguen con la geometría nueva), la lista de cues, el guardado, los fundidos (con el mismo contenido se interpola; con otro, las dos opacidades dan el fundido exacto), y el MIDI (paquetes UMP, botones que se disparan solo al apretar, asignaciones que reemplazan a las viejas).
+- 5 del audio (`AudioTests.swift`): el espectro de una senoidal tiene su pico en su banda, el volumen y la ganancia, la onda, la envolvente ATTACK/DECAY/RELEASE de MadMapper y cómo se leen las entradas de audio del encabezado.
 
 `MapikoShaders` tiene 6 más, que compilan de punta a punta hasta MSL: un fragmento suelto, un error con su registro, los cuatro shaders de ejemplo, un Material con las tres librerías de MadMapper, su `.vs` y el cuadro anterior, un Surface FX, y un error dentro de una librería que dice el archivo y la línea.
 
