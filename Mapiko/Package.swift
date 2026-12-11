@@ -7,6 +7,8 @@ import PackageDescription
 
 let package = Package(
     name: "Mapiko",
+    // glslang usa std::filesystem, que en iOS llega con la 13. La app pide 26.
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "MapikoCore", targets: ["MapikoCore"]),
         .library(name: "MapikoShaders", targets: ["MapikoShaders"]),
