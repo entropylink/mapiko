@@ -2,6 +2,7 @@
 // Dibuja igual en el proyector y en la vista previa del iPad. Las mallas salen de MapikoCore (probadas en
 // Windows); aquí solo se suben a la GPU y se dibujan.
 import AVFoundation
+import CoreGraphics
 import CoreVideo
 import MapikoCore
 import Metal
@@ -15,6 +16,7 @@ private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "motor")
 private struct Estilo {
     var forma: Int32
     var difuminado: Float
+    var recorte = SIMD4<Float>(0, 0, 1, 1)
 }
 
 final class Motor {
@@ -28,8 +30,12 @@ final class Motor {
     private let conTextura: MTLRenderPipelineState
     private let blanco: MTLRenderPipelineState
     private let alineacion: MTLRenderPipelineState
+    private let tapa: MTLRenderPipelineState
     private let muestreo: MTLSamplerState
     private var mallas: [Int: (superficie: Superficie, vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)] = [:]
+    /// La forma de cada máscara dibujada en una textura, y el cuadro de todo el lienzo donde se pone.
+    private var tapas: [Int: (superficie: Superficie, difuminado: Double, lienzo: Punto, textura: MTLTexture)] = [:]
+    private var todoElLienzo: (lienzo: Punto, vertices: MTLBuffer, indices: MTLBuffer)?
 
     private init?() {
         guard let gpu = MTLCreateSystemDefaultDevice(),
@@ -66,20 +72,21 @@ final class Motor {
         dm.sAddressMode = .clampToEdge
         dm.tAddressMode = .clampToEdge
         guard let t = tuberia("conTextura"), let b = tuberia("blanco"), let a = tuberia("alineacion"),
-              let m = gpu.makeSamplerState(descriptor: dm)
+              let k = tuberia("tapa"), let m = gpu.makeSamplerState(descriptor: dm)
         else { return nil }
         self.gpu = gpu
         self.cola = cola
         conTextura = t
         blanco = b
         alineacion = a
+        tapa = k
         muestreo = m
         medios = Medios(gpu: gpu)
     }
 
     /// Dibuja un cuadro del mapeo completo. `hora` es cuándo se va a ver (targetTimestamp del CADisplayLink),
-    /// para pedirle a cada video justo ese cuadro.
-    func dibujar(en capa: CAMetalLayer, mapeo: Mapeo, revision: Int, hora: CFTimeInterval) {
+    /// para pedirle a cada video justo ese cuadro. `zona` es la parte del lienzo que se ve (la lupa); sin ella, todo.
+    func dibujar(en capa: CAMetalLayer, mapeo: Mapeo, revision: Int, hora: CFTimeInterval, zona: CGRect? = nil) {
         guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
         let pase = MTLRenderPassDescriptor()
         pase.colorAttachments[0].texture = dibujable.texture
@@ -88,18 +95,32 @@ final class Motor {
         pase.colorAttachments[0].storeAction = .store
         guard let cod = comandos.makeRenderCommandEncoder(descriptor: pase) else { return }
 
-        var lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
-        cod.setVertexBytes(&lienzo, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        let z = zona ?? CGRect(x: 0, y: 0, width: mapeo.lienzo.x, height: mapeo.lienzo.y)
+        var vista = SIMD4<Float>(Float(z.minX), Float(z.minY), Float(z.width), Float(z.height))
+        cod.setVertexBytes(&vista, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         cod.setFragmentSamplerState(muestreo, index: 0)
         var videosEnUso = Set<String>()
         for c in mapeo.capas where !c.oculta {
+            if c.superficie.forma == .mascara {
+                guard let t = tapaDe(c, lienzo: mapeo.lienzo), let q = cuadroDe(mapeo.lienzo) else { continue }
+                var estilo = Estilo(forma: c.invertida ? 4 : 3, difuminado: 0)
+                cod.setRenderPipelineState(tapa)
+                cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
+                cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
+                cod.setFragmentTexture(t, index: 0)
+                cod.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16,
+                                          indexBuffer: q.indices, indexBufferOffset: 0)
+                continue
+            }
             guard let m = mallaDe(c) else { continue }
             let forma: Int32 = switch c.superficie.forma {
-            case .cuadro: 0
+            case .cuadro, .linea, .mascara: 0
             case .circulo: 1
             case .triangulo: 2
             }
-            var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado))
+            let r = c.recorte ?? .completo
+            var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado),
+                                recorte: SIMD4<Float>(Float(r.x), Float(r.y), Float(r.ancho), Float(r.alto)))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
             cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
             var textura: MTLTexture?
@@ -134,6 +155,61 @@ final class Motor {
             let ids = Set(mapeo.capas.map(\.id))
             mallas = mallas.filter { ids.contains($0.key) }
         }
+        if !tapas.isEmpty {
+            let ids = Set(mapeo.capas.filter { $0.superficie.forma == .mascara }.map(\.id))
+            tapas = tapas.filter { ids.contains($0.key) }
+        }
+    }
+
+    /// Dos triángulos que cubren todo el lienzo, para poner encima la textura de una máscara.
+    private func cuadroDe(_ lienzo: Punto) -> (vertices: MTLBuffer, indices: MTLBuffer)? {
+        if let q = todoElLienzo, q.lienzo == lienzo { return (q.vertices, q.indices) }
+        let pts = [Punto(0, 0), Punto(lienzo.x, 0), lienzo, Punto(0, lienzo.y)]
+        let (v, i) = mallaDeDibujo(Superficie(forma: .cuadro, pts: pts), divisiones: 1)
+        guard let bv = gpu.makeBuffer(bytes: v, length: v.count * MemoryLayout<VerticeDeDibujo>.stride, options: []),
+              let bi = gpu.makeBuffer(bytes: i, length: i.count * MemoryLayout<UInt16>.stride, options: [])
+        else { return nil }
+        todoElLienzo = (lienzo, bv, bi)
+        return (bv, bi)
+    }
+
+    /// La forma de la máscara en una textura del tamaño del lienzo (a lo más 1920 de ancho, para que dibujarla
+    /// al arrastrar no tarde): blanco adentro, negro afuera, y la orilla difuminada. Se rehace solo si cambia.
+    private func tapaDe(_ c: CapaDeMapeo, lienzo: Punto) -> MTLTexture? {
+        if let t = tapas[c.id], t.superficie == c.superficie, t.difuminado == c.difuminado, t.lienzo == lienzo {
+            return t.textura
+        }
+        let tramos = tramosBezier(c.superficie.pts, picos: c.superficie.picos)
+        let f = min(1, 1920 / lienzo.x)
+        let (w, h) = (max(Int(lienzo.x * f), 1), max(Int(lienzo.y * f), 1))
+        guard let primero = tramos.first,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return nil }
+        func cg(_ p: Punto) -> CGPoint { CGPoint(x: p.x, y: p.y) }
+        let camino = CGMutablePath()
+        camino.move(to: cg(primero.a))
+        for t in tramos { camino.addCurve(to: cg(t.b), control1: cg(t.c1), control2: cg(t.c2)) }
+        camino.closeSubpath()
+        // La memoria empieza por la fila de arriba: se voltea para dibujar con y hacia abajo, como el lienzo.
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: f, y: -f)
+        ctx.setFillColor(gray: 1, alpha: 1)
+        let borroso = c.difuminado * lienzo.y * f
+        if borroso >= 0.5 {
+            // Para difuminar, la forma se rellena fuera del lienzo y solo cae su sombra borrosa, centrada en la orilla.
+            let lejos = lienzo.x * 2
+            ctx.setShadow(offset: CGSize(width: -lejos * f, height: 0), blur: borroso, color: CGColor(gray: 1, alpha: 1))
+            ctx.translateBy(x: lejos, y: 0)
+        }
+        ctx.addPath(camino)
+        ctx.fillPath()
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = .shaderRead
+        guard let datos = ctx.data, let textura = gpu.makeTexture(descriptor: d) else { return nil }
+        textura.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: datos, bytesPerRow: ctx.bytesPerRow)
+        tapas[c.id] = (c.superficie, c.difuminado, lienzo, textura)
+        return textura
     }
 
     /// La malla se sube a la GPU solo cuando cambia la superficie. Un búfer nuevo en cada cambio,

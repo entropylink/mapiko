@@ -20,6 +20,7 @@ extension Homografia {
 
 /// Cuadro y círculo: (n+1)×(n+1) vértices y dos triángulos por celda (el círculo se recorta en el shader).
 /// Triángulo: sus tres esquinas, con el contenido puesto como en el prototipo (arriba al centro, abajo a los lados).
+/// Línea: su rectángulo, con el contenido a lo largo. Máscara: nada; la dibuja aparte el motor.
 public func mallaDeDibujo(_ s: Superficie, divisiones n: Int) -> (vertices: [VerticeDeDibujo], indices: [UInt16]) {
     precondition(n >= 1 && (n + 1) * (n + 1) <= Int(UInt16.max), "divisiones fuera de rango")
     if s.forma == .triangulo, s.pts.count == 3 {
@@ -29,7 +30,14 @@ public func mallaDeDibujo(_ s: Superficie, divisiones n: Int) -> (vertices: [Ver
         }
         return (v, [0, 1, 2])
     }
-    guard s.pts.count == 4 else { return ([], []) }
+    if s.forma == .linea, s.pts.count == 2 {
+        let uv: [(Float, Float)] = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        let v = zip(s.contorno(), uv).map { p, t in
+            VerticeDeDibujo(x: Float(p.x), y: Float(p.y), u: t.0, v: t.1, w: 1)
+        }
+        return (v, [0, 1, 2, 0, 2, 3])
+    }
+    guard s.forma == .cuadro || s.forma == .circulo, s.pts.count == 4 else { return ([], []) }
     let h = Homografia(s.pts)
     var vertices: [VerticeDeDibujo] = []
     vertices.reserveCapacity((n + 1) * (n + 1))

@@ -18,10 +18,49 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var oculta = false
     public var bloqueada = false
     /// Borde difuminado, en fracción del contenido (0 = borde duro, 0.25 = un cuarto hacia adentro).
+    /// En una máscara, en fracción del alto del lienzo.
     public var difuminado = 0.0
+    /// Las superficies del mismo grupo se mueven juntas cuando se arrastra una entera.
+    public var grupo: String?
+    /// Qué parte de la imagen o del video se usa; `nil` es todo. Sirve para repartir un video entre superficies.
+    public var recorte: Recorte?
+    /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro.
+    public var invertida = false
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
+    }
+
+    /// Los campos que se agregan con el tiempo pueden faltar en un proyecto guardado antes: toman su valor inicial.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        nombre = try c.decode(String.self, forKey: .nombre)
+        superficie = try c.decode(Superficie.self, forKey: .superficie)
+        contenido = try c.decode(Contenido.self, forKey: .contenido)
+        oculta = try c.decodeIfPresent(Bool.self, forKey: .oculta) ?? false
+        bloqueada = try c.decodeIfPresent(Bool.self, forKey: .bloqueada) ?? false
+        difuminado = try c.decodeIfPresent(Double.self, forKey: .difuminado) ?? 0
+        grupo = try c.decodeIfPresent(String.self, forKey: .grupo)
+        recorte = try c.decodeIfPresent(Recorte.self, forKey: .recorte)
+        invertida = try c.decodeIfPresent(Bool.self, forKey: .invertida) ?? false
+    }
+}
+
+/// Un rectángulo dentro de la imagen, en fracciones de su ancho y su alto (0 a 1), desde arriba a la izquierda.
+public struct Recorte: Equatable, Hashable, Sendable, Codable {
+    public var x, y, ancho, alto: Double
+
+    public init(x: Double, y: Double, ancho: Double, alto: Double) {
+        (self.x, self.y, self.ancho, self.alto) = (x, y, ancho, alto)
+    }
+
+    public static let completo = Recorte(x: 0, y: 0, ancho: 1, alto: 1)
+
+    /// Dentro de la imagen y de al menos 1 % por lado. Si no cabe, se recorre hacia adentro.
+    public func limitado() -> Recorte {
+        let w = min(max(ancho, 0.01), 1), h = min(max(alto, 0.01), 1)
+        return Recorte(x: min(max(x, 0), 1 - w), y: min(max(y, 0), 1 - h), ancho: w, alto: h)
     }
 }
 
@@ -82,14 +121,25 @@ public struct Mapeo: Equatable, Sendable, Codable {
         let (cx, cy) = (w / 2 + (n - 2) * 50 * w / 1920, h / 2 + (n - 2) * 40 * h / 1080)
         let b = h * 0.18
         let a = forma == .circulo ? b : w * 0.14
-        let pts: [Punto] = forma == .triangulo
-            ? [Punto(cx, cy - b), Punto(cx + a, cy + b), Punto(cx - a, cy + b)]
-            : [Punto(cx - a, cy - b), Punto(cx + a, cy - b), Punto(cx + a, cy + b), Punto(cx - a, cy + b)]
-        let nombres: [Forma: String] = [.cuadro: "Cuadro", .triangulo: "Triángulo", .circulo: "Círculo"]
+        let s: Superficie
+        switch forma {
+        case .triangulo:
+            s = Superficie(forma: forma, pts: [Punto(cx, cy - b), Punto(cx + a, cy + b), Punto(cx - a, cy + b)])
+        case .linea:
+            s = Superficie(forma: forma, pts: [Punto(cx - a, cy), Punto(cx + a, cy)], grosor: (h * 0.02).rounded())
+        case .mascara:
+            // Cuatro puntos que hacen curva: una mancha redonda, lista para moldear.
+            s = Superficie(forma: forma, pts: [Punto(cx, cy - b), Punto(cx + a, cy), Punto(cx, cy + b), Punto(cx - a, cy)],
+                           picos: [false, false, false, false])
+        case .cuadro, .circulo:
+            s = Superficie(forma: forma, pts: [Punto(cx - a, cy - b), Punto(cx + a, cy - b),
+                                               Punto(cx + a, cy + b), Punto(cx - a, cy + b)])
+        }
+        let nombres: [Forma: String] = [.cuadro: "Cuadro", .triangulo: "Triángulo", .circulo: "Círculo",
+                                        .linea: "Línea", .mascara: "Máscara"]
         let id = siguiente
         siguiente += 1
-        capas.append(CapaDeMapeo(id: id, nombre: "\(nombres[forma] ?? "Superficie") \(id)",
-                                 superficie: Superficie(forma: forma, pts: pts), contenido: contenido))
+        capas.append(CapaDeMapeo(id: id, nombre: "\(nombres[forma] ?? "Superficie") \(id)", superficie: s, contenido: contenido))
         return id
     }
 
@@ -119,10 +169,60 @@ public struct Mapeo: Equatable, Sendable, Codable {
         capas.swapAt(i, j)
     }
 
-    /// Cambia la malla de ajuste a n×n (0 la quita). Los triángulos no llevan malla.
+    /// Cambia la malla de ajuste a n×n (0 la quita). Solo cuadros y círculos llevan malla.
     public mutating func cambiarMalla(_ id: Int, a n: Int) {
-        guard let i = indice(id), capas[i].superficie.forma != .triangulo else { return }
+        guard let i = indice(id), [.cuadro, .circulo].contains(capas[i].superficie.forma) else { return }
         capas[i].superficie.malla = n >= 2 ? Malla(nx: n, ny: n) : nil
+    }
+
+    /// Máscaras: agrega un punto a la mitad del tramo que sale del punto k. Devuelve el índice del punto nuevo.
+    @discardableResult
+    public mutating func agregarPunto(_ id: Int, despuesDe k: Int) -> Int? {
+        guard let i = indice(id), capas[i].superficie.forma == .mascara else { return nil }
+        var s = capas[i].superficie
+        let tramos = tramosBezier(s.pts, picos: s.picos)
+        guard tramos.indices.contains(k) else { return nil }
+        var picos = s.picosCompletos
+        s.pts.insert(tramos[k].punto(0.5), at: k + 1)
+        picos.insert(false, at: k + 1)
+        s.picos = picos
+        capas[i].superficie = s
+        return k + 1
+    }
+
+    /// Máscaras: quita el punto k. Una máscara se queda con tres puntos al menos.
+    public mutating func quitarPunto(_ id: Int, _ k: Int) {
+        guard let i = indice(id), capas[i].superficie.forma == .mascara,
+              capas[i].superficie.pts.count > 3, capas[i].superficie.pts.indices.contains(k) else { return }
+        var picos = capas[i].superficie.picosCompletos
+        picos.remove(at: k)
+        capas[i].superficie.pts.remove(at: k)
+        capas[i].superficie.picos = picos
+    }
+
+    /// Máscaras: el punto k pasa de curva a pico, o al revés.
+    public mutating func alternarPico(_ id: Int, _ k: Int) {
+        guard let i = indice(id), capas[i].superficie.forma == .mascara,
+              capas[i].superficie.pts.indices.contains(k) else { return }
+        var picos = capas[i].superficie.picosCompletos
+        picos[k].toggle()
+        capas[i].superficie.picos = picos
+    }
+
+    /// Los grupos que existen, en el orden de abajo hacia arriba.
+    public var grupos: [String] {
+        var vistos: [String] = []
+        for c in capas {
+            if let g = c.grupo, !vistos.contains(g) { vistos.append(g) }
+        }
+        return vistos
+    }
+
+    /// Las superficies que se mueven junto con esta: las de su grupo, o solo ella si no tiene grupo.
+    public func miembros(_ id: Int) -> [Int] {
+        guard let c = capa(id) else { return [] }
+        guard let g = c.grupo else { return [id] }
+        return capas.filter { $0.grupo == g }.map(\.id)
     }
 
     /// Al conectar un proyector de otra resolución, todo se escala para quedar en el mismo lugar.
@@ -153,7 +253,7 @@ public struct Mapeo: Equatable, Sendable, Codable {
         for c in visibles {
             if let k = masCercano(p, c.superficie.pts, radio) { return Toque(c.id, .esquina(k)) }
         }
-        for c in visibles where dentro(p, c.superficie.contorno()) {
+        for c in visibles where c.superficie.contiene(p, holgura: radio) {
             return Toque(c.id)
         }
         return nil
@@ -196,11 +296,12 @@ private func masCercano(_ p: Punto, _ puntos: [Punto], _ radio: Double) -> Int? 
 
 /// Un arrastre en curso. Guarda la superficie como estaba al empezar y aplica el desplazamiento total,
 /// así que no acumula error. Una esquina soldada arrastra a sus socias; con imán, se pega a la esquina
-/// ajena más cercana.
+/// ajena más cercana. Una superficie entera arrastra a su grupo, menos las que tienen candado.
 public struct Arrastre: Sendable {
     public let toque: Toque
     private let original: Superficie
     private let socios: [Esquina]
+    private let grupo: [(id: Int, pts: [Punto])]
 
     /// `nil` si la superficie no existe o tiene candado.
     public init?(_ mapeo: Mapeo, _ toque: Toque) {
@@ -212,13 +313,19 @@ public struct Arrastre: Sendable {
         } else {
             socios = []
         }
+        grupo = toque.punto != nil ? [] : mapeo.miembros(toque.id).compactMap { id in
+            guard let c = mapeo.capa(id), !c.bloqueada else { return nil }
+            return (id, c.superficie.pts)
+        }
     }
 
     public func aplicar(_ d: Punto, en m: inout Mapeo, iman: Double = 0) {
         guard let i = m.indice(toque.id) else { return }
         switch toque.punto {
         case nil:
-            m.capas[i].superficie.pts = original.pts.map { $0 + d }
+            for (id, pts) in grupo {
+                if let j = m.indice(id) { m.capas[j].superficie.pts = pts.map { $0 + d } }
+            }
         case .esquina(let k):
             guard original.pts.indices.contains(k) else { return }
             var q = original.pts[k] + d

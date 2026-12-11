@@ -1,5 +1,5 @@
-// El editor: el cuadro del proyector a escala con el contenido dibujado (la vista previa) y, encima, los
-// contornos y los puntos que se arrastran. Las reglas de qué toca el dedo, la soldadura y el imán están
+// El editor: el cuadro del proyector a escala con el contenido dibujado (la vista previa), la foto de fondo
+// y, encima, los contornos y los puntos que se arrastran. Al arrastrar un punto, la lupa enseña lo que tapa el dedo. Las reglas de qué toca el dedo, la soldadura y el imán están
 // en MapikoCore (Mapeo.swift) y se prueban en Windows; aquí solo se traducen toques a pixeles del proyector.
 import MapikoCore
 import SwiftUI
@@ -42,12 +42,28 @@ struct EditorDeMapeo: View {
             if !proyecto.vistaPrevia {
                 Color.black
             }
+            if let fondo = proyecto.fondo {
+                Image(uiImage: fondo)
+                    .resizable()
+                    .opacity(proyecto.fondoOpacidad)
+                    .allowsHitTesting(false)
+            }
             Canvas { ctx, _ in
                 Self.dibujarGuias(&ctx, mapeo: mapeo, seleccion: seleccion, escala: escala)
             }
             .allowsHitTesting(false)
         }
         .overlay(Rectangle().stroke(Color(white: 0.35), lineWidth: 1))
+        .overlay(alignment: .topLeading) {
+            if let p = puntoArrastrado() {
+                // Arriba del dedo; si no cabe, abajo.
+                let (x, y) = (p.x * escala, p.y * escala)
+                let lado = Double(Lupa.lado)
+                Lupa(punto: p, escala: escala)
+                    .position(x: x, y: y - lado / 2 - 70 < 0 ? y + lado / 2 + 70 : y - lado / 2 - 70)
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -65,6 +81,19 @@ struct EditorDeMapeo: View {
             default: empujar(0, n)
             }
             return .handled
+        }
+    }
+
+    /// Dónde está el punto que se arrastra, para la lupa. `nil` si no se arrastra un punto.
+    private func puntoArrastrado() -> Punto? {
+        guard let a = activo, a.movido, let punto = a.arrastre.toque.punto,
+              let s = proyecto.mapeo.capa(a.arrastre.toque.id)?.superficie else { return nil }
+        switch punto {
+        case .esquina(let k):
+            return s.pts.indices.contains(k) ? s.pts[k] : nil
+        case .malla(let i, let j):
+            guard let m = s.malla, i < m.nx, j < m.ny else { return nil }
+            return s.posMalla(i, j)
         }
     }
 
@@ -143,8 +172,14 @@ struct EditorDeMapeo: View {
         guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Toca una superficie" }
         switch sel.punto {
         case .esquina(let k):
+            guard c.superficie.pts.indices.contains(k) else { return c.nombre }
             let p = c.superficie.pts[k]
-            return "\(c.nombre) · esquina \(k + 1) · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
+            let que = switch c.superficie.forma {
+            case .linea: "extremo"
+            case .mascara: "punto"
+            default: "esquina"
+            }
+            return "\(c.nombre) · \(que) \(k + 1) · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
         case .malla(let i, let j):
             return "\(c.nombre) · malla \(i + 1),\(j + 1)"
         case nil:
@@ -164,8 +199,10 @@ struct EditorDeMapeo: View {
     // MARK: Guías
 
     /// Contornos de todas las superficies visibles; la elegida en lima con sus esquinas y su malla.
+    /// En la lupa van sin puntos, para no tapar el lugar exacto. En una máscara, los picos son cuadrados.
     // nonisolated: Canvas puede llamar a su dibujo fuera del hilo principal.
-    private nonisolated static func dibujarGuias(_ ctx: inout GraphicsContext, mapeo: Mapeo, seleccion: Toque?, escala: Double) {
+    fileprivate nonisolated static func dibujarGuias(_ ctx: inout GraphicsContext, mapeo: Mapeo, seleccion: Toque?,
+                                                     escala: Double, conPuntos: Bool = true) {
         func v(_ p: Punto) -> CGPoint { CGPoint(x: p.x * escala, y: p.y * escala) }
         for c in mapeo.capas where !c.oculta {
             let elegida = c.id == seleccion?.id
@@ -174,7 +211,7 @@ struct EditorDeMapeo: View {
             contorno.closeSubpath()
             let estilo = StrokeStyle(lineWidth: elegida ? 2 : 1, dash: c.bloqueada ? [6, 4] : [])
             ctx.stroke(contorno, with: .color(elegida ? lima : Color.white.opacity(0.55)), style: estilo)
-            guard elegida else { continue }
+            guard elegida, conPuntos else { continue }
             if let m = c.superficie.malla {
                 for j in 0..<m.ny {
                     for i in 0..<m.nx {
@@ -186,23 +223,77 @@ struct EditorDeMapeo: View {
                     }
                 }
             }
+            let picos = c.superficie.forma == .mascara ? c.superficie.picosCompletos : []
             for (k, p) in c.superficie.pts.enumerated() {
                 let q = v(p)
                 let marcado = seleccion?.punto == .esquina(k)
                 let r: CGFloat = marcado ? 12 : 9
-                let circulo = Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r))
-                ctx.fill(circulo, with: .color(marcado ? lima : Color.white))
-                ctx.stroke(circulo, with: .color(.black), lineWidth: 1)
+                let caja = CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)
+                let figura = picos.indices.contains(k) && picos[k] ? Path(caja) : Path(ellipseIn: caja)
+                ctx.fill(figura, with: .color(marcado ? lima : Color.white))
+                ctx.stroke(figura, with: .color(.black), lineWidth: 1)
             }
         }
     }
 }
 
-/// La vista previa en Metal (ver VistaPrevia en Salida.swift), dentro de SwiftUI.
+/// Lo que tapa el dedo, cuatro veces más grande, con una cruz en el punto exacto: el contenido, la foto de fondo
+/// y los contornos, centrados en el punto que se arrastra.
+private struct Lupa: View {
+    static let lado: CGFloat = 150
+    static let aumento = 4.0
+    let punto: Punto
+    let escala: Double
+
+    var body: some View {
+        let proyecto = Proyecto.compartido
+        let e = escala * Self.aumento
+        let ancho = Double(Self.lado) / e
+        let l = proyecto.mapeo.lienzo
+        let mapeo = proyecto.mapeo
+        let seleccion = proyecto.seleccion
+        let (dx, dy) = (Double(Self.lado) / 2 - punto.x * e, Double(Self.lado) / 2 - punto.y * e)
+        ZStack {
+            Color.black
+            if proyecto.vistaPrevia {
+                PreviaMetal(zona: CGRect(x: punto.x - ancho / 2, y: punto.y - ancho / 2, width: ancho, height: ancho))
+            }
+            if let fondo = proyecto.fondo {
+                Image(uiImage: fondo)
+                    .resizable()
+                    .opacity(proyecto.fondoOpacidad)
+                    .frame(width: l.x * e, height: l.y * e)
+                    .position(x: l.x * e / 2 + dx, y: l.y * e / 2 + dy)
+            }
+            Canvas { ctx, tam in
+                var guias = ctx
+                guias.translateBy(x: dx, y: dy)
+                EditorDeMapeo.dibujarGuias(&guias, mapeo: mapeo, seleccion: seleccion, escala: e, conPuntos: false)
+                let m = tam.width / 2
+                var cruz = Path()
+                cruz.move(to: CGPoint(x: m, y: m - 18))
+                cruz.addLine(to: CGPoint(x: m, y: m + 18))
+                cruz.move(to: CGPoint(x: m - 18, y: m))
+                cruz.addLine(to: CGPoint(x: m + 18, y: m))
+                ctx.stroke(cruz, with: .color(Color(red: 1, green: 0.176, blue: 0.435)), lineWidth: 1)
+            }
+        }
+        .frame(width: Self.lado, height: Self.lado)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(Color.white, lineWidth: 2))
+        .shadow(radius: 6)
+    }
+}
+
+/// La vista previa en Metal (ver VistaPrevia en Salida.swift), dentro de SwiftUI. Con `zona`, solo esa parte del lienzo.
 private struct PreviaMetal: UIViewRepresentable {
+    var zona: CGRect?
+
     func makeUIView(context: Context) -> VistaPrevia {
         VistaPrevia(frame: .zero)
     }
 
-    func updateUIView(_ vista: VistaPrevia, context: Context) {}
+    func updateUIView(_ vista: VistaPrevia, context: Context) {
+        vista.zona = zona
+    }
 }

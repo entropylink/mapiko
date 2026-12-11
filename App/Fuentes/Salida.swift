@@ -86,6 +86,8 @@ class VistaMetal: UIView {
 /// Lleva su propio CADisplayLink, el de la pantalla del iPad, mientras está en una ventana.
 final class VistaPrevia: VistaMetal {
     private var enlace: CADisplayLink?
+    /// La parte del lienzo que se ve, en pixeles del proyector (la lupa); `nil` es todo.
+    var zona: CGRect?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -120,7 +122,7 @@ final class VistaPrevia: VistaMetal {
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
         guard p.vistaPrevia, let motor = Motor.compartido, bounds.width > 0 else { return }
-        motor.dibujar(en: capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp)
+        motor.dibujar(en: capa, mapeo: p.mapeo, revision: p.revision, hora: e.targetTimestamp, zona: zona)
     }
 }
 

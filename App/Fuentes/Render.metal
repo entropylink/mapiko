@@ -11,8 +11,9 @@ struct Vertice {
 
 // Mismo orden y tamaño que Estilo en Motor.swift.
 struct Estilo {
-    int forma;          // 0 cuadro, 1 círculo, 2 triángulo
+    int forma;          // 0 cuadro o línea, 1 círculo, 2 triángulo, 3 máscara, 4 máscara invertida
     float difuminado;   // fracción del contenido; 0 = borde duro
+    float4 recorte;     // qué parte de la imagen se usa: x, y, ancho, alto (0 a 1)
 };
 
 struct Fragmento {
@@ -21,10 +22,12 @@ struct Fragmento {
 };
 
 vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
-                         constant float2 &lienzo [[buffer(1)]],
+                         constant float4 &zona [[buffer(1)]],
                          uint id [[vertex_id]]) {
+    // zona: el rectángulo del lienzo que se ve (x, y, ancho, alto en pixeles); todo el lienzo, salvo en la lupa.
     Vertice p = vertices[id];
-    float2 ndc = float2(p.x / lienzo.x * 2.0 - 1.0, 1.0 - p.y / lienzo.y * 2.0);
+    float2 r = (float2(p.x, p.y) - zona.xy) / zona.zw;
+    float2 ndc = float2(r.x * 2.0 - 1.0, 1.0 - r.y * 2.0);
     Fragmento f;
     f.posicion = float4(ndc * p.w, 0.0, p.w);
     f.uv = float2(p.u, p.v);
@@ -49,7 +52,17 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
                            constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
                            sampler muestreo [[sampler(0)]]) {
-    return float4(textura.sample(muestreo, f.uv).rgb, mascara(f.uv, e));
+    float2 st = e.recorte.xy + f.uv * e.recorte.zw;
+    return float4(textura.sample(muestreo, st).rgb, mascara(f.uv, e));
+}
+
+// Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.
+fragment float4 tapa(Fragmento f [[stage_in]],
+                     constant Estilo &e [[buffer(0)]],
+                     texture2d<float> forma [[texture(0)]],
+                     sampler muestreo [[sampler(0)]]) {
+    float a = forma.sample(muestreo, f.uv).r;
+    return float4(0.0, 0.0, 0.0, e.forma == 4 ? 1.0 - a : a);
 }
 
 fragment float4 blanco(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {

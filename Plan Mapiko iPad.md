@@ -172,7 +172,7 @@ Una página HTML que corre en Chrome en tu equipo y en Safari en el iPad, para d
 
 ### Fase 3. Editor de mapeo (3 a 4 semanas)
 
-**Estado (11 de diciembre de 2026):** primera mitad escrita, sin probar en el iPad. Tiene:
+**Estado (11 de diciembre de 2026):** escrita completa, sin probar en el iPad. Tiene:
 
 - varias superficies con lista: nombre, orden, ocultar, candado, duplicar y borrar;
 - cuadro, triángulo y círculo, con borde difuminado;
@@ -180,9 +180,22 @@ Una página HTML que corre en Chrome en tu equipo y en Safari en el iPad, para d
 - esquinas que se sueldan y se pegan;
 - flechas y teclado para empujar 1 o 10 pixeles;
 - deshacer y rehacer;
-- la vista previa del contenido en el iPad, que sirve para mapear sin proyector.
+- la vista previa del contenido en el iPad, que sirve para mapear sin proyector;
+- lupa al arrastrar un punto;
+- línea con grosor;
+- máscaras con curva bezier, picos, borde difuminado y modo invertido;
+- grupos que se mueven juntos;
+- recorte de entrada;
+- foto de fondo para trazar encima;
+- la carpeta `Proyecto.mapiko` con autoguardado, visible en la app Archivos.
 
-Las reglas del editor viven en `MapikoCore/Mapeo.swift`, con pruebas en Windows. Falta la segunda mitad: lupa, línea, grupos, máscaras bezier, recorte de entrada, foto de fondo y el paquete `.mapiko`.
+Las reglas del editor viven en `MapikoCore` (`Mapeo.swift` y `Geometria.swift`), con 34 pruebas en Windows.
+
+Las curvas de las máscaras pasan por sus puntos con asas automáticas (Catmull-Rom convertido a bezier), en vez de asas que se arrastran a mano: con el dedo es más rápido. Si hace falta, las asas manuales se agregan después.
+
+La carpeta `.mapiko` todavía no se abre como un solo archivo ni se exporta a otro iPad. Eso es el paquete de show de la Fase 4.
+
+Falta la prueba de salida: tres personas, una caja y 5 minutos, y matar la app 50 veces.
 
 La parte "fácil como Lazy Lighting".
 

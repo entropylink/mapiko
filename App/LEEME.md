@@ -55,7 +55,7 @@ La prueba de varios videos HEVC queda para la siguiente versión. Anota los resu
 
 El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido siguen igual. Si conectas un proyector de otra resolución, la superficie se escala para quedar en el mismo lugar.
 
-## El editor (Fase 3, primera mitad)
+## El editor (Fase 3)
 
 - **Elegir y mover:**
   - Toca una superficie para elegirla. Arrastra sus esquinas, o arrástrala desde adentro para moverla entera.
@@ -65,8 +65,18 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 - **Esquinas soldadas:** dos esquinas que caen en el mismo lugar se mueven juntas. Al soltar una cerca de otra, se pega. Se apaga con "Soldar esquinas".
 - **Deshacer y rehacer:** con los botones de abajo, o con ⌘Z y ⌘⇧Z en un teclado. Varios empujes seguidos cuentan como un solo paso.
 - **La lista "Superficies":**
-  - "Agregar" pone un cuadro, un triángulo o un círculo.
+  - "Agregar" pone un cuadro, un triángulo, un círculo, una línea o una máscara.
   - El ojo oculta una superficie y el candado evita moverla por accidente.
   - En "Superficie elegida" se cambian el contenido, la malla de ajuste (3×3 a 8×8), el borde difuminado, el nombre y el orden. También ahí se duplica o se borra.
 - **Medios:** cada archivo importado queda en la lista de contenidos y se puede poner en varias superficies. Los videos que ninguna superficie visible usa se pausan solos.
 - **Vista previa:** "Ver el contenido en el iPad" se puede apagar para ahorrar batería durante un show.
+- **Lupa:** mientras arrastras un punto, arriba del dedo aparece lo que tapa, cuatro veces más grande, con una cruz en el lugar exacto.
+- **Línea:** se mueve por sus dos extremos; el grosor se cambia de pixel en pixel en "Superficie elegida". El contenido corre a lo largo.
+- **Máscara:** tapa de negro lo que tiene abajo en la lista (lo de arriba no). Sus puntos se arrastran como esquinas y la curva pasa por todos.
+  - Toca un punto para agregar otro junto a él, quitarlo o volverlo pico (esquina dura, dibujado como cuadro).
+  - "Tapa" elige entre lo de adentro y lo de afuera.
+  - "Borde" difumina la orilla.
+- **Grupos:** en "Grupo", junta superficies con un nombre. Al arrastrar una desde adentro, se mueve todo el grupo, menos las que tienen candado.
+- **Recorte de entrada:** con una imagen o un video puesto, "Recorte de entrada" elige qué parte usa la superficie. Sirve para repartir un video entre varias.
+- **Foto de fondo:** toma una foto de la pared parado junto al proyector y elígela en "Foto de fondo". Se ve en el editor, con la opacidad que quieras, para trazar encima; nunca sale por el proyector.
+- **El proyecto:** todo se guarda solo, con cada cambio, en la carpeta `Proyecto.mapiko`. En la app Archivos está en "En mi iPad > Mapiko", y ahí se puede copiar completa. Trae el mapeo, los medios y la foto de fondo.

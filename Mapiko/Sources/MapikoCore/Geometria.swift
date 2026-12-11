@@ -89,16 +89,26 @@ public struct Malla: Equatable, Sendable, Codable {
 }
 
 public enum Forma: String, Sendable, Codable {
-    case cuadro, triangulo, circulo
+    case cuadro, triangulo, circulo, linea, mascara
 }
 
 public struct Superficie: Equatable, Sendable, Codable {
     public var forma: Forma
+    /// Las esquinas; en una línea, sus dos extremos; en una máscara, los puntos por donde pasa su curva.
     public var pts: [Punto]
     public var malla: Malla?
+    /// Solo las líneas: el ancho, en pixeles del proyector.
+    public var grosor: Double?
+    /// Solo las máscaras: qué puntos son picos (esquina dura). Los demás hacen curva.
+    public var picos: [Bool]?
 
-    public init(forma: Forma, pts: [Punto], malla: Malla? = nil) {
-        (self.forma, self.pts, self.malla) = (forma, pts, malla)
+    public init(forma: Forma, pts: [Punto], malla: Malla? = nil, grosor: Double? = nil, picos: [Bool]? = nil) {
+        (self.forma, self.pts, self.malla, self.grosor, self.picos) = (forma, pts, malla, grosor, picos)
+    }
+
+    /// Los picos de la máscara, uno por punto (si no cuadran con los puntos, todos hacen curva).
+    public var picosCompletos: [Bool] {
+        picos?.count == pts.count ? picos! : Array(repeating: false, count: pts.count)
     }
 
     /// Punto de la superficie en coordenadas (u, v) de su contenido.
@@ -120,7 +130,12 @@ public struct Superficie: Equatable, Sendable, Codable {
 
     /// Contorno como polígono, para dibujar el borde y saber si un toque cae dentro.
     public func contorno(porLado: Int = 16) -> [Punto] {
-        if forma == .triangulo { return pts }
+        switch forma {
+        case .triangulo: return pts
+        case .linea: return rectanguloDeLinea(pts[0], pts[1], grosor: grosor ?? 10)
+        case .mascara: return curvaCerrada(pts, picos: picos)
+        case .cuadro, .circulo: break
+        }
         let h = Homografia(pts)
         if forma == .circulo {
             // La elipse inscrita en el cuadro del contenido, en 64 pasos. Se rota un vector unitario
@@ -149,11 +164,66 @@ public struct Superficie: Equatable, Sendable, Codable {
     public mutating func escalar(_ fx: Double, _ fy: Double) {
         let f = Punto(fx, fy)
         pts = pts.map { $0 * f }
+        grosor = grosor.map { $0 * (fx + fy) / 2 }
         if var m = malla {
             m.off = m.off.map { $0 * f }
             malla = m
         }
     }
+
+    /// Si un toque en `p` cae sobre la superficie. Una línea fina se toca también a `holgura` de su eje.
+    public func contiene(_ p: Punto, holgura: Double = 0) -> Bool {
+        if forma == .linea, pts.count == 2 {
+            return distancia(p, aSegmento: pts[0], pts[1]) <= (grosor ?? 0) / 2 + holgura
+        }
+        return dentro(p, contorno())
+    }
+}
+
+/// El rectángulo de una línea de `a` a `b`, en el orden de las esquinas de un cuadro: el contenido corre a lo largo.
+public func rectanguloDeLinea(_ a: Punto, _ b: Punto, grosor: Double) -> [Punto] {
+    let d = b - a
+    let largo = (d * d).sum().squareRoot()
+    let n = largo < 1e-9 ? Punto(0, grosor / 2) : Punto(-d.y, d.x) / largo * (grosor / 2)
+    return [a - n, b - n, b + n, a + n]
+}
+
+public func distancia(_ p: Punto, aSegmento a: Punto, _ b: Punto) -> Double {
+    let d = b - a
+    let l2 = (d * d).sum()
+    let t = l2 < 1e-12 ? 0 : min(max(((p - a) * d).sum() / l2, 0), 1)
+    let q = a + t * d - p
+    return (q * q).sum().squareRoot()
+}
+
+/// Un tramo de bezier cúbica: de `a` a `b`, con las asas `c1` y `c2`.
+public struct Tramo: Equatable, Sendable {
+    public var a, c1, c2, b: Punto
+
+    public func punto(_ t: Double) -> Punto {
+        let s = 1 - t
+        return s * s * s * a + 3 * s * s * t * c1 + 3 * s * t * t * c2 + t * t * t * b
+    }
+}
+
+/// La curva cerrada de una máscara: pasa por todos los puntos, en tramos de bezier. En un punto que hace curva,
+/// las asas siguen la dirección de sus vecinos (Catmull-Rom); en un pico, caen sobre el punto y la esquina queda dura.
+public func tramosBezier(_ pts: [Punto], picos: [Bool]?) -> [Tramo] {
+    let n = pts.count
+    guard n >= 2 else { return [] }
+    let duro = picos?.count == n ? picos! : Array(repeating: false, count: n)
+    func p(_ i: Int) -> Punto { pts[(i % n + n) % n] }
+    return (0..<n).map { i in
+        let (a, b) = (p(i), p(i + 1))
+        let c1 = duro[i] ? a : a + (b - p(i - 1)) / 6
+        let c2 = duro[(i + 1) % n] ? b : b - (p(i + 2) - a) / 6
+        return Tramo(a: a, c1: c1, c2: c2, b: b)
+    }
+}
+
+/// La curva de la máscara como polígono, `pasos` puntos por tramo.
+public func curvaCerrada(_ pts: [Punto], picos: [Bool]?, pasos: Int = 12) -> [Punto] {
+    tramosBezier(pts, picos: picos).flatMap { t in (0..<pasos).map { t.punto(Double($0) / Double(pasos)) } }
 }
 
 public func dentro(_ p: Punto, _ poly: [Punto]) -> Bool {
