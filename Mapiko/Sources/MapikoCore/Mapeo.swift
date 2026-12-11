@@ -8,6 +8,25 @@ public enum Contenido: Equatable, Hashable, Sendable, Codable {
     case blanco
     case imagen(String)
     case video(String)
+    /// Contenido que se dibuja solo, sin importar nada.
+    case generador(Generador)
+}
+
+/// Los generadores incluidos. Cada uno es un shader que solo depende de la posición en la superficie y del tiempo.
+public enum Generador: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+    case ondas, franjas, arcoiris, ruido, anillos, respiracion
+}
+
+/// Cómo se junta una superficie con lo que tiene abajo.
+public enum Mezcla: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+    /// Tapa lo de abajo.
+    case normal
+    /// Suma la luz: lo negro no cambia nada y lo claro aclara.
+    case suma
+    /// Como la suma, pero sin quemar los claros.
+    case pantalla
+    /// Oscurece: lo blanco no cambia nada y lo negro tapa.
+    case multiplicar
 }
 
 public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
@@ -26,6 +45,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var recorte: Recorte?
     /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro.
     public var invertida = false
+    /// De 0 (no se ve) a 1.
+    public var opacidad = 1.0
+    public var mezcla = Mezcla.normal
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -44,6 +66,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         grupo = try c.decodeIfPresent(String.self, forKey: .grupo)
         recorte = try c.decodeIfPresent(Recorte.self, forKey: .recorte)
         invertida = try c.decodeIfPresent(Bool.self, forKey: .invertida) ?? false
+        opacidad = try c.decodeIfPresent(Double.self, forKey: .opacidad) ?? 1
+        mezcla = try c.decodeIfPresent(Mezcla.self, forKey: .mezcla) ?? .normal
     }
 }
 

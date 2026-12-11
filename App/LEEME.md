@@ -79,4 +79,36 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 - **Grupos:** en "Grupo", junta superficies con un nombre. Al arrastrar una desde adentro, se mueve todo el grupo, menos las que tienen candado.
 - **Recorte de entrada:** con una imagen o un video puesto, "Recorte de entrada" elige qué parte usa la superficie. Sirve para repartir un video entre varias.
 - **Foto de fondo:** toma una foto de la pared parado junto al proyector y elígela en "Foto de fondo". Se ve en el editor, con la opacidad que quieras, para trazar encima; nunca sale por el proyector.
-- **El proyecto:** todo se guarda solo, con cada cambio, en la carpeta `Proyecto.mapiko`. En la app Archivos está en "En mi iPad > Mapiko", y ahí se puede copiar completa. Trae el mapeo, los medios y la foto de fondo.
+- **El proyecto:** todo se guarda solo, con cada cambio, en `Proyecto.mapiko`. En la app Archivos está en "En mi iPad > Mapiko". Trae el mapeo, los medios y la foto de fondo.
+
+## Medios y show (Fase 4, primera mitad)
+
+- **Importar:**
+  - "Importar de Archivos…" sirve también para un SSD o una memoria conectada al iPad.
+  - "De Fotos…" trae imágenes y videos del carrete.
+- **Revisión de videos:** al importar un video, la app revisa si el iPad lo va a reproducir con soltura.
+  - Avisa si es HAP, ProRes, de un códec raro, más grande que 4K o de más de 60 cuadros por segundo.
+  - Si convertirlo lo arregla, ofrece convertirlo a HEVC del tamaño del proyector (Full HD, o 4K si el proyector es más grande).
+  - La conversión corre sola, con su avance arriba de la lista. Al terminar, las superficies pasan al video convertido y la copia original dentro del proyecto se borra; el archivo de donde lo importaste no se toca.
+  - HAP no se puede convertir en el iPad: hay que convertirlo en la computadora.
+- **Generadores:** en "Contenido > Generadores" hay seis que se dibujan solos, sin importar nada: Ondas de color, Franjas, Arcoíris, Ruido, Anillos y Respiración.
+- **Opacidad y mezcla:** en "Superficie elegida".
+  - Normal tapa lo de abajo.
+  - Suma junta la luz.
+  - Pantalla es como la suma, pero sin quemar los claros.
+  - Multiplicar oscurece.
+- **Versiones:** en "Show".
+  - Cada vez que abres la app se guarda una versión del mapeo, y "Guardar versión ahora" guarda otra.
+  - "Volver a una versión" regresa a la alineación de ese momento, y se puede deshacer.
+  - Se quedan las 40 más nuevas.
+- **Paquete de show:** `Proyecto.mapiko` ahora se ve en Archivos como un solo archivo, con todo adentro.
+  - "Guardar copia del show…" lo guarda donde elijas: el SSD, iCloud u otra carpeta.
+  - "Abrir un show…", o tocar un `.mapiko` en Archivos, lo abre en lugar del de ahora. El de ahora no se borra: queda en "Mapiko > Anteriores".
+
+**Prueba de salida del paquete:**
+
+1. Guarda una copia del show en el SSD.
+2. Borra la app y vuelve a instalarla con Sideloadly.
+3. Abre la copia desde el SSD.
+
+Tiene que verse todo igual: superficies, medios y foto.

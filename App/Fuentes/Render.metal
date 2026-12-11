@@ -1,6 +1,9 @@
 // Shaders de la salida. La malla viene de mallaDeDibujo (MapikoCore): posición en pixeles del proyector,
 // (u, v) del contenido y el w de la homografía. Multiplicar la posición de recorte por w hace que la GPU
 // interpole (u, v) con perspectiva exacta.
+//
+// Todos los fragmentos dan el color ya multiplicado por su alfa (rgb * a, a): así la suma, la pantalla y
+// multiplicar salen del blending de la GPU (ver Motor.swift) sin cambiar los shaders.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -13,7 +16,10 @@ struct Vertice {
 struct Estilo {
     int forma;          // 0 cuadro o línea, 1 círculo, 2 triángulo, 3 máscara, 4 máscara invertida
     float difuminado;   // fracción del contenido; 0 = borde duro
+    float opacidad;     // 0 a 1
+    float tiempo;       // segundos, para los generadores
     float4 recorte;     // qué parte de la imagen se usa: x, y, ancho, alto (0 a 1)
+    int generador;      // cuál, en el orden de Generador.allCases
 };
 
 struct Fragmento {
@@ -36,7 +42,7 @@ vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
 
 // Cuánto se ve de cada punto: el círculo recorta la elipse inscrita, y el difuminado suaviza la orilla.
 // Es la misma regla del prototipo.
-static float mascara(float2 uv, constant Estilo &e) {
+static float orilla(float2 uv, constant Estilo &e) {
     if (e.forma == 1) {
         float d = 1.0 - length(uv - 0.5) * 2.0;
         return smoothstep(0.0, max(e.difuminado, fwidth(d)), d);
@@ -48,12 +54,18 @@ static float mascara(float2 uv, constant Estilo &e) {
     return 1.0;
 }
 
+// El color listo para el blending: multiplicado por lo que se ve de ese punto y por la opacidad.
+static float4 premultiplicado(float3 color, float2 uv, constant Estilo &e) {
+    float a = orilla(uv, e) * e.opacidad;
+    return float4(color * a, a);
+}
+
 fragment float4 conTextura(Fragmento f [[stage_in]],
                            constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
                            sampler muestreo [[sampler(0)]]) {
     float2 st = e.recorte.xy + f.uv * e.recorte.zw;
-    return float4(textura.sample(muestreo, st).rgb, mascara(f.uv, e));
+    return premultiplicado(textura.sample(muestreo, st).rgb, f.uv, e);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.
@@ -62,11 +74,11 @@ fragment float4 tapa(Fragmento f [[stage_in]],
                      texture2d<float> forma [[texture(0)]],
                      sampler muestreo [[sampler(0)]]) {
     float a = forma.sample(muestreo, f.uv).r;
-    return float4(0.0, 0.0, 0.0, e.forma == 4 ? 1.0 - a : a);
+    return float4(0.0, 0.0, 0.0, (e.forma == 4 ? 1.0 - a : a) * e.opacidad);
 }
 
 fragment float4 blanco(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
-    return float4(1.0, 1.0, 1.0, mascara(f.uv, e));
+    return premultiplicado(float3(1.0), f.uv, e);
 }
 
 // Rejilla de 8×8 sobre la superficie, borde grueso y una flecha arriba: sirve para alinear las esquinas
@@ -88,5 +100,61 @@ fragment float4 alineacion(Fragmento f [[stage_in]], constant Estilo &e [[buffer
     float3 color = float3(0.04);
     color = mix(color, float3(0.659, 0.827, 0.0), linea * 0.85);
     color = mix(color, float3(1.0), max(borde, arriba));
-    return float4(color, mascara(f.uv, e));
+    return premultiplicado(color, f.uv, e);
+}
+
+// MARK: Generadores: contenido que se dibuja solo. Dependen de la posición en la superficie y del tiempo.
+
+static float3 tono(float h) {
+    return clamp(abs(fract(h + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+}
+
+static float azar(float2 p) {
+    return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
+// Ruido suave: el azar de las cuatro esquinas de la celda, mezclado con curva.
+static float ruidoSuave(float2 p) {
+    float2 i = floor(p), q = fract(p);
+    float2 u = q * q * (3.0 - 2.0 * q);
+    return mix(mix(azar(i), azar(i + float2(1, 0)), u.x), mix(azar(i + float2(0, 1)), azar(i + 1.0), u.x), u.y);
+}
+
+fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
+    float2 uv = f.uv;
+    float t = e.tiempo;
+    float3 color = float3(0.0);
+    switch (e.generador) {
+    case 0: {  // ondas: plasma de colores
+        float v = sin(uv.x * 9.0 + t) + sin(uv.y * 7.0 - t * 1.3) + sin((uv.x + uv.y) * 6.0 + t * 0.7)
+                + sin(length(uv - 0.5) * 14.0 - t * 2.0);
+        color = tono(v * 0.125 + t * 0.05);
+        break;
+    }
+    case 1: {  // franjas blancas en diagonal que avanzan
+        float d = (uv.x + uv.y) * 8.0 - t * 0.8;
+        float w = fwidth(d);
+        color = float3(smoothstep(0.5 - w, 0.5 + w, abs(fract(d) - 0.5) * 2.0));
+        break;
+    }
+    case 2:  // arcoíris que recorre la superficie
+        color = tono(uv.x - t * 0.1);
+        break;
+    case 3: {  // ruido gris que se mueve, en tres escalas
+        float2 p = uv * 6.0 + float2(t * 0.3, -t * 0.2);
+        float n = ruidoSuave(p) * 0.55 + ruidoSuave(p * 2.0 + t * 0.2) * 0.3 + ruidoSuave(p * 4.0) * 0.15;
+        color = float3(n);
+        break;
+    }
+    case 4: {  // anillos que salen del centro
+        float d = length(uv - 0.5) * 10.0 - t;
+        float w = fwidth(d);
+        color = float3(smoothstep(0.5 - w, 0.5 + w, abs(fract(d) - 0.5) * 2.0));
+        break;
+    }
+    default:  // respiración: blanco que sube y baja cada 4 segundos
+        color = float3(0.5 - 0.5 * cos(t * 1.5708));
+        break;
+    }
+    return premultiplicado(color, uv, e);
 }

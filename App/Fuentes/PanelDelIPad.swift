@@ -13,11 +13,18 @@ struct PanelDelIPad: View {
     @Bindable private var proyecto = Proyecto.compartido
     @State private var importando = false
     @State private var hayError = false
+    @State private var queFallo = ""
     @State private var error = ""
     @State private var renombrando = false
     @State private var nombreNuevo = ""
     @State private var creandoGrupo = false
     @State private var foto: PhotosPickerItem?
+    @State private var deFotos: PhotosPickerItem?
+    @State private var avisandoVideo = false
+    @State private var exportando = false
+    @State private var abriendoShow = false
+    @State private var showPorAbrir: URL?
+    @State private var confirmandoShow = false
 
     var body: some View {
         NavigationStack {
@@ -32,18 +39,48 @@ struct PanelDelIPad: View {
             }
             .navigationTitle("Mapiko")
             .navigationBarTitleDisplayMode(.inline)
+            // Archivos incluye el SSD o la memoria conectada al iPad.
             .fileImporter(isPresented: $importando, allowedContentTypes: [.image, .movie]) { resultado in
                 do {
                     try proyecto.importar(resultado.get())
                 } catch {
-                    self.error = error.localizedDescription
-                    hayError = true
+                    avisar("No se pudo importar", error)
                 }
             }
-            .alert("No se pudo importar", isPresented: $hayError) {
+            .alert(queFallo, isPresented: $hayError) {
                 Button("OK") {}
             } message: {
                 Text(error)
+            }
+            .alert("Este video puede ir trabado", isPresented: $avisandoVideo, presenting: proyecto.videoConAvisos) { v in
+                if v.convertible {
+                    Button("Convertir") { proyecto.convertir(v.nombre) }
+                }
+                Button(v.convertible ? "Usar así" : "OK", role: .cancel) {}
+            } message: { v in
+                let lineas = v.avisos.map(\.texto)
+                Text((lineas + (v.convertible ? ["Convertirlo a HEVC del tamaño del proyector lo deja ligero."] : []))
+                    .joined(separator: "\n\n"))
+            }
+            .sheet(isPresented: $exportando) {
+                Exportador(url: Proyecto.carpeta) { exportando = false }
+            }
+            .confirmationDialog("¿Abrir este show?", isPresented: $confirmandoShow, titleVisibility: .visible,
+                                presenting: showPorAbrir) { url in
+                Button("Abrir \(url.deletingPathExtension().lastPathComponent)") {
+                    do {
+                        try proyecto.abrirShow(url)
+                    } catch {
+                        avisar("No se pudo abrir el show", error)
+                    }
+                }
+            } message: { _ in
+                Text("El show de ahora no se borra: queda en Archivos > En mi iPad > Mapiko > Anteriores.")
+            }
+            .onOpenURL { url in
+                guard url.pathExtension == "mapiko" else { return }
+                showPorAbrir = url
+                confirmandoShow = true
             }
             .alert("Nombre de la superficie", isPresented: $renombrando) {
                 TextField("Nombre", text: $nombreNuevo)
@@ -61,6 +98,16 @@ struct PanelDelIPad: View {
             .onChange(of: proyecto.salida) { proyecto.guardar() }
             .onChange(of: proyecto.fondoOpacidad) { proyecto.guardar() }
             .onChange(of: foto) { cargarFoto() }
+            .onChange(of: deFotos) { importarDeFotos() }
+            .onChange(of: proyecto.videoConAvisos) { avisandoVideo = proyecto.videoConAvisos != nil }
+            .onChange(of: avisandoVideo) { if !avisandoVideo { proyecto.videoConAvisos = nil } }
+            .onChange(of: proyecto.falla) {
+                guard let f = proyecto.falla else { return }
+                proyecto.falla = nil
+                queFallo = "Algo no salió"
+                error = f
+                hayError = true
+            }
         }
     }
 
@@ -76,6 +123,15 @@ struct PanelDelIPad: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if let c = proyecto.conversion {
+                Section("Convirtiendo video") {
+                    ProgressView(value: c.avance) {
+                        Text(c.nombre)
+                    } currentValueLabel: {
+                        Text("\(Int((c.avance * 100).rounded())) %")
+                    }
+                }
+            }
             superficies
             if let c = proyecto.elegida {
                 ajustes(c)
@@ -88,6 +144,7 @@ struct PanelDelIPad: View {
                 Toggle("Soldar esquinas", isOn: $proyecto.soldar)
             }
             fotoDeFondo
+            show
             medicion
             Section("Proyector") {
                 if let i = estado.info {
@@ -187,13 +244,35 @@ struct PanelDelIPad: View {
                 Menu {
                     Button(Contenido.alineacion.nombre) { asignar(.alineacion, a: c.id) }
                     Button(Contenido.blanco.nombre) { asignar(.blanco, a: c.id) }
+                    Menu("Generadores") {
+                        ForEach(Generador.allCases, id: \.self) { g in
+                            Button(g.nombre) { asignar(.generador(g), a: c.id) }
+                        }
+                    }
                     ForEach(proyecto.medios, id: \.self) { m in
                         Button(m.nombre) { asignar(m, a: c.id) }
                     }
                 } label: {
                     LabeledContent("Contenido", value: c.contenido.nombre)
                 }
-                Button("Importar imagen o video…") { importando = true }
+                HStack {
+                    Button("Importar de Archivos…") { importando = true }
+                    Spacer()
+                    PhotosPicker("De Fotos…", selection: $deFotos, matching: .any(of: [.images, .videos]))
+                }
+                .buttonStyle(.borderless)
+                deslizador("Opacidad", $proyecto.opacidadElegida)
+                Menu {
+                    ForEach(Mezcla.allCases, id: \.self) { mz in
+                        Button(mz.nombre) {
+                            proyecto.cambiar { m in
+                                if let i = m.indice(c.id) { m.capas[i].mezcla = mz }
+                            }
+                        }
+                    }
+                } label: {
+                    LabeledContent("Mezcla", value: c.mezcla.nombre)
+                }
             }
             if c.superficie.forma == .linea {
                 Stepper {
@@ -353,11 +432,60 @@ struct PanelDelIPad: View {
                     try proyecto.ponerFondo(datos)
                 }
             } catch {
-                self.error = error.localizedDescription
-                hayError = true
+                avisar("No se pudo poner la foto", error)
             }
             foto = nil
         }
+    }
+
+    /// Versiones del mapeo y el paquete de show (la carpeta del proyecto completa, en un solo archivo .mapiko).
+    private var show: some View {
+        Section("Show") {
+            Button("Guardar versión ahora") { proyecto.guardarVersion() }
+            Menu {
+                ForEach(proyecto.versiones, id: \.self) { v in
+                    Button(proyecto.fecha(de: v)) { proyecto.volverA(v) }
+                }
+            } label: {
+                LabeledContent("Volver a una versión", value: "\(proyecto.versiones.count)")
+            }
+            .disabled(proyecto.versiones.isEmpty)
+            Button("Guardar copia del show…") { exportando = true }
+            Button("Abrir un show…") { abriendoShow = true }
+            Text("Una versión es el mapeo como estaba; se guarda una cada vez que abres la app y se puede deshacer. La copia del show lleva todo (mapeo, medios y foto) en un archivo .mapiko, para el SSD o para otro iPad.")
+                .foregroundStyle(.secondary)
+        }
+        .fileImporter(isPresented: $abriendoShow, allowedContentTypes: [.showDeMapiko, .folder]) { resultado in
+            switch resultado {
+            case .success(let url):
+                showPorAbrir = url
+                confirmandoShow = true
+            case .failure(let error):
+                avisar("No se pudo abrir el show", error)
+            }
+        }
+    }
+
+    /// Imagen o video de la app Fotos, importado igual que uno de Archivos.
+    private func importarDeFotos() {
+        guard let item = deFotos else { return }
+        Task {
+            do {
+                if let a = try await item.loadTransferable(type: ArchivoDeFotos.self) {
+                    defer { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
+                    try proyecto.importar(a.url)
+                }
+            } catch {
+                avisar("No se pudo importar", error)
+            }
+            deFotos = nil
+        }
+    }
+
+    private func avisar(_ titulo: String, _ e: any Error) {
+        queFallo = titulo
+        error = e.localizedDescription
+        hayError = true
     }
 
     private func cambiarGrosor(_ id: Int, _ d: Double) {
@@ -381,7 +509,7 @@ struct PanelDelIPad: View {
     private static func esArchivo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video: true
-        case .alineacion, .blanco: false
+        case .alineacion, .blanco, .generador: false
         }
     }
 
@@ -451,4 +579,57 @@ struct PanelDelIPad: View {
         let c = h.aplicar(0.5, 0.5)
         return "funciona · centro en (\(Int(c.x)), \(Int(c.y)))"
     }()
+}
+
+/// Un video o una imagen que llega de Fotos. El archivo que da Fotos se borra al terminar la entrega, así que
+/// se copia antes a una carpeta temporal propia.
+private nonisolated struct ArchivoDeFotos: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try copia($0.file) }
+        FileRepresentation(importedContentType: .image) { try copia($0.file) }
+    }
+
+    private static func copia(_ archivo: URL) throws -> ArchivoDeFotos {
+        let carpeta = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        let destino = carpeta.appending(path: archivo.lastPathComponent)
+        try FileManager.default.copyItem(at: archivo, to: destino)
+        return ArchivoDeFotos(url: destino)
+    }
+}
+
+/// Guarda una copia de la carpeta del proyecto donde se elija (Archivos, el SSD, iCloud), sin cargarla en memoria.
+private struct Exportador: UIViewControllerRepresentable {
+    let url: URL
+    let listo: () -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let vc = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinador {
+        Coordinador(listo: listo)
+    }
+
+    final class Coordinador: NSObject, UIDocumentPickerDelegate {
+        let listo: () -> Void
+
+        init(listo: @escaping () -> Void) {
+            self.listo = listo
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            listo()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            listo()
+        }
+    }
 }

@@ -18,6 +18,22 @@ targets:
     dependencies:
       - package: Mapiko
         product: MapikoCore
+    # Lo que no cabe en INFOPLIST_KEY_: el tipo .mapiko. Es una carpeta que Archivos enseña como un solo
+    # archivo (un paquete) y que se abre con Mapiko. Xcode junta este Info.plist con las claves de abajo.
+    info:
+      path: Info.plist
+      properties:
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: mx.entropy.mapiko.show
+            UTTypeDescription: Show de Mapiko
+            UTTypeConformsTo: [com.apple.package, public.composite-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [mapiko]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Show de Mapiko
+            LSItemContentTypes: [mx.entropy.mapiko.show]
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: mx.entropy.mapiko

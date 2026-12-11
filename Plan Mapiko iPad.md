@@ -189,11 +189,9 @@ Una página HTML que corre en Chrome en tu equipo y en Safari en el iPad, para d
 - foto de fondo para trazar encima;
 - la carpeta `Proyecto.mapiko` con autoguardado, visible en la app Archivos.
 
-Las reglas del editor viven en `MapikoCore` (`Mapeo.swift` y `Geometria.swift`), con 34 pruebas en Windows.
+Las reglas del editor viven en `MapikoCore` (`Mapeo.swift` y `Geometria.swift`), con pruebas en Windows.
 
 Las curvas de las máscaras pasan por sus puntos con asas automáticas (Catmull-Rom convertido a bezier), en vez de asas que se arrastran a mano: con el dedo es más rápido. Si hace falta, las asas manuales se agregan después.
-
-La carpeta `.mapiko` todavía no se abre como un solo archivo ni se exporta a otro iPad. Eso es el paquete de show de la Fase 4.
 
 Falta la prueba de salida: tres personas, una caja y 5 minutos, y matar la app 50 veces.
 
@@ -213,6 +211,30 @@ La parte "fácil como Lazy Lighting".
 **Criterio de salida:** la prueba de primer uso (tres personas, una caja, 5 minutos) y la prueba de matar la app 50 veces.
 
 ### Fase 4. Medios y contenido (4 a 6 semanas)
+
+**Estado (11 de diciembre de 2026):** la primera mitad está escrita, sin probar en el iPad. Tiene:
+
+- importar desde Archivos (con el SSD) y desde Fotos;
+- revisión de videos al importarlos, con conversión a HEVC en el iPad;
+- opacidad y cuatro mezclas por superficie: normal, suma, pantalla y multiplicar;
+- seis generadores propios escritos en Metal;
+- el paquete de show: `Proyecto.mapiko` es un tipo de archivo de la app, se guarda en el SSD y se abre en otro iPad;
+- versiones del mapeo.
+
+La regla de qué videos avisan está en `MapikoCore/RevisionDeVideo.swift`, con pruebas.
+
+La conversión del iPad no baja los cuadros por segundo; un video de más de 60 se convierte en la computadora.
+
+Falta la segunda mitad:
+
+- los shaders ISF y los de MadMapper, con glslang y SPIRV-Cross;
+- la biblioteca de generadores ISF;
+- las pruebas de salida.
+
+Los generadores propios no llevan parámetros por ahora: los parámetros llegan con ISF, que ya los trae en su encabezado.
+
+Lo que trae la fase completa:
+
 
 - Importar desde Archivos, Fotos y SSD externo.
 - Revisión previa: avisa si un video tiene un códec o tamaño que el iPad no reproduce con soltura y ofrece convertirlo.

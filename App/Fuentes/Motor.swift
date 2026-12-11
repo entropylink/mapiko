@@ -16,7 +16,10 @@ private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "motor")
 private struct Estilo {
     var forma: Int32
     var difuminado: Float
+    var opacidad: Float = 1
+    var tiempo: Float = 0
     var recorte = SIMD4<Float>(0, 0, 1, 1)
+    var generador: Int32 = 0
 }
 
 final class Motor {
@@ -27,11 +30,11 @@ final class Motor {
     let gpu: MTLDevice
     let medios: Medios
     private let cola: MTLCommandQueue
-    private let conTextura: MTLRenderPipelineState
-    private let blanco: MTLRenderPipelineState
-    private let alineacion: MTLRenderPipelineState
-    private let tapa: MTLRenderPipelineState
+    /// Una tubería por cada shader y cada mezcla: la mezcla es el blending de la GPU, fijo en la tubería.
+    private let tuberias: [String: MTLRenderPipelineState]
     private let muestreo: MTLSamplerState
+    /// Los generadores cuentan el tiempo desde que arrancó la app.
+    private let inicio = CACurrentMediaTime()
     private var mallas: [Int: (superficie: Superficie, vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)] = [:]
     /// La forma de cada máscara dibujada en una textura, y el cuadro de todo el lienzo donde se pone.
     private var tapas: [Int: (superficie: Superficie, difuminado: Double, lienzo: Punto, textura: MTLTexture)] = [:]
@@ -45,24 +48,37 @@ final class Motor {
             registro.error("sin GPU de Metal o sin shaders compilados")
             return nil
         }
-        func tuberia(_ fragmento: String) -> MTLRenderPipelineState? {
+        func tuberia(_ fragmento: String, _ mezcla: Mezcla) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = biblioteca.makeFunction(name: "vertice")
             d.fragmentFunction = biblioteca.makeFunction(name: fragmento)
             let color = d.colorAttachments[0]!
             color.pixelFormat = Motor.formato
-            // El círculo y el difuminado se ven por transparencia sobre lo de abajo.
+            // Los shaders dan el color multiplicado por su alfa (c·a, a); abajo ya hay d. Con eso:
+            // normal c·a + d(1-a), suma c·a + d, pantalla c·a + d(1-c·a), multiplicar d·c·a + d(1-a).
             color.isBlendingEnabled = true
             color.rgbBlendOperation = .add
             color.alphaBlendOperation = .add
-            color.sourceRGBBlendFactor = .sourceAlpha
-            color.sourceAlphaBlendFactor = .sourceAlpha
-            color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            color.sourceAlphaBlendFactor = .one
             color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            switch mezcla {
+            case .normal:
+                color.sourceRGBBlendFactor = .one
+                color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            case .suma:
+                color.sourceRGBBlendFactor = .one
+                color.destinationRGBBlendFactor = .one
+            case .pantalla:
+                color.sourceRGBBlendFactor = .one
+                color.destinationRGBBlendFactor = .oneMinusSourceColor
+            case .multiplicar:
+                color.sourceRGBBlendFactor = .destinationColor
+                color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            }
             do {
                 return try gpu.makeRenderPipelineState(descriptor: d)
             } catch {
-                registro.error("shader \(fragmento, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                registro.error("shader \(fragmento, privacy: .public) \(mezcla.rawValue, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 return nil
             }
         }
@@ -71,15 +87,17 @@ final class Motor {
         dm.magFilter = .linear
         dm.sAddressMode = .clampToEdge
         dm.tAddressMode = .clampToEdge
-        guard let t = tuberia("conTextura"), let b = tuberia("blanco"), let a = tuberia("alineacion"),
-              let k = tuberia("tapa"), let m = gpu.makeSamplerState(descriptor: dm)
-        else { return nil }
+        var tuberias: [String: MTLRenderPipelineState] = [:]
+        for f in ["conTextura", "blanco", "alineacion", "generador", "tapa"] {
+            for mezcla in Mezcla.allCases where f != "tapa" || mezcla == .normal {
+                guard let t = tuberia(f, mezcla) else { return nil }
+                tuberias[Motor.clave(f, mezcla)] = t
+            }
+        }
+        guard let m = gpu.makeSamplerState(descriptor: dm) else { return nil }
         self.gpu = gpu
         self.cola = cola
-        conTextura = t
-        blanco = b
-        alineacion = a
-        tapa = k
+        self.tuberias = tuberias
         muestreo = m
         medios = Medios(gpu: gpu)
     }
@@ -99,12 +117,13 @@ final class Motor {
         var vista = SIMD4<Float>(Float(z.minX), Float(z.minY), Float(z.width), Float(z.height))
         cod.setVertexBytes(&vista, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         cod.setFragmentSamplerState(muestreo, index: 0)
+        let tiempo = Float(hora - inicio)
         var videosEnUso = Set<String>()
         for c in mapeo.capas where !c.oculta {
             if c.superficie.forma == .mascara {
                 guard let t = tapaDe(c, lienzo: mapeo.lienzo), let q = cuadroDe(mapeo.lienzo) else { continue }
                 var estilo = Estilo(forma: c.invertida ? 4 : 3, difuminado: 0)
-                cod.setRenderPipelineState(tapa)
+                cod.setRenderPipelineState(tuberia("tapa", .normal))
                 cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
                 cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
                 cod.setFragmentTexture(t, index: 0)
@@ -119,30 +138,34 @@ final class Motor {
             case .triangulo: 2
             }
             let r = c.recorte ?? .completo
-            var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado),
+            var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado), opacidad: Float(c.opacidad), tiempo: tiempo,
                                 recorte: SIMD4<Float>(Float(r.x), Float(r.y), Float(r.ancho), Float(r.alto)))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
-            cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
-            var textura: MTLTexture?
+            // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
+            // la pieza a oscuras.
+            var fragmento = "alineacion"
             switch c.contenido {
             case .alineacion:
                 break
             case .blanco:
-                cod.setRenderPipelineState(blanco)
+                fragmento = "blanco"
+            case .generador(let g):
+                fragmento = "generador"
+                estilo.generador = Int32(Generador.allCases.firstIndex(of: g) ?? 0)
             case .imagen(let nombre):
-                textura = medios.textura(imagen: nombre, revision: revision)
+                if let t = medios.textura(imagen: nombre, revision: revision) {
+                    fragmento = "conTextura"
+                    cod.setFragmentTexture(t, index: 0)
+                }
             case .video(let nombre):
                 videosEnUso.insert(nombre)
-                textura = medios.textura(video: nombre, revision: revision, hora: hora)
+                if let t = medios.textura(video: nombre, revision: revision, hora: hora) {
+                    fragmento = "conTextura"
+                    cod.setFragmentTexture(t, index: 0)
+                }
             }
-            if let textura {
-                cod.setRenderPipelineState(conTextura)
-                cod.setFragmentTexture(textura, index: 0)
-            } else if c.contenido != .blanco {
-                // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
-                // la pieza a oscuras.
-                cod.setRenderPipelineState(alineacion)
-            }
+            cod.setRenderPipelineState(tuberia(fragmento, c.mezcla))
+            cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
             cod.drawIndexedPrimitives(type: .triangle, indexCount: m.cuenta, indexType: .uint16,
                                       indexBuffer: m.indices, indexBufferOffset: 0)
         }
@@ -159,6 +182,15 @@ final class Motor {
             let ids = Set(mapeo.capas.filter { $0.superficie.forma == .mascara }.map(\.id))
             tapas = tapas.filter { ids.contains($0.key) }
         }
+    }
+
+    private static func clave(_ fragmento: String, _ mezcla: Mezcla) -> String {
+        "\(fragmento) \(mezcla.rawValue)"
+    }
+
+    /// Todas se crean al arrancar (si una falla no hay motor), así que aquí siempre existe.
+    private func tuberia(_ fragmento: String, _ mezcla: Mezcla) -> MTLRenderPipelineState {
+        tuberias[Self.clave(fragmento, mezcla)]!
     }
 
     /// Dos triángulos que cubren todo el lienzo, para poner encima la textura de una máscara.
