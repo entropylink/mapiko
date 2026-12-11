@@ -100,7 +100,6 @@ struct SeccionDeCues: View {
 
 struct PanelDelShow: View {
     @Bindable private var proyecto = Proyecto.compartido
-    private let midi = EntradaMIDI.compartido
     private let vigilante = Vigilante.compartido
 
     var body: some View {
@@ -154,25 +153,7 @@ struct PanelDelShow: View {
                     opacidad(c)
                 }
             }
-            Section("MIDI") {
-                Toggle("Aprender MIDI", isOn: $proyecto.aprendiendoMIDI)
-                    .onChange(of: proyecto.aprendiendoMIDI) { proyecto.porAprender = nil }
-                if proyecto.aprendiendoMIDI {
-                    if let a = proyecto.porAprender {
-                        Text("Mueve o aprieta el control MIDI para esto.")
-                        if midiDe(a, show) != nil {
-                            Button("Quitarle el MIDI", role: .destructive) {
-                                proyecto.cambiarShow { $0.midi.removeAll { $0.accion == a } }
-                                proyecto.porAprender = nil
-                            }
-                        }
-                    } else {
-                        Text("Toca un botón, un cue o una opacidad, y luego mueve el control MIDI que lo va a manejar.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                LabeledContent("Controladores conectados", value: "\(midi.fuentes)")
-            }
+            SeccionDeMIDI()
             SeccionDeAudio()
             SeccionDeBitacora()
             Section {

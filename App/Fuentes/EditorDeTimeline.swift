@@ -61,15 +61,20 @@ struct EditorDeTimeline: View {
             Button { proyecto.abrirTimeline(nil) } label: { Image(systemName: "xmark.circle.fill") }
                 .accessibilityLabel("Cerrar la timeline")
             Text(tl.nombre).font(.headline).lineLimit(1)
-            Button { proyecto.buscar(0) } label: { Image(systemName: "backward.end.fill") }
+            // Con "Aprender MIDI", tocarlos los elige para asignarles un control.
+            Button { proyecto.tocar(.alPrincipio) } label: { Image(systemName: "backward.end.fill") }
                 .accessibilityLabel("Al principio")
-            Button { proyecto.reproduciendo ? proyecto.pausar() : proyecto.reproducir() } label: {
+                .background(eligiendo(.alPrincipio))
+            Button { proyecto.tocar(.reproducir) } label: {
                 Image(systemName: proyecto.reproduciendo ? "pause.fill" : "play.fill")
             }
             .accessibilityLabel(proyecto.reproduciendo ? "Pausa" : "Reproducir")
-            Toggle(isOn: $proyecto.grabando) { Label("Grabar", systemImage: "record.circle") }
-                .toggleStyle(.button)
-                .tint(.red)
+            .background(eligiendo(.reproducir))
+            Button { proyecto.tocar(.grabar) } label: {
+                Label("Grabar", systemImage: proyecto.grabando ? "record.circle.fill" : "record.circle")
+            }
+            .foregroundStyle(proyecto.grabando ? Color.red : Color.accentColor)
+            .background(eligiendo(.grabar))
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 Text("\(Proyecto.tiempo(proyecto.posicion())) / \(Proyecto.tiempo(tl.duracion))")
                     .monospacedDigit()
@@ -114,6 +119,11 @@ struct EditorDeTimeline: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
+    }
+
+    /// Naranja mientras ese control espera su control MIDI.
+    private func eligiendo(_ a: AccionMIDI) -> Color {
+        proyecto.aprendiendoMIDI && proyecto.porAprender == a ? Color.orange.opacity(0.5) : Color.clear
     }
 
     // MARK: Nombres de las pistas
@@ -483,7 +493,8 @@ struct EditorDeTimeline: View {
                     .pickerStyle(.menu)
                     Text(Proyecto.tiempo(m.t)).monospacedDigit()
                     Spacer()
-                    Button("Ir") { proyecto.buscar(m.t) }
+                    Button("Ir") { proyecto.tocar(.marcador(timeline: tl.id, id: m.id)) }
+                        .background(eligiendo(.marcador(timeline: tl.id, id: m.id)))
                     Button("Ir y reproducir") {
                         proyecto.buscar(m.t)
                         proyecto.reproducir()

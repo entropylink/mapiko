@@ -170,6 +170,7 @@ struct PanelDelIPad: View {
             }
             SeccionDeCues()
             SeccionDeTimelines()
+            SeccionDeMIDI()
             SeccionDeAudio()
             SeccionDeBitacora()
             fotoDeFondo
@@ -317,7 +318,9 @@ struct PanelDelIPad: View {
                     PhotosPicker("De Fotos…", selection: $deFotos, matching: .any(of: [.images, .videos]))
                 }
                 .buttonStyle(.borderless)
-                deslizador("Opacidad", $proyecto.opacidadElegida)
+                Aprendible(.opacidad(c.id), "Opacidad") {
+                    deslizador("Opacidad", $proyecto.opacidadElegida)
+                }
                 Menu {
                     ForEach(Mezcla.allCases, id: \.self) { mz in
                         Button(mz.nombre) {

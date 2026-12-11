@@ -13,6 +13,9 @@ final class EntradaMIDI {
 
     /// Cuántos controladores hay conectados, para enseñarlo en el panel.
     private(set) var fuentes = 0
+    /// Sus nombres, como los da iPadOS.
+    private(set) var aparatos: [String] = []
+    @ObservationIgnored private var nombres: [MIDIEndpointRef: String] = [:]
     @ObservationIgnored private var cliente = MIDIClientRef()
     @ObservationIgnored private var puerto = MIDIPortRef()
 
@@ -36,13 +39,24 @@ final class EntradaMIDI {
     /// Se conecta a todas las fuentes. Se repite cada vez que se conecta o se desconecta algo.
     private func conectar() {
         let n = MIDIGetNumberOfSources()
+        nombres = [:]
         for i in 0..<n {
             let fuente = MIDIGetSource(i)
             MIDIPortDisconnectSource(puerto, fuente)
-            MIDIPortConnectSource(puerto, fuente, nil)
+            // Cada fuente se conecta con su número, para saber de qué controlador llega cada mensaje.
+            MIDIPortConnectSource(puerto, fuente, UnsafeMutableRawPointer(bitPattern: UInt(fuente)))
+            nombres[fuente] = Self.nombre(fuente) ?? "Controlador \(i + 1)"
         }
-        if n != fuentes { Bitacora.compartido.anotar("Controladores MIDI conectados: \(n).") }
+        let lista = (0..<n).compactMap { nombres[MIDIGetSource($0)] }
+        if lista != aparatos { Bitacora.compartido.anotar("Controladores MIDI: \(lista.isEmpty ? "ninguno" : lista.joined(separator: ", ")).") }
+        aparatos = lista
         fuentes = n
+    }
+
+    private static func nombre(_ o: MIDIObjectRef) -> String? {
+        var s: Unmanaged<CFString>?
+        guard MIDIObjectGetStringProperty(o, kMIDIPropertyDisplayName, &s) == noErr, let s else { return nil }
+        return s.takeRetainedValue() as String
     }
 
     // CoreMIDI llama estos bloques desde su propio hilo: se crean fuera del actor principal y de ahí se brinca a él.
@@ -55,11 +69,16 @@ final class EntradaMIDI {
     }
 
     private nonisolated static func alRecibir() -> MIDIReceiveBlock {
-        { lista, _ in
+        { lista, origen in
             let recibidos = Self.eventos(lista)
             guard !recibidos.isEmpty else { return }
+            let fuente = origen.map { MIDIEndpointRef(truncatingIfNeeded: UInt(bitPattern: $0)) }
             Task { @MainActor in
-                for e in recibidos { Proyecto.compartido.recibir(e) }
+                let aparato = fuente.flatMap { EntradaMIDI.compartido.nombres[$0] }
+                for var e in recibidos {
+                    e.aparato = aparato
+                    Proyecto.compartido.recibir(e)
+                }
             }
         }
     }

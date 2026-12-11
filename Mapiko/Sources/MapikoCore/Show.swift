@@ -67,6 +67,8 @@ public struct Show: Equatable, Sendable, Codable {
     public var modoShow = false
     /// Cuánto se sube el audio que oyen los shaders (1 es tal cual).
     public var gananciaDeAudio = 1.0
+    /// Al aprender MIDI, la asignación vale solo para el controlador que mandó el mensaje.
+    public var midiPorAparato = false
     /// Las timelines del Show Sequencer.
     public var timelines: [Timeline] = []
     /// La timeline abierta y dónde iba su aguja, para reanudarla detenida ahí al abrir la app.
@@ -121,9 +123,10 @@ public struct Show: Equatable, Sendable, Codable {
     }
 
     /// Un control MIDI hace una sola cosa, y una cosa la hace un solo control: la asignación nueva quita las viejas.
-    public mutating func asignar(_ mensaje: MensajeMIDI, a accion: AccionMIDI) {
-        midi.removeAll { $0.mensaje == mensaje || $0.accion == accion }
-        midi.append(AsignacionMIDI(mensaje: mensaje, accion: accion))
+    /// Con `aparato`, solo cuenta lo que llega de ese controlador.
+    public mutating func asignar(_ mensaje: MensajeMIDI, aparato: String? = nil, a accion: AccionMIDI) {
+        midi.removeAll { $0.mensaje == mensaje && $0.aparato == aparato || $0.accion == accion }
+        midi.append(AsignacionMIDI(mensaje: mensaje, accion: accion, aparato: aparato))
     }
 
     /// Una timeline vacía, al final de la lista; da su id.
@@ -151,6 +154,7 @@ public struct Show: Equatable, Sendable, Codable {
         actual = try c.decodeIfPresent(Int.self, forKey: .actual)
         modoShow = try c.decodeIfPresent(Bool.self, forKey: .modoShow) ?? false
         gananciaDeAudio = try c.decodeIfPresent(Double.self, forKey: .gananciaDeAudio) ?? 1
+        midiPorAparato = try c.decodeIfPresent(Bool.self, forKey: .midiPorAparato) ?? false
         timelines = try c.decodeIfPresent([Timeline].self, forKey: .timelines) ?? []
         abierta = try c.decodeIfPresent(Int.self, forKey: .abierta)
         posicion = try c.decodeIfPresent(Double.self, forKey: .posicion) ?? 0
@@ -252,13 +256,16 @@ public struct MensajeMIDI: Hashable, Sendable, Codable {
     }
 }
 
-/// Lo que llegó por MIDI: qué control y su valor (0 a 127). Soltar una nota llega como valor 0.
+/// Lo que llegó por MIDI: qué control, su valor (0 a 127) y de qué controlador. Soltar una nota llega como
+/// valor 0.
 public struct EventoMIDI: Equatable, Sendable {
     public var mensaje: MensajeMIDI
     public var valor: Int
+    /// El nombre del controlador, como lo da iPadOS ("Oxygen Pro Mini USB MIDI").
+    public var aparato: String?
 
-    public init(_ mensaje: MensajeMIDI, valor: Int) {
-        (self.mensaje, self.valor) = (mensaje, valor)
+    public init(_ mensaje: MensajeMIDI, valor: Int, aparato: String? = nil) {
+        (self.mensaje, self.valor, self.aparato) = (mensaje, valor, aparato)
     }
 }
 
@@ -281,35 +288,96 @@ public enum AccionMIDI: Hashable, Sendable, Codable {
     case cue(Int)
     /// La opacidad de una superficie, con una perilla o un fader.
     case opacidad(Int)
+    /// Una entrada del shader de una superficie (o de su efecto). `componente` es cuál número mueve: 0 en un
+    /// float, 0 o 1 en un punto, 0 a 3 (rojo, verde, azul, alfa) en un color.
+    case parametro(capa: Int, efecto: Bool, nombre: String, componente: Int)
+    /// Una entrada "event" de un shader: un botón que dispara algo una vez.
+    case disparo(capa: Int, efecto: Bool, nombre: String)
+    /// La timeline abierta: reproducir o pausar, volver al principio, encender o apagar "Grabar".
+    case reproducir, alPrincipio, grabar
+    /// Lleva la aguja a un marcador (abriendo su timeline si hace falta).
+    case marcador(timeline: Int, id: Int)
 
-    /// Las que se disparan al apretar; la opacidad sigue el valor.
+    /// Las que se disparan al apretar; la opacidad y las entradas de los shaders siguen el valor.
     public var esBoton: Bool {
-        if case .opacidad = self { return false }
-        return true
+        switch self {
+        case .opacidad, .parametro: false
+        default: true
+        }
     }
 }
 
 public struct AsignacionMIDI: Hashable, Sendable, Codable {
     public var mensaje: MensajeMIDI
     public var accion: AccionMIDI
+    /// Si tiene, solo cuenta lo que llega de ese controlador; si no, de cualquiera.
+    public var aparato: String?
 
-    public init(mensaje: MensajeMIDI, accion: AccionMIDI) {
-        (self.mensaje, self.accion) = (mensaje, accion)
+    public init(mensaje: MensajeMIDI, accion: AccionMIDI, aparato: String? = nil) {
+        (self.mensaje, self.accion, self.aparato) = (mensaje, accion, aparato)
+    }
+
+    /// Si este evento la dispara.
+    public func cuenta(_ e: EventoMIDI) -> Bool {
+        mensaje == e.mensaje && (aparato == nil || aparato == e.aparato)
+    }
+}
+
+/// El valor que una perilla o un fader (`x`, de 0 a 1) le da a una entrada de un shader, dentro de su mínimo y
+/// su máximo. `actual` es el valor de ahora: en un punto o un color cambia solo el componente asignado. Un
+/// "event" no tiene valor (se dispara como botón) y un "long" elige entre sus opciones.
+public func valorMIDI(_ x: Double, para e: EntradaISF, componente k: Int, actual: [Double]) -> [Double]? {
+    let x = min(max(x, 0), 1)
+    func entre(_ k: Int) -> Double {
+        let lo = e.minimo.map { k < $0.count ? $0[k] : 0 } ?? 0
+        let hi = e.maximo.map { k < $0.count ? $0[k] : 1 } ?? 1
+        return lo < hi ? lo + x * (hi - lo) : x
+    }
+    var v = actual
+    if v.isEmpty { v = e.defecto ?? [] }
+    switch e.tipo {
+    case .float:
+        return [entre(0)]
+    case .int:
+        return [entre(0).rounded()]
+    case .bool:
+        return [x >= 0.5 ? 1 : 0]
+    case .long:
+        guard let opciones = e.valores, !opciones.isEmpty else { return nil }
+        return [Double(opciones[min(Int(x * Double(opciones.count)), opciones.count - 1)])]
+    case .point2d, .floatrange:
+        guard k < 2 else { return nil }
+        while v.count < 2 { v.append(0) }
+        v[k] = entre(k)
+        return v
+    case .color:
+        guard k < 4 else { return nil }
+        while v.count < 4 { v.append(v.count == 3 ? 1 : 0) }
+        v[k] = x
+        return v
+    case .event, .image, .audio, .audiofft, .curve:
+        return nil
     }
 }
 
 /// Decide qué hace cada evento que llega. Un botón se dispara solo al apretarlo (al pasar de menos de 64 a 64
 /// o más), así un pad que manda 127 y luego 0, o una perilla que se queda arriba, no lo repiten.
 public struct DespachadorMIDI: Sendable {
-    private var valores: [MensajeMIDI: Int] = [:]
+    private struct Clave: Hashable, Sendable {
+        var aparato: String?
+        var mensaje: MensajeMIDI
+    }
+
+    private var valores: [Clave: Int] = [:]
 
     public init() {}
 
     /// Las acciones que tocan, con su valor de 0 a 1 para las continuas.
     public mutating func acciones(_ e: EventoMIDI, _ asignaciones: [AsignacionMIDI]) -> [(accion: AccionMIDI, valor: Double)] {
-        let antes = valores[e.mensaje] ?? 0
-        valores[e.mensaje] = e.valor
-        return asignaciones.filter { $0.mensaje == e.mensaje }.compactMap { a in
+        let clave = Clave(aparato: e.aparato, mensaje: e.mensaje)
+        let antes = valores[clave] ?? 0
+        valores[clave] = e.valor
+        return asignaciones.filter { $0.cuenta(e) }.compactMap { a in
             if a.accion.esBoton {
                 return e.valor >= 64 && antes < 64 || (e.mensaje.tipo == .nota && e.valor > 0 && antes == 0)
                     ? (a.accion, 1) : nil

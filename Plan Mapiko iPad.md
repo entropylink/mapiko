@@ -312,6 +312,13 @@ Para tener todas las funciones de MadMapper 6.2 que caben en un iPad. Cada fase 
 | 12. Varios proyectores | Una salida ancha hacia un divisor de video que la reparte entre 2 a 4 proyectores, con soft-edge y compensación del nivel de negro | 3 a 5 |
 | 13. Escáner | Calibrar con luz estructurada usando la cámara del iPad, como el Space Scanner | 4 a 6 |
 
+**Orden de trabajo (cambiado el 11 de diciembre de 2026):** lo que se pueda probar en el iPad va primero.
+
+1. La Fase 8, empezando por el MIDI, para probarla con el M-Audio Oxygen Pro Mini.
+2. La Fase 13, el escáner.
+3. Lo que falta de la Fase 7.
+4. Las Fases 9, 10, 11 y 12.
+
 **Fase 7, estado:** la primera parte está escrita. Trae timelines con keyframes en la opacidad y los controles de los shaders, con las cuatro interpolaciones de MadMapper. También trae grabar moviendo los controles, la pista de cues y marcadores de pausa, bucle e ir a. GO reproduce la timeline. La segunda parte trae pistas de audio con forma de onda, volumen y ecualizador de cuatro bandas, sincronizadas con la aguja; mientras suenan, los shaders las oyen.
 
 Lo que falta de la fase:
@@ -320,6 +327,18 @@ Lo que falta de la fase:
 - montaje y subtítulos SRT;
 - pistas de OSC, MIDI, color y deslizadores;
 - exportar el show a video y audio.
+
+**Fase 8, estado:** la primera parte, MIDI para todo, está escrita.
+
+- "Aprender MIDI" funciona fuera del modo show.
+- Se puede asignar cualquier control de un shader (cada componente de un punto o de un color), sus botones, la opacidad, la timeline y cada marcador.
+- Una asignación puede valer solo para el controlador que la mandó.
+
+Falta:
+
+- la respuesta MIDI y las superficies de control (APC, Launchpad);
+- OSC con OSCQuery, controles de juego, Ableton Link, reloj MIDI y LTC;
+- los módulos (osciladores, macro, combinador, ruido), las agendas, PJLink, la velocidad maestra y congelar.
 
 **Total para la paridad:** 44 a 67 semanas más, después de la versión 1. Todo junto son de 60 a 90 semanas, unos 14 a 21 meses de trabajo enfocado. El orden se puede cambiar si un trabajo pide algo antes.
 

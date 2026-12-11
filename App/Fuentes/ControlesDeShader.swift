@@ -58,6 +58,34 @@ struct ControlesDeShader: View {
 
     @ViewBuilder
     private func control(_ e: EntradaISF, _ v: [Double], motor: MotorISF) -> some View {
+        if proyecto.aprendiendoMIDI {
+            aprender(e)
+        } else {
+            ajustar(e, v, motor: motor)
+        }
+    }
+
+    /// Con "Aprender MIDI", cada número que se puede mover es un botón para elegirlo.
+    @ViewBuilder
+    private func aprender(_ e: EntradaISF) -> some View {
+        let etiqueta = e.etiqueta ?? e.nombre
+        switch e.tipo {
+        case .event:
+            BotonDeAprender(.disparo(capa: capa.id, efecto: efecto, nombre: e.nombre), etiqueta)
+        case .point2d, .floatrange, .color:
+            let nombres: [String] = e.tipo == .color ? ["Rojo", "Verde", "Azul", "Alfa"] : e.tipo == .point2d ? ["X", "Y"] : ["Desde", "Hasta"]
+            ForEach(0..<nombres.count, id: \.self) { k in
+                BotonDeAprender(.parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: k), "\(etiqueta) · \(nombres[k])")
+            }
+        case .image, .audio, .audiofft, .curve:
+            EmptyView()
+        default:
+            BotonDeAprender(.parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0), etiqueta)
+        }
+    }
+
+    @ViewBuilder
+    private func ajustar(_ e: EntradaISF, _ v: [Double], motor: MotorISF) -> some View {
         let etiqueta = e.etiqueta ?? e.nombre
         switch e.tipo {
         case .float:

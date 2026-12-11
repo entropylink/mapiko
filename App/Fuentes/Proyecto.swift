@@ -825,7 +825,33 @@ final class Proyecto {
             cambiar(clave: "opacidad \(id)") { m in
                 if let i = m.indice(id) { m.capas[i].opacidad = min(max(valor, 0), 1) }
             }
+        case .parametro(let id, let efecto, let nombre, let k):
+            guard let c = mapeo.capa(id), let ruta = Self.ruta(c, efecto: efecto),
+                  case .success(let isf) = Motor.compartido?.isf.encabezado(ruta, revision: revision),
+                  let e = isf.entradas.first(where: { $0.nombre == nombre }),
+                  let v = valorMIDI(valor, para: e, componente: k, actual: (efecto ? c.parametrosDelEfecto : c.parametros)[nombre] ?? [])
+            else { return }
+            cambiarParametro(id, efecto: efecto, nombre, v)
+        case .disparo(let id, let efecto, let nombre):
+            guard let c = mapeo.capa(id), let ruta = Self.ruta(c, efecto: efecto) else { return }
+            Motor.compartido?.isf.disparar(MotorISF.clave(id, efecto: efecto, ruta: ruta), nombre)
+        case .reproducir:
+            if timeline != nil { reproduciendo ? pausar() : reproducir() }
+        case .alPrincipio:
+            buscar(0)
+        case .grabar:
+            if timeline != nil { grabando.toggle() }
+        case .marcador(let tid, let id):
+            if show.abierta != tid { abrirTimeline(tid) }
+            if let m = timeline?.marcadores.first(where: { $0.id == id }) { buscar(m.t) }
         }
+    }
+
+    /// El shader del contenido de la superficie, o el de su efecto.
+    private static func ruta(_ c: CapaDeMapeo, efecto: Bool) -> String? {
+        if efecto { return c.efecto }
+        if case .shader(let r) = c.contenido { return r }
+        return nil
     }
 
     /// Un control del show tocado en la pantalla: con "Aprender MIDI" se elige para asignarle un control.
@@ -841,7 +867,8 @@ final class Proyecto {
     func recibir(_ e: EventoMIDI) {
         if aprendiendoMIDI, let a = porAprender {
             guard DespachadorMIDI.sirveParaAprender(e) else { return }
-            cambiarShow { $0.asignar(e.mensaje, a: a) }
+            let aparato = show.midiPorAparato ? e.aparato : nil
+            cambiarShow { $0.asignar(e.mensaje, aparato: aparato, a: a) }
             porAprender = nil
             // Que el despachador sepa dónde quedó el control, para no dispararlo al soltarlo.
             _ = despachador.acciones(e, [])
@@ -913,7 +940,13 @@ final class Proyecto {
 
     func borrarTimeline(_ id: Int) {
         if show.abierta == id { abrirTimeline(nil) }
-        cambiarShow { $0.timelines.removeAll { $0.id == id } }
+        cambiarShow { s in
+            s.timelines.removeAll { $0.id == id }
+            s.midi.removeAll { a in
+                if case .marcador(let t, _) = a.accion { return t == id }
+                return false
+            }
+        }
     }
 
     /// Cambia la timeline abierta.

@@ -263,3 +263,33 @@ El Show Sequencer de MadMapper empieza aquí: timelines con keyframes, una pista
 2. **Ecualizador:** baja los graves a -12 dB y súbelos a +12 mientras suena: se debe oír la diferencia sin cortes.
 3. **Shaders:** con Spectrum en una superficie y el micrófono tapado, el espectro debe moverse con la canción.
 4. **HDMI:** con el proyector conectado, la canción debe salir por sus bocinas (o por las que tenga conectadas).
+
+## MIDI para todo (Fase 8, primera parte)
+
+"Aprender MIDI" está en la sección "MIDI" del panel y del modo show. Con él encendido, todo lo que se puede manejar se vuelve un botón:
+
+- los botones y los cues del modo show;
+- la opacidad de la superficie elegida;
+- cada control de sus shaders: los deslizadores, los interruptores, los menús y los botones. Un punto da un botón por eje y un color, uno por canal;
+- los botones de la timeline: al principio, reproducir o pausar, y grabar;
+- el "Ir" de cada marcador, que abre su timeline si hace falta.
+
+Toca uno (se pone naranja) y mueve o aprieta el control MIDI. Abajo de la sección salen todas las asignaciones; desliza una a la izquierda para quitarla.
+
+- **Perillas y faders** mueven el control entre su mínimo y su máximo. En un menú eligen entre sus opciones; en un interruptor, de la mitad para arriba es encendido.
+- **Pads, teclas y botones** disparan al apretar.
+- **Grabar en la timeline** también funciona con una perilla asignada.
+- **Por controlador:** "Asignar solo al controlador que lo mandó" hace que lo que se aprenda desde ahí cuente solo para ese aparato. Así dos controladores con las mismas notas hacen cosas distintas. Sin eso, vale para cualquiera.
+
+**Con el Oxygen Pro Mini:**
+
+- Úsalo en modo Preset: el botón DAW/Preset debe estar apagado. En modo DAW manda mensajes de Mackie que Mapiko no usa.
+- Los pads mandan notas y las perillas y el fader mandan CC; las teclas también sirven como botones.
+- Mapiko todavía no prende las luces de los pads. M-Audio no publica cómo se hace.
+
+**Pruebas de salida de esta parte:**
+
+1. **Shader:** asigna 4 perillas a 4 controles de un shader (al menos un color y un punto). Muévelas: el proyector debe cambiar sin saltos y sin trabarse.
+2. **Botones:** asigna un pad a un botón "event" de un shader, otro a reproducir de la timeline y otro al "Ir" de un marcador. Cada pad debe hacer lo suyo una vez por golpe.
+3. **Grabar:** con "Grabar" encendido y la timeline corriendo, mueve una perilla asignada. Al reproducir otra vez, el movimiento debe repetirse.
+4. **Desconectar:** desconecta el Oxygen y vuélvelo a conectar. Las asignaciones deben seguir funcionando sin aprenderlas otra vez.
