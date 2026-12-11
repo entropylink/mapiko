@@ -16,7 +16,7 @@ En una terminal nueva, dentro de esta carpeta:
 swift test
 ```
 
-`MapikoCore` tiene 80 pruebas:
+`MapikoCore` tiene 84 pruebas:
 
 - las 12 de `prototipo/pruebas.mjs`;
 - 7 de la malla que dibuja la GPU (`DibujoTests.swift`), entre ellas una que simula cómo interpola la GPU y comprueba que la perspectiva sale exacta;
@@ -35,6 +35,7 @@ swift test
   - las pistas de audio: en qué segundo del archivo va cada segundo de la timeline;
   - la forma de onda.
 - 3 del MIDI de la Fase 8 (`MidiTests.swift`): asignaciones que valen solo para un controlador, una perilla que mueve una entrada de shader dentro de su mínimo y su máximo (float, int, long, bool, punto y color), y que las asignaciones viejas se sigan abriendo.
+- 4 del tempo y los osciladores de la Fase 8 (`ModulosTests.swift`): las cinco formas de onda con su fase y su rango, el tap tempo, el tempo del reloj MIDI, y que todo se guarde con el show.
 
 `MapikoShaders` tiene 6 más, que compilan de punta a punta hasta MSL: un fragmento suelto, un error con su registro, los cuatro shaders de ejemplo, un Material con las tres librerías de MadMapper, su `.vs` y el cuadro anterior, un Surface FX, y un error dentro de una librería que dice el archivo y la línea.
 

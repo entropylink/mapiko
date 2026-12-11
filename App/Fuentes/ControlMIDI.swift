@@ -32,6 +32,10 @@ func nombreDeAccion(_ a: AccionMIDI) -> String {
         let tl = p.show.timelines.first { $0.id == t }
         let m = tl?.marcadores.first { $0.id == id }
         return "Ir a \(m?.nombre ?? "un marcador borrado") de \(tl?.nombre ?? "una timeline borrada")"
+    case .tap: return "Tap tempo"
+    case .tempo: return "Tempo"
+    case .oscilador(let id):
+        return "Prender o apagar " + (p.show.osciladores.first { $0.id == id }?.nombre ?? "un oscilador borrado")
     }
 }
 
@@ -47,7 +51,7 @@ struct BotonDeAprender: View {
 
     var body: some View {
         let asignada = proyecto.show.midi.first { $0.accion == accion }
-        Button { proyecto.porAprender = accion } label: {
+        Button { proyecto.elegir(accion) } label: {
             HStack {
                 Text(etiqueta)
                 Spacer()
@@ -57,6 +61,8 @@ struct BotonDeAprender: View {
             }
         }
         .listRowBackground(proyecto.porAprender == accion ? Color.orange.opacity(0.35) : nil)
+        // Al elegir el destino de un oscilador, solo sirve lo que se mueve (no los botones).
+        .disabled(proyecto.destinoDe != nil && (accion.esBoton || accion == .tempo))
     }
 }
 
@@ -72,7 +78,7 @@ struct Aprendible<Control: View>: View {
     }
 
     var body: some View {
-        if proyecto.aprendiendoMIDI {
+        if proyecto.eligiendoControl {
             BotonDeAprender(accion, etiqueta)
         } else {
             contenido()
@@ -89,7 +95,10 @@ struct SeccionDeMIDI: View {
         let show = proyecto.show
         Section("MIDI") {
             Toggle("Aprender MIDI", isOn: $proyecto.aprendiendoMIDI)
-                .onChange(of: proyecto.aprendiendoMIDI) { proyecto.porAprender = nil }
+                .onChange(of: proyecto.aprendiendoMIDI) {
+                    proyecto.porAprender = nil
+                    proyecto.destinoDe = nil
+                }
             if proyecto.aprendiendoMIDI {
                 if let a = proyecto.porAprender {
                     Text("Mueve o aprieta el control MIDI para: \(nombreDeAccion(a)).")
@@ -100,7 +109,7 @@ struct SeccionDeMIDI: View {
                         }
                     }
                 } else {
-                    Text("Toca algo de Mapiko y luego mueve o aprieta el control MIDI que lo va a manejar. Se puede: los botones y cues del show, la opacidad, cada control de los shaders, los botones de la timeline y el \"Ir\" de cada marcador.")
+                    Text("Toca algo de Mapiko y luego mueve o aprieta el control MIDI que lo va a manejar. Se puede: los botones y cues del show, la opacidad, cada control de los shaders, los botones de la timeline, el \"Ir\" de cada marcador, el tempo, el tap y prender cada oscilador.")
                         .foregroundStyle(.secondary)
                 }
             }

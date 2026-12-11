@@ -328,17 +328,19 @@ Lo que falta de la fase:
 - pistas de OSC, MIDI, color y deslizadores;
 - exportar el show a video y audio.
 
-**Fase 8, estado:** la primera parte, MIDI para todo, está escrita.
+**Fase 8, estado:** la primera parte, MIDI para todo, y la segunda, tempo y osciladores, están escritas.
 
 - "Aprender MIDI" funciona fuera del modo show.
 - Se puede asignar cualquier control de un shader (cada componente de un punto o de un color), sus botones, la opacidad, la timeline y cada marcador.
 - Una asignación puede valer solo para el controlador que la mandó.
+- Hay tempo global: a mano, con tap (también por MIDI) o siguiendo el reloj MIDI de un controlador.
+- Los osciladores (seno, triángulo, sierra, cuadrada y azar suave) mueven solos una opacidad o un control de shader, al tempo o en segundos.
 
 Falta:
 
 - la respuesta MIDI y las superficies de control (APC, Launchpad);
-- OSC con OSCQuery, controles de juego, Ableton Link, reloj MIDI y LTC;
-- los módulos (osciladores, macro, combinador, ruido), las agendas, PJLink, la velocidad maestra y congelar.
+- OSC con OSCQuery, controles de juego, Ableton Link y LTC;
+- los demás módulos (macro, combinador, ruido), las agendas, PJLink y la velocidad maestra.
 
 **Total para la paridad:** 44 a 67 semanas más, después de la versión 1. Todo junto son de 60 a 90 semanas, unos 14 a 21 meses de trabajo enfocado. El orden se puede cambiar si un trabajo pide algo antes.
 

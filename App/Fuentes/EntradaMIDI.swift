@@ -2,6 +2,7 @@
 // proyecto cada nota y cada control. Qué hace cada uno lo decide MapikoCore (Show.swift), que se prueba en Windows.
 import CoreMIDI
 import MapikoCore
+import QuartzCore
 import Observation
 import os
 
@@ -70,11 +71,16 @@ final class EntradaMIDI {
 
     private nonisolated static func alRecibir() -> MIDIReceiveBlock {
         { lista, origen in
-            let recibidos = Self.eventos(lista)
-            guard !recibidos.isEmpty else { return }
+            // La hora se toma aquí, al llegar, para que el tempo del reloj MIDI no tiemble con el brinco.
+            let hora = CACurrentMediaTime()
+            let (recibidos, tiempos) = Self.eventos(lista)
+            guard !recibidos.isEmpty || !tiempos.isEmpty else { return }
             let fuente = origen.map { MIDIEndpointRef(truncatingIfNeeded: UInt(bitPattern: $0)) }
             Task { @MainActor in
                 let aparato = fuente.flatMap { EntradaMIDI.compartido.nombres[$0] }
+                for t in tiempos {
+                    Proyecto.compartido.recibir(t, hora: hora, aparato: aparato)
+                }
                 for var e in recibidos {
                     e.aparato = aparato
                     Proyecto.compartido.recibir(e)
@@ -84,21 +90,22 @@ final class EntradaMIDI {
     }
 
     /// Los paquetes universales (UMP) de la lista. Un paquete puede traer varios mensajes; cada uno ocupa de
-    /// 1 a 4 palabras según su tipo.
-    private nonisolated static func eventos(_ lista: UnsafePointer<MIDIEventList>) -> [EventoMIDI] {
+    /// 1 a 4 palabras según su tipo. Aparte van los del reloj MIDI.
+    private nonisolated static func eventos(_ lista: UnsafePointer<MIDIEventList>) -> ([EventoMIDI], [TiempoMIDI]) {
         let largo = [1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4]
         let desplazamiento = MemoryLayout<MIDIEventPacket>.offset(of: \.words)!
         var r: [EventoMIDI] = []
+        var tiempos: [TiempoMIDI] = []
         for paquete in lista.unsafeSequence() {
             let n = Int(paquete.pointee.wordCount)
             let palabras = UnsafeRawPointer(paquete).advanced(by: desplazamiento).assumingMemoryBound(to: UInt32.self)
             var i = 0
             while i < n {
                 let w = palabras[i]
-                if let e = eventoMIDI(ump: w) { r.append(e) }
+                if let e = eventoMIDI(ump: w) { r.append(e) } else if let t = tiempoMIDI(ump: w) { tiempos.append(t) }
                 i += largo[Int(w >> 28)]
             }
         }
-        return r
+        return (r, tiempos)
     }
 }

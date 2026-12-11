@@ -151,6 +151,10 @@ final class Proyecto {
     var aprendiendoMIDI = false
     /// El control del show que espera su control MIDI.
     var porAprender: AccionMIDI?
+    /// El oscilador que espera que se toque su destino (una opacidad o un control de shader).
+    var destinoDe: Int?
+    /// Los controles se vuelven botones para elegirlos: al aprender MIDI o al elegir el destino de un oscilador.
+    var eligiendoControl: Bool { aprendiendoMIDI || destinoDe != nil }
     /// El fundido en curso: cómo se veía cada superficie al empezar, cuándo empezó y cuántos segundos dura.
     @ObservationIgnored private var transicion: (desde: [Int: EstadoDeCapa], inicio: CFTimeInterval, duracion: Double)?
     /// Cuándo se entró al cue actual, para pasar solo al siguiente.
@@ -162,6 +166,14 @@ final class Proyecto {
     private(set) var reproduciendo = false
     /// Con "Grabar", cada cambio de opacidad o de una entrada del shader pone un keyframe en la aguja.
     var grabando = false
+    /// En qué tiempo iba el tempo a qué hora; de ahí corre a `show.tempo` tiempos por minuto.
+    @ObservationIgnored private var compas = (pulso: 0.0, hora: CACurrentMediaTime())
+    @ObservationIgnored private var tap = TapTempo()
+    @ObservationIgnored private var reloj = RelojMIDI()
+    @ObservationIgnored private var pulsosDelReloj = 0
+    @ObservationIgnored private var ultimoPulso = 0.0
+    /// El controlador que manda el reloj MIDI, mientras lo manda: el tempo es el suyo.
+    private(set) var relojDe: String?
 
     @ObservationIgnored private var historial = Historial<Mapeo>()
     private(set) var puedeDeshacer = false
@@ -797,8 +809,9 @@ final class Proyecto {
                 m = mapeoEnFundido(mapeo, desde: t.desde, k: k)
             }
         }
-        guard let tl = timeline else { return m }
-        return tl.aplicar(a: m, en: posicion(hora), cues: show.cues)
+        if let tl = timeline { m = tl.aplicar(a: m, en: posicion(hora), cues: show.cues) }
+        aplicarOsciladores(&m, hora)
+        return m
     }
 
     /// Lo que hace un botón del show, o un control MIDI con su valor (0 a 1).
@@ -844,6 +857,17 @@ final class Proyecto {
         case .marcador(let tid, let id):
             if show.abierta != tid { abrirTimeline(tid) }
             if let m = timeline?.marcadores.first(where: { $0.id == id }) { buscar(m.t) }
+        case .tap:
+            let ahora = CACurrentMediaTime()
+            if let b = tap.golpe(ahora) { ponerTempo(b) }
+            // El golpe cae en un tiempo: el tempo se acomoda a él.
+            compas = (pulso(ahora).rounded(), ahora)
+        case .tempo:
+            ponerTempo((40 + 160 * valor).rounded())
+        case .oscilador(let id):
+            cambiarShow { s in
+                if let i = s.osciladores.firstIndex(where: { $0.id == id }) { s.osciladores[i].encendido.toggle() }
+            }
         }
     }
 
@@ -856,11 +880,25 @@ final class Proyecto {
 
     /// Un control del show tocado en la pantalla: con "Aprender MIDI" se elige para asignarle un control.
     func tocar(_ accion: AccionMIDI) {
-        if aprendiendoMIDI {
-            porAprender = accion
+        if eligiendoControl {
+            elegir(accion)
         } else {
             hacer(accion)
         }
+    }
+
+    /// Un control elegido: es el destino del oscilador que lo espera o, al aprender MIDI, el que espera su
+    /// control MIDI.
+    func elegir(_ accion: AccionMIDI) {
+        guard let o = destinoDe else {
+            porAprender = accion
+            return
+        }
+        guard !accion.esBoton, accion != .tempo else { return }
+        cambiarShow { s in
+            if let i = s.osciladores.firstIndex(where: { $0.id == o }) { s.osciladores[i].destino = accion }
+        }
+        destinoDe = nil
     }
 
     /// Lo que llega de un controlador MIDI.
@@ -879,6 +917,70 @@ final class Proyecto {
         }
     }
 
+    /// Lo que llega del reloj MIDI de un controlador, con la hora en que llegó.
+    func recibir(_ t: TiempoMIDI, hora: Double, aparato: String?) {
+        switch t {
+        case .pulso:
+            let de = aparato ?? "un controlador"
+            if relojDe != de { relojDe = de }
+            ultimoPulso = hora
+            pulsosDelReloj += 1
+            if let b = reloj.pulso(hora), b != show.tempo { cambiarShow(guardar: false) { $0.tempo = b } }
+            // 24 pulsos por tiempo: los osciladores al tempo van pegados al reloj.
+            compas = (Double(pulsosDelReloj) / 24, hora)
+        case .inicio:
+            pulsosDelReloj = 0
+            compas = (0, hora)
+        case .continuar, .parar:
+            break
+        }
+    }
+
+    // MARK: Tempo y osciladores
+
+    /// En qué tiempo va el tempo a esa hora.
+    func pulso(_ hora: CFTimeInterval = CACurrentMediaTime()) -> Double {
+        compas.pulso + (hora - compas.hora) * show.tempo / 60
+    }
+
+    /// Cambia el tempo sin que los osciladores brinquen.
+    func ponerTempo(_ bpm: Double) {
+        let ahora = CACurrentMediaTime()
+        compas = (pulso(ahora), ahora)
+        let b = min(max((bpm * 10).rounded() / 10, 20), 300)
+        if b != show.tempo { cambiarShow { $0.tempo = b } }
+    }
+
+    func borrarOscilador(_ id: Int) {
+        if destinoDe == id { destinoDe = nil }
+        cambiarShow { s in
+            s.osciladores.removeAll { $0.id == id }
+            s.midi.removeAll { $0.accion == .oscilador(id) }
+        }
+    }
+
+    /// Cada oscilador encendido pone su valor en su destino, como una perilla, sin tocar el mapeo guardado.
+    private func aplicarOsciladores(_ m: inout Mapeo, _ hora: CFTimeInterval) {
+        guard !show.osciladores.isEmpty else { return }
+        let p = pulso(hora)
+        for o in show.osciladores where o.encendido {
+            let v = o.valor(pulso: p, segundos: hora)
+            switch o.destino {
+            case .opacidad(let id):
+                if let i = m.indice(id) { m.capas[i].opacidad = v }
+            case .parametro(let id, let efecto, let nombre, let k):
+                guard let i = m.indice(id), let ruta = Self.ruta(m.capas[i], efecto: efecto),
+                      case .success(let isf) = Motor.compartido?.isf.encabezado(ruta, revision: revision),
+                      let e = isf.entradas.first(where: { $0.nombre == nombre }) else { continue }
+                let actual = (efecto ? m.capas[i].parametrosDelEfecto : m.capas[i].parametros)[nombre] ?? []
+                guard let nuevo = valorMIDI(v, para: e, componente: k, actual: actual) else { continue }
+                if efecto { m.capas[i].parametrosDelEfecto[nombre] = nuevo } else { m.capas[i].parametros[nombre] = nuevo }
+            default:
+                continue
+            }
+        }
+    }
+
     /// Los segundos que le quedan al cue actual antes de pasar solo al siguiente, si tiene duración.
     func restante(_ hora: CFTimeInterval) -> Double? {
         guard let a = show.actual, let d = show.cues.first(where: { $0.id == a })?.duracion, show.siguienteCue != nil else {
@@ -891,6 +993,11 @@ final class Proyecto {
     /// solos solo en modo show, y no con el proyector congelado.
     private func avanzarSolo() {
         let ahora = CACurrentMediaTime()
+        // Si el reloj MIDI se detiene, el tempo se queda en el último y se guarda.
+        if relojDe != nil, ahora - ultimoPulso > 1 {
+            relojDe = nil
+            cambiarShow { _ in }
+        }
         if reproduciendo, let tl = timeline {
             let r = tl.avanzar(desde: ancla.t, ahora - ancla.hora)
             ancla = (r.t, ahora)

@@ -153,6 +153,7 @@ struct PanelDelShow: View {
                     opacidad(c)
                 }
             }
+            SeccionDeTempo()
             SeccionDeMIDI()
             SeccionDeAudio()
             SeccionDeBitacora()

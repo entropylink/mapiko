@@ -170,6 +170,7 @@ struct PanelDelIPad: View {
             }
             SeccionDeCues()
             SeccionDeTimelines()
+            SeccionDeTempo()
             SeccionDeMIDI()
             SeccionDeAudio()
             SeccionDeBitacora()

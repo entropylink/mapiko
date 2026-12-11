@@ -69,6 +69,9 @@ public struct Show: Equatable, Sendable, Codable {
     public var gananciaDeAudio = 1.0
     /// Al aprender MIDI, la asignación vale solo para el controlador que mandó el mensaje.
     public var midiPorAparato = false
+    /// Tiempos por minuto, para los osciladores.
+    public var tempo = 120.0
+    public var osciladores: [Oscilador] = []
     /// Las timelines del Show Sequencer.
     public var timelines: [Timeline] = []
     /// La timeline abierta y dónde iba su aguja, para reanudarla detenida ahí al abrir la app.
@@ -142,6 +145,15 @@ public struct Show: Equatable, Sendable, Codable {
         timelines.firstIndex { $0.id == id }
     }
 
+    /// Un oscilador nuevo, sin destino todavía; da su id.
+    @discardableResult
+    public mutating func nuevoOscilador() -> Int {
+        let id = siguiente
+        siguiente += 1
+        osciladores.append(Oscilador(id: id, nombre: "Oscilador \(osciladores.count + 1)"))
+        return id
+    }
+
     public static func estados(_ m: Mapeo) -> [Int: EstadoDeCapa] {
         Dictionary(uniqueKeysWithValues: m.capas.map { ($0.id, EstadoDeCapa($0)) })
     }
@@ -155,10 +167,13 @@ public struct Show: Equatable, Sendable, Codable {
         modoShow = try c.decodeIfPresent(Bool.self, forKey: .modoShow) ?? false
         gananciaDeAudio = try c.decodeIfPresent(Double.self, forKey: .gananciaDeAudio) ?? 1
         midiPorAparato = try c.decodeIfPresent(Bool.self, forKey: .midiPorAparato) ?? false
+        tempo = try c.decodeIfPresent(Double.self, forKey: .tempo) ?? 120
+        osciladores = try c.decodeIfPresent([Oscilador].self, forKey: .osciladores) ?? []
         timelines = try c.decodeIfPresent([Timeline].self, forKey: .timelines) ?? []
         abierta = try c.decodeIfPresent(Int.self, forKey: .abierta)
         posicion = try c.decodeIfPresent(Double.self, forKey: .posicion) ?? 0
-        siguiente = try c.decodeIfPresent(Int.self, forKey: .siguiente) ?? (((cues.map(\.id) + timelines.map(\.id)).max() ?? 0) + 1)
+        let usados = cues.map(\.id) + timelines.map(\.id) + osciladores.map(\.id)
+        siguiente = try c.decodeIfPresent(Int.self, forKey: .siguiente) ?? ((usados.max() ?? 0) + 1)
     }
 }
 
@@ -297,11 +312,17 @@ public enum AccionMIDI: Hashable, Sendable, Codable {
     case reproducir, alPrincipio, grabar
     /// Lleva la aguja a un marcador (abriendo su timeline si hace falta).
     case marcador(timeline: Int, id: Int)
+    /// Tap tempo: cada golpe cuenta.
+    case tap
+    /// El tempo con una perilla, de 40 a 200.
+    case tempo
+    /// Prende o apaga un oscilador.
+    case oscilador(Int)
 
-    /// Las que se disparan al apretar; la opacidad y las entradas de los shaders siguen el valor.
+    /// Las que se disparan al apretar; la opacidad, las entradas de los shaders y el tempo siguen el valor.
     public var esBoton: Bool {
         switch self {
-        case .opacidad, .parametro: false
+        case .opacidad, .parametro, .tempo: false
         default: true
         }
     }

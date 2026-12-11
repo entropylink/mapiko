@@ -58,7 +58,7 @@ struct ControlesDeShader: View {
 
     @ViewBuilder
     private func control(_ e: EntradaISF, _ v: [Double], motor: MotorISF) -> some View {
-        if proyecto.aprendiendoMIDI {
+        if proyecto.eligiendoControl {
             aprender(e)
         } else {
             ajustar(e, v, motor: motor)

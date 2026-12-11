@@ -293,3 +293,25 @@ Toca uno (se pone naranja) y mueve o aprieta el control MIDI. Abajo de la secci�
 2. **Botones:** asigna un pad a un botón "event" de un shader, otro a reproducir de la timeline y otro al "Ir" de un marcador. Cada pad debe hacer lo suyo una vez por golpe.
 3. **Grabar:** con "Grabar" encendido y la timeline corriendo, mueve una perilla asignada. Al reproducir otra vez, el movimiento debe repetirse.
 4. **Desconectar:** desconecta el Oxygen y vuélvelo a conectar. Las asignaciones deben seguir funcionando sin aprenderlas otra vez.
+
+## Tempo y osciladores (Fase 8, segunda parte)
+
+Están en la sección "Tempo y osciladores" del panel y del modo show.
+
+- **Tempo:** con los botones + y −, con "Tap" (el punto naranja late en cada tiempo) o con una perilla MIDI, de 40 a 200. El tap y la perilla se asignan con "Aprender MIDI", como todo.
+- **Reloj MIDI:** si un controlador o una computadora manda reloj MIDI, Mapiko toma su tempo y dice de quién es. Un "Start" pone el tiempo en 1. Si el reloj se detiene, el tempo se queda en el último.
+- **Osciladores:** "Nuevo oscilador", luego "Elegir destino" y toca la opacidad de una superficie o un control de un shader. El oscilador lo mueve solo, como una perilla invisible:
+  - forma: seno, triángulo, sierra, cuadrada o azar (un valor al azar por vuelta, con paso suave);
+  - al tempo (una vuelta cada tantos tiempos) o en segundos;
+  - fase, para que dos osciladores iguales se persigan;
+  - desde y hasta: qué parte del rango del control recorre.
+- Prender o apagar un oscilador también se asigna a un pad. Desliza un oscilador a la izquierda para borrarlo.
+- Lo que mueve un oscilador no se guarda en el mapeo ni se graba en la timeline: al apagarlo, el control vuelve a su valor.
+
+**Pruebas de salida de esta parte:**
+
+1. **Tap:** asigna un pad del Oxygen a "Tap" y golpea al ritmo de una canción. El tempo debe quedar a un BPM de la canción y el punto naranja debe latir con ella.
+2. **Oscilador:** pon un oscilador seno, al tempo, una vuelta cada 4 tiempos, sobre la opacidad de una superficie. Debe subir y bajar sin saltos, y llegar arriba cada 4 tiempos.
+3. **Dos osciladores:** dos osciladores iguales sobre dos superficies, uno con fase 0% y otro con 50%. Deben alternarse.
+4. **Reloj MIDI:** manda reloj desde una computadora (o una app de batería) a 128 BPM. Mapiko debe decir de quién es el reloj y marcar 128; al cambiar el tempo allá, debe seguirlo.
+5. **Perilla de tempo:** asigna una perilla a "Tempo" y muévela. Los osciladores al tempo deben acelerarse o frenar sin brincar.
