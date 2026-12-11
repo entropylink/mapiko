@@ -68,7 +68,7 @@ public func curva(_ vals: [Double], _ s: Double) -> Double {
 
 /// La malla guarda desplazamientos sobre la perspectiva, no posiciones absolutas.
 /// Así, una malla sin tocar es perspectiva exacta, y mover las esquinas conserva los ajustes de la malla.
-public struct Malla: Equatable, Sendable {
+public struct Malla: Equatable, Sendable, Codable {
     public let nx, ny: Int
     public var off: [Punto]
 
@@ -88,11 +88,11 @@ public struct Malla: Equatable, Sendable {
     }
 }
 
-public enum Forma: Sendable {
+public enum Forma: String, Sendable, Codable {
     case cuadro, triangulo, circulo
 }
 
-public struct Superficie: Equatable, Sendable {
+public struct Superficie: Equatable, Sendable, Codable {
     public var forma: Forma
     public var pts: [Punto]
     public var malla: Malla?

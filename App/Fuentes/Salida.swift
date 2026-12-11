@@ -1,0 +1,150 @@
+// Lo que va dentro de la ventana del proyector: el mapeo en Metal, o el patrón de prueba de la Fase 0.
+// Lo mueve un CADisplayLink de la pantalla del proyector, así que dibuja a la frecuencia del proyector,
+// no a la del iPad.
+import Observation
+import QuartzCore
+import SwiftUI
+import UIKit
+
+final class ControlDeSalida: UIViewController {
+    private let pantalla: UIScreen
+    private let lienzo = VistaMetal()
+    private let patron = UIHostingController(rootView: PatronDePrueba())
+    private var enlace: CADisplayLink?
+
+    init(pantalla: UIScreen) {
+        self.pantalla = pantalla
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("no se crea desde un storyboard")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        lienzo.frame = view.bounds
+        lienzo.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        lienzo.capa.device = Motor.compartido?.gpu
+        lienzo.capa.pixelFormat = Motor.formato
+        lienzo.capa.framebufferOnly = true
+        lienzo.capa.contentsScale = pantalla.scale
+        view.addSubview(lienzo)
+
+        addChild(patron)
+        patron.view.frame = view.bounds
+        patron.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        patron.view.backgroundColor = .black
+        view.addSubview(patron.view)
+        patron.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let s = pantalla.scale
+        lienzo.capa.drawableSize = CGSize(width: lienzo.bounds.width * s, height: lienzo.bounds.height * s)
+    }
+
+    func arrancar() {
+        guard enlace == nil, let e = pantalla.displayLink(withTarget: self, selector: #selector(cuadro(_:))) else { return }
+        let hz = Float(pantalla.maximumFramesPerSecond)
+        e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        e.add(to: .main, forMode: .common)
+        enlace = e
+    }
+
+    /// El CADisplayLink retiene a este controlador: hay que detenerlo al desconectar.
+    func detener() {
+        enlace?.invalidate()
+        enlace = nil
+        Medidor.compartido.pausar()
+    }
+
+    @objc private func cuadro(_ e: CADisplayLink) {
+        let inicio = CACurrentMediaTime()
+        let p = Proyecto.compartido
+        let motor = Motor.compartido
+        let enPatron = p.salida == .patron || motor == nil
+        if patron.view.isHidden == enPatron { patron.view.isHidden = !enPatron }
+        if lienzo.isHidden != enPatron { lienzo.isHidden = enPatron }
+        if !enPatron, let motor {
+            motor.dibujar(en: lienzo.capa, proyecto: p, hora: e.targetTimestamp)
+        }
+        Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
+                                  ms: (CACurrentMediaTime() - inicio) * 1000)
+    }
+}
+
+final class VistaMetal: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    var capa: CAMetalLayer { layer as! CAMetalLayer }
+}
+
+/// Cuadros por segundo y cuadros perdidos, para la prueba de 30 minutos a 60 fps.
+/// Un cuadro se cuenta como perdido cuando entre dos llamadas del CADisplayLink pasó más de un refresco.
+/// Huecos de más de medio segundo (iPad bloqueado, app en segundo plano) se cuentan aparte como pausas.
+@Observable
+final class Medidor {
+    static let compartido = Medidor()
+
+    private(set) var fps = 0
+    private(set) var hz = 0
+    private(set) var perdidos = 0
+    private(set) var pausas = 0
+    private(set) var msPorCuadro = 0.0
+    private(set) var desde = Date()
+
+    @ObservationIgnored private var anterior: CFTimeInterval = 0
+    @ObservationIgnored private var inicioDelSegundo: CFTimeInterval = 0
+    @ObservationIgnored private var cuadrosDelSegundo = 0
+    @ObservationIgnored private var msDelSegundo = 0.0
+    @ObservationIgnored private var perdidosVivos = 0
+    @ObservationIgnored private var pausasVivas = 0
+
+    func cuadro(_ t: CFTimeInterval, duracion: CFTimeInterval, ms: Double) {
+        if anterior > 0, duracion > 0 {
+            let hueco = t - anterior
+            if hueco > 0.5 {
+                pausasVivas += 1
+            } else {
+                let saltados = Int((hueco / duracion).rounded()) - 1
+                if saltados > 0 { perdidosVivos += saltados }
+            }
+        }
+        anterior = t
+        cuadrosDelSegundo += 1
+        msDelSegundo += ms
+        if inicioDelSegundo == 0 { inicioDelSegundo = t }
+        // La interfaz se actualiza una vez por segundo, no 60.
+        if t - inicioDelSegundo >= 1 {
+            fps = Int((Double(cuadrosDelSegundo) / (t - inicioDelSegundo)).rounded())
+            if duracion > 0 { hz = Int((1 / duracion).rounded()) }
+            msPorCuadro = msDelSegundo / Double(cuadrosDelSegundo)
+            perdidos = perdidosVivos
+            pausas = pausasVivas
+            cuadrosDelSegundo = 0
+            msDelSegundo = 0
+            inicioDelSegundo = t
+        }
+    }
+
+    /// Al desconectar: el siguiente cuadro no se compara con el último de antes.
+    func pausar() {
+        anterior = 0
+        inicioDelSegundo = 0
+        cuadrosDelSegundo = 0
+        msDelSegundo = 0
+        fps = 0
+    }
+
+    func reiniciar() {
+        pausar()
+        perdidosVivos = 0
+        pausasVivas = 0
+        perdidos = 0
+        pausas = 0
+        desde = Date()
+    }
+}

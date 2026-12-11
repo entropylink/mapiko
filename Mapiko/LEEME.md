@@ -12,7 +12,7 @@ En una terminal nueva, dentro de esta carpeta:
 swift test
 ```
 
-Son las mismas 12 pruebas de `prototipo/pruebas.mjs`.
+Son 18 pruebas: las 12 de `prototipo/pruebas.mjs` y 6 de la malla que dibuja la GPU (`DibujoTests.swift`), entre ellas una que simula cómo interpola la GPU y comprueba que la perspectiva sale exacta.
 
 El aviso `unable to create symbolic link` es inofensivo: Windows no deja crear el enlace `.build/debug` sin el Modo de desarrollador. Si molesta, se quita activándolo en Configuración > Privacidad y seguridad > Para programadores.
 

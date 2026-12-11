@@ -1,5 +1,6 @@
 // Mapiko, prototipo web del editor (Fase 1). Desechable: lo que se conserva es el diseño y geometria.js.
 import { homografia, puntoSuperficie, posMalla, contorno, dentro, imantar, crearMalla, escalar } from './geometria.js';
+import { ProgramaISF, parsearISF, valoresPorDefecto, texturaDeImagen } from './isf.js';
 
 const MODO_SALIDA = new URLSearchParams(location.search).has('salida');
 const CLAVE = 'mapiko.prototipo.v1';
@@ -31,7 +32,16 @@ let soloSalida = false;
 let arrastre = null;
 let numCuadro = 0;
 const medios = new Map(); // id -> { tipo, el, nombre, archivo, tex, listo, cuadro }
-let fondo = null; // { tex }
+let fondo = null; // { tex, img, texISF }
+
+// Shaders ISF: los incluidos vienen de prototipo/shaders; los del usuario se guardan en el navegador (son texto).
+const CLAVE_SHADERS = 'mapiko.prototipo.shaders';
+const INCLUIDOS = ['ondas', 'rayas', 'eco', 'caleidoscopio'];
+// Librerías de MadMapper (BSD) que sus Materials incluyen con #include.
+const LIBRERIAS = ['MadCommon', 'MadNoise', 'MadSDF'];
+const libreriasGLSL = {};
+const biblioteca = new Map(); // id -> { nombre, fs, vs, imagenes: { NOMBRE: dataURL }, imgs, version, incluido }
+const instancias = new Map(); // id de superficie -> { shaderId, version, prog, error }
 
 const buscar = (id) => estado.superficies.find((s) => s.id === id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -80,6 +90,7 @@ function restaurar(json) {
   else if (sel.punto?.tipo === 'm' && (!s.malla || sel.punto.i >= s.malla.nx || sel.punto.j >= s.malla.ny)) sel.punto = null;
   else if (sel.punto?.tipo === 'c' && sel.punto.k >= s.pts.length) sel.punto = null;
   grupo = { clave: null, t: 0 };
+  claveParams = '';
   cambio();
 }
 
@@ -108,9 +119,10 @@ uniform sampler2D uTex;
 uniform int uForma;     // 0 cuadro, 1 círculo, 2 sin máscara
 uniform float uDifu;
 uniform float uOpac;
+uniform bool uVolteo;   // las texturas de ISF tienen el origen abajo
 out vec4 color;
 void main() {
-  vec4 c = texture(uTex, vUv);
+  vec4 c = texture(uTex, uVolteo ? vec2(vUv.x, 1.0 - vUv.y) : vUv);
   float a = 1.0;
   if (uForma == 1) {
     float d = 1.0 - length(vUv - 0.5) * 2.0;
@@ -134,7 +146,7 @@ gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VS));
 gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog);
 if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-const U = Object.fromEntries(['uRes', 'uTex', 'uForma', 'uDifu', 'uOpac'].map((n) => [n, gl.getUniformLocation(prog, n)]));
+const U = Object.fromEntries(['uRes', 'uTex', 'uForma', 'uDifu', 'uOpac', 'uVolteo'].map((n) => [n, gl.getUniformLocation(prog, n)]));
 
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
@@ -235,23 +247,94 @@ function texPrueba() {
   return prueba.tex;
 }
 
-function texDe(s) {
-  if (s.contenido === 'blanco') return texBlanco;
+// Devuelve [textura, volteada]. Las salidas de ISF vienen con el origen abajo.
+function texDe(s, texShader) {
+  if (s.contenido === 'blanco') return [texBlanco, false];
+  if (s.contenido === 'shader' && texShader.has(s.id)) return [texShader.get(s.id), true];
   if (s.contenido === 'medio') {
     const m = medios.get(s.medio);
     if (m) {
       if (m.tipo === 'video') {
         if (m.cuadro !== numCuadro && m.el.readyState >= 2) { subir(m.tex, m.el); m.cuadro = numCuadro; }
       } else if (!m.listo) { subir(m.tex, m.el); m.listo = true; }
-      return m.tex;
+      return [m.tex, false];
     }
   }
-  return texPatron(s);
+  return [texPatron(s), false];
+}
+
+// ---------- Shaders ----------
+function tamanoSuperficie(s) {
+  const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]);
+  const lado = (v) => Math.max(64, Math.min(2048, Math.round(v / 8) * 8));
+  return [lado(Math.max(...xs) - Math.min(...xs)), lado(Math.max(...ys) - Math.min(...ys))];
+}
+// Imagen para una entrada "image" de ISF: un video, una imagen o la foto de fondo, subida con el origen abajo.
+function imagenParaISF(ref) {
+  if (ref === 'fondo' && fondo?.img) {
+    fondo.texISF ??= texturaDeImagen(gl, fondo.img);
+    return { tex: fondo.texISF, w: fondo.img.naturalWidth, h: fondo.img.naturalHeight };
+  }
+  const m = typeof ref === 'string' && ref.startsWith('m:') && medios.get(ref.slice(2));
+  if (!m) return null;
+  const w = m.tipo === 'video' ? m.el.videoWidth : m.el.naturalWidth;
+  const h = m.tipo === 'video' ? m.el.videoHeight : m.el.naturalHeight;
+  if (!w || (m.tipo === 'video' && m.el.readyState < 2)) return m.texISF ? { tex: m.texISF, w, h } : null;
+  if (!m.texISF || (m.tipo === 'video' && m.cuadroISF !== numCuadro)) {
+    m.texISF = texturaDeImagen(gl, m.el, m.texISF || undefined);
+    m.cuadroISF = numCuadro;
+  }
+  return { tex: m.texISF, w, h };
+}
+function instanciaDe(s) {
+  const def = biblioteca.get(s.shader);
+  if (!def) return null;
+  let ins = instancias.get(s.id);
+  if (!ins || ins.shaderId !== s.shader || ins.version !== def.version) {
+    ins?.prog?.destruir();
+    ins = { shaderId: s.shader, version: def.version, prog: null, error: null };
+    try {
+      ins.prog = new ProgramaISF(gl, { fs: def.fs, vs: def.vs, imagenes: def.imgs, incluidos: { ...libreriasGLSL, ...(def.incluidos || {}) } });
+    } catch (e) { ins.error = e.message; }
+    instancias.set(s.id, ins);
+    if (!MODO_SALIDA) pintarPanel();
+  }
+  return ins;
+}
+function correrShaders() {
+  const out = new Map(), usadas = new Set();
+  for (const s of estado.superficies) {
+    if (s.oculta || s.contenido !== 'shader') continue;
+    const ins = instanciaDe(s);
+    if (!ins?.prog) continue;
+    usadas.add(s.id);
+    const entradas = ins.prog.isf.entradas;
+    const valores = { ...valoresPorDefecto(entradas), ...(s.valores || {}) };
+    const imagenes = {};
+    for (const e of entradas) if (e.tipo === 'image') imagenes[e.NAME] = imagenParaISF(valores[e.NAME]);
+    const [w, h] = tamanoSuperficie(s);
+    try {
+      out.set(s.id, ins.prog.dibujar(w, h, valores, imagenes));
+    } catch (e) {
+      ins.error = e.message;
+      ins.prog.destruir();
+      ins.prog = null;
+      if (!MODO_SALIDA) pintarPanel();
+    }
+    // Los "event" de ISF duran un solo cuadro.
+    for (const e of entradas) if (e.tipo === 'event' && s.valores?.[e.NAME]) s.valores[e.NAME] = false;
+  }
+  for (const [id, ins] of instancias) {
+    const s = buscar(id);
+    if (!s || s.contenido !== 'shader') { ins.prog?.destruir(); instancias.delete(id); }
+  }
+  return out;
 }
 
 // ---------- Dibujo ----------
-function dibujarMalla(s, tex, forma, difu) {
+function dibujarMalla(s, tex, forma, difu, volteo = false) {
   gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(U.uVolteo, volteo ? 1 : 0);
   gl.uniform1i(U.uForma, forma);
   gl.uniform1f(U.uDifu, difu);
   if (s.tipo === 'triangulo') {
@@ -286,6 +369,7 @@ function cuadro(t) {
     if (!MODO_SALIDA) $('fps').textContent = Math.round((fpsN * 1000) / (t - fpsT)) + ' fps';
     fpsN = 0; fpsT = t;
   }
+  const texShader = correrShaders();
   gl.viewport(0, 0, cGL.width, cGL.height);
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
@@ -307,7 +391,8 @@ function cuadro(t) {
   for (const s of estado.superficies) {
     if (s.oculta) continue;
     const forma = s.tipo === 'circulo' ? 1 : s.tipo === 'cuadro' ? 0 : 2;
-    dibujarMalla(s, texDe(s), forma, s.tipo === 'triangulo' ? 0 : s.difuminado || 0);
+    const [tex, volteo] = texDe(s, texShader);
+    dibujarMalla(s, tex, forma, s.tipo === 'triangulo' ? 0 : s.difuminado || 0, volteo);
   }
   if (estado.patronPrueba) dibujarMalla(rectCompleto(), texPrueba(), 2, 0);
 
@@ -650,7 +735,12 @@ async function elegirMedio(archivo) {
 }
 function ponerFondo(src) {
   const img = new Image();
-  img.onload = () => { fondo ??= { tex: crearTex() }; subir(fondo.tex, img); };
+  img.onload = () => {
+    fondo ??= { tex: crearTex() };
+    subir(fondo.tex, img);
+    fondo.img = img;
+    if (fondo.texISF) { gl.deleteTexture(fondo.texISF); fondo.texISF = null; }
+  };
   img.src = src;
 }
 // La foto se recorta para llenar el cuadro del proyector y se guarda reducida para que quepa en el navegador.
@@ -673,6 +763,184 @@ function elegirFondo(archivo) {
   img.src = url;
 }
 
+// ---------- Biblioteca de shaders ----------
+const decodificar = (src) => new Promise((ok, mal) => {
+  const i = new Image();
+  i.onload = () => ok(i);
+  i.onerror = () => mal(new Error('imagen ilegible'));
+  i.src = src;
+});
+const aDataURL = (f) => new Promise((ok, mal) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result);
+  r.onerror = mal;
+  r.readAsDataURL(f);
+});
+async function registrarShader(id, def) {
+  const imgs = {};
+  for (const [n, src] of Object.entries(def.imagenes || {})) { try { imgs[n] = await decodificar(src); } catch {} }
+  const previo = biblioteca.get(id);
+  biblioteca.set(id, { ...def, imgs, version: (previo?.version || 0) + 1 });
+}
+function guardarBiblioteca() {
+  const propios = {};
+  for (const [id, d] of biblioteca) if (!d.incluido) propios[id] = { nombre: d.nombre, fs: d.fs, vs: d.vs, imagenes: d.imagenes, incluidos: d.incluidos };
+  try { localStorage.setItem(CLAVE_SHADERS, JSON.stringify(propios)); } catch { avisar('Los shaders no caben en el navegador: no seguirán al recargar'); }
+}
+async function cargarBiblioteca() {
+  await Promise.all(LIBRERIAS.map(async (n) => {
+    try {
+      const r = await fetch(`shaders/madmapper/${n}.glsl`);
+      if (r.ok) libreriasGLSL[n + '.glsl'] = await r.text();
+    } catch {}
+  }));
+  await Promise.all(INCLUIDOS.map(async (n) => {
+    try {
+      const r = await fetch(`shaders/${n}.fs`);
+      if (r.ok) await registrarShader('i:' + n, { nombre: n, fs: await r.text(), vs: null, imagenes: {}, incluido: true });
+    } catch {}
+  }));
+  let propios = {};
+  try { propios = JSON.parse(localStorage.getItem(CLAVE_SHADERS)) || {}; } catch {}
+  for (const [id, d] of Object.entries(propios)) await registrarShader(id, d);
+  pintarPanel();
+}
+// Se eligen juntos el .fs, su .vs si lo tiene, las imágenes de IMPORTED y los .glsl que incluye
+// (un Material de MadMapper es una carpeta: se eligen todos sus archivos).
+async function cargarArchivosShader(archivos) {
+  const lista = [...archivos];
+  const fuentes = lista.filter((f) => /\.(fs|frag|isf)$/i.test(f.name));
+  if (!fuentes.length) { avisar('Elige un archivo .fs (puedes incluir su .vs, sus .glsl y sus imágenes)', 4000); return; }
+  const incluidos = {};
+  for (const f of lista) if (/\.glsl$/i.test(f.name)) incluidos[f.name] = await f.text();
+  let ultimo = null;
+  for (const f of fuentes) {
+    const base = f.name.replace(/\.[^.]+$/, '');
+    const fs = await f.text();
+    let isf;
+    try { isf = parsearISF(fs); } catch (e) { avisar(`${f.name}: ${e.message}`, 6000); continue; }
+    const fv = lista.find((x) => x.name.toLowerCase() === base.toLowerCase() + '.vs');
+    const imagenes = {}, faltan = [];
+    for (const imp of isf.importados) {
+      const nombre = String(imp.PATH || '').split(/[\\/]/).pop();
+      const img = lista.find((x) => x.name === nombre);
+      if (img) imagenes[imp.NAME] = await aDataURL(img); else faltan.push(nombre);
+    }
+    const id = 'u:' + base;
+    const def = { nombre: base, fs, vs: fv ? await fv.text() : null, imagenes, incluidos };
+    await registrarShader(id, def);
+    canal?.postMessage({ tipo: 'shader', id, def });
+    if (faltan.length) avisar(`${base}: faltan ${faltan.join(', ')}. Elígelas junto con el .fs.`, 6000);
+    ultimo = id;
+  }
+  guardarBiblioteca();
+  const s = seleccionada();
+  if (ultimo && s) { marcarPaso(); s.contenido = 'shader'; s.shader = ultimo; s.valores = {}; cambio(); } else pintarPanel();
+}
+
+// ---------- Parámetros del shader ----------
+const aHex = (c = [1, 1, 1, 1]) => '#' + c.slice(0, 3).map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0')).join('');
+const deHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+function isfDe(s) {
+  const def = biblioteca.get(s.shader);
+  if (!def) return null;
+  const ins = instancias.get(s.id);
+  try { return (ins?.shaderId === s.shader && ins.prog?.isf) || parsearISF(def.fs); } catch { return null; }
+}
+function valorDe(s, n) {
+  if (s.valores && n in s.valores) return s.valores[n];
+  const isf = isfDe(s);
+  return isf ? valoresPorDefecto(isf.entradas)[n] : undefined;
+}
+function controlDe(e, val) {
+  const n = esc(e.NAME);
+  const fila = (html) => `<div class="param"><span>${esc(e.LABEL || e.NAME)}</span>${html}</div>`;
+  const paso = (a, b) => (b - a) / 200;
+  switch (e.tipo) {
+    case 'float': {
+      const min = e.MIN ?? 0, max = e.MAX ?? 1;
+      return fila(`<input type="range" data-p="${n}" min="${min}" max="${max}" step="${paso(min, max)}" value="${val}">`);
+    }
+    case 'int': {
+      const min = e.MIN ?? 0, max = e.MAX ?? Math.max(10, min + 10);
+      return fila(`<input type="range" data-p="${n}" min="${min}" max="${max}" step="1" value="${val}"><span class="valor">${val}</span>`);
+    }
+    case 'floatrange': { // MadMapper: un rango (mínimo, máximo)
+      const min = e.MIN ?? 0, max = e.MAX ?? 1;
+      return fila([0, 1].map((i) => `<input type="range" data-p="${n}" data-eje="${i}" min="${min}" max="${max}" step="${paso(min, max)}" value="${val?.[i] ?? min}">`).join(''));
+    }
+    case 'curve': return fila('<span class="nota">curva: se usa la del archivo</span>');
+    case 'bool': return fila(`<button data-p="${n}" data-bool class="${val ? 'activo' : ''}">${val ? 'Sí' : 'No'}</button>`);
+    case 'event': return fila(`<button data-p="${n}" data-evento>Disparar</button>`);
+    case 'long': {
+      const vals = e.VALUES || Array.from({ length: Math.min(64, (e.MAX ?? 10) - (e.MIN ?? 0) + 1) }, (_, i) => (e.MIN ?? 0) + i);
+      const etiquetas = e.LABELS || vals.map(String);
+      return fila(`<select data-p="${n}" data-long>${vals.map((x, i) => `<option value="${x}" ${+x === +val ? 'selected' : ''}>${esc(etiquetas[i] ?? x)}</option>`).join('')}</select>`);
+    }
+    case 'color': return fila(`<input type="color" data-p="${n}" data-color value="${aHex(val)}">`);
+    case 'point2d': {
+      const grande = (e.DEFAULT || []).some((x) => x > 1);
+      const min = e.MIN || [0, 0], max = e.MAX || (grande ? [2048, 2048] : [1, 1]);
+      return fila([0, 1].map((i) => `<input type="range" data-p="${n}" data-eje="${i}" min="${min[i]}" max="${max[i]}" step="${paso(min[i], max[i])}" value="${val?.[i] ?? 0}">`).join(''));
+    }
+    case 'image': {
+      const ops = [['', 'Nada'], ...(fondo?.img ? [['fondo', 'Foto de fondo']] : []), ...[...medios].map(([id, m]) => ['m:' + id, m.nombre])];
+      return fila(`<select data-p="${n}" data-imagen>${ops.map(([x, t]) => `<option value="${x}" ${x === (val || '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`);
+    }
+    default: return fila('<span class="nota">audio: por ahora en silencio</span>');
+  }
+}
+let claveParams = '';
+function pintarParametros(s) {
+  const cont = $('parametros');
+  const def = s?.contenido === 'shader' ? biblioteca.get(s.shader) : null;
+  const ins = def ? instancias.get(s.id) : null;
+  const clave = def ? [s.id, s.shader, def.version, ins?.shaderId, ins?.error || '', ins?.prog ? 1 : 0, medios.size, fondo?.img ? 1 : 0].join('|') : '';
+  if (clave === claveParams) return;
+  claveParams = clave;
+  if (!clave) { cont.innerHTML = ''; return; }
+  if (ins?.shaderId === s.shader && ins.error) { cont.innerHTML = `<div class="error">${esc(ins.error)}</div>`; return; }
+  const isf = isfDe(s);
+  if (!isf) { cont.innerHTML = ''; return; }
+  const desc = isf.meta.DESCRIPTION ? `<div class="nota">${esc(isf.meta.DESCRIPTION)}</div>` : '';
+  cont.innerHTML = desc + isf.entradas.filter((e) => !e.oculta).map((e) => controlDe(e, valorDe(s, e.NAME))).join('');
+}
+function conectarParametros() {
+  $('parametros').addEventListener('input', (ev) => {
+    const el = ev.target.closest('[data-p]');
+    const s = seleccionada();
+    if (!el || !s || el.tagName === 'BUTTON') return;
+    const n = el.dataset.p;
+    s.valores ??= {};
+    pasoAgrupado('param:' + s.id + ':' + n);
+    if (el.dataset.eje !== undefined) {
+      const v = [...(valorDe(s, n) || [0, 0])];
+      v[+el.dataset.eje] = +el.value;
+      s.valores[n] = v;
+    } else if (el.dataset.color !== undefined) s.valores[n] = [...deHex(el.value), (valorDe(s, n) || [1, 1, 1, 1])[3] ?? 1];
+    else if (el.dataset.imagen !== undefined) s.valores[n] = el.value;
+    else {
+      s.valores[n] = +el.value;
+      if (el.nextElementSibling?.classList.contains('valor')) el.nextElementSibling.textContent = el.value;
+    }
+    cambio({ panel: false });
+  });
+  $('parametros').addEventListener('click', (ev) => {
+    const el = ev.target.closest('button[data-p]');
+    const s = seleccionada();
+    if (!el || !s) return;
+    const n = el.dataset.p;
+    s.valores ??= {};
+    if (el.dataset.evento !== undefined) { s.valores[n] = true; cambio({ panel: false }); return; }
+    marcarPaso();
+    const v = !valorDe(s, n);
+    s.valores[n] = v;
+    el.textContent = v ? 'Sí' : 'No';
+    el.classList.toggle('activo', v);
+    cambio({ panel: false });
+  });
+}
+
 // ---------- Panel ----------
 function pintarPanel() {
   if (MODO_SALIDA) return;
@@ -692,7 +960,10 @@ function pintarPanel() {
     $('tituloSel').textContent = s.nombre;
     const ops = [['patron', 'Patrón'], ['blanco', 'Blanco']];
     for (const [id, m] of medios) ops.push(['m:' + id, (m.tipo === 'video' ? '🎞 ' : '🖼 ') + m.nombre]);
-    const actual = s.contenido === 'medio' && medios.has(s.medio) ? 'm:' + s.medio : s.contenido === 'blanco' ? 'blanco' : 'patron';
+    for (const [id, d] of biblioteca) ops.push(['sh:' + id, '✨ ' + d.nombre]);
+    const actual = s.contenido === 'medio' && medios.has(s.medio) ? 'm:' + s.medio
+      : s.contenido === 'shader' && biblioteca.has(s.shader) ? 'sh:' + s.shader
+      : s.contenido === 'blanco' ? 'blanco' : 'patron';
     $('contenido').innerHTML = ops.map(([v, t]) => `<option value="${v}" ${v === actual ? 'selected' : ''}>${esc(t)}</option>`).join('');
     const triangulo = s.tipo === 'triangulo';
     $('filaMalla').style.display = triangulo ? 'none' : '';
@@ -702,6 +973,7 @@ function pintarPanel() {
     const pt = sel.punto;
     $('puntoSel').textContent = !pt ? '· toda la superficie' : pt.tipo === 'c' ? `· esquina ${pt.k + 1}` : `· malla ${pt.i + 1},${pt.j + 1}`;
   }
+  pintarParametros(s);
   $('paso').textContent = paso + ' px';
   $('bDeshacer').disabled = !historial.length;
   $('bRehacer').disabled = !futuro.length;
@@ -734,10 +1006,14 @@ function conectarPanel() {
     if (!s) return;
     marcarPaso();
     const v = e.target.value;
-    if (v.startsWith('m:')) { s.contenido = 'medio'; s.medio = v.slice(2); } else { s.contenido = v; }
+    if (v.startsWith('m:')) { s.contenido = 'medio'; s.medio = v.slice(2); }
+    else if (v.startsWith('sh:')) { if (s.shader !== v.slice(3)) s.valores = {}; s.contenido = 'shader'; s.shader = v.slice(3); }
+    else { s.contenido = v; }
     cambio();
   };
   $('archivoMedio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) elegirMedio(f); };
+  $('archivoShader').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) cargarArchivosShader(fs); };
+  conectarParametros();
   $('mallaMenos').onclick = () => cambiarMalla(-1);
   $('mallaMas').onclick = () => cambiarMalla(1);
   $('difu').oninput = (e) => { const s = seleccionada(); if (!s) return; pasoAgrupado('difu:' + s.id); s.difuminado = +e.target.value; cambio({ panel: false }); };
@@ -835,6 +1111,7 @@ if (MODO_SALIDA) {
       estado = d.estado;
       if (otraRes) acomodar();
     } else if (d.tipo === 'medio' && !medios.has(d.id)) crearMedio(d.id, d.archivo);
+    else if (d.tipo === 'shader') registrarShader(d.id, d.def);
   });
   canal?.postMessage({ tipo: 'hola' });
   document.addEventListener('pointerdown', () => {
@@ -849,6 +1126,9 @@ if (MODO_SALIDA) {
     if (ev.data.tipo !== 'hola') return;
     canal.postMessage({ tipo: 'estado', estado });
     for (const [id, m] of medios) canal.postMessage({ tipo: 'medio', id, archivo: m.archivo });
+    for (const [id, d] of biblioteca) {
+      if (!d.incluido) canal.postMessage({ tipo: 'shader', id, def: { nombre: d.nombre, fs: d.fs, vs: d.vs, imagenes: d.imagenes } });
+    }
   });
   conectarPanel();
   const f = localStorage.getItem(CLAVE_FONDO);
@@ -857,4 +1137,5 @@ if (MODO_SALIDA) {
 }
 acomodar();
 pintarPanel();
+cargarBiblioteca();
 requestAnimationFrame(cuadro);

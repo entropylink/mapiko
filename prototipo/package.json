@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "pruebas": "node --test pruebas.mjs",
+    "pruebas": "node --test pruebas.mjs pruebas-isf.mjs",
     "servidor": "node servidor.mjs"
   }
 }

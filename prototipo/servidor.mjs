@@ -7,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 const RAIZ = fileURLToPath(new URL('.', import.meta.url));
 const PUERTO = Number(process.env.PORT) || 8090;
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
-const PUBLICOS = new Set(['/index.html', '/app.js', '/geometria.js']);
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.fs': 'text/plain; charset=utf-8', '.glsl': 'text/plain; charset=utf-8' };
+const PUBLICOS = new Set(['/index.html', '/app.js', '/geometria.js', '/isf.js', '/generadores.js', '/reparar.js']);
+const SHADER = /^\/shaders\/(madmapper\/)?[\w-]+\.(fs|glsl)$/;
 
 createServer(async (req, res) => {
   const ruta = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/\\/g, '/');
   const archivo = ruta === '/' ? '/index.html' : ruta;
-  if (!PUBLICOS.has(archivo)) { res.writeHead(404).end('No existe'); return; }
+  if (!PUBLICOS.has(archivo) && !SHADER.test(archivo)) { res.writeHead(404).end('No existe'); return; }
   try {
     const datos = await readFile(join(RAIZ, archivo));
     res.writeHead(200, { 'Content-Type': TIPOS[extname(archivo)] || 'application/octet-stream', 'Cache-Control': 'no-store' });

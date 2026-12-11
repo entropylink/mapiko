@@ -42,6 +42,11 @@
   .pad { display:grid; grid-template-columns: repeat(3, 52px); gap:6px; }
   .pad button { min-height:46px; font-size:18px; }
   .nota { color:var(--tenue); font-size:12px; margin-top:6px; }
+  .param { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .param > span { min-width:86px; color:var(--tenue); font-size:13px; }
+  .param select { flex:1; }
+  input[type=color] { width:56px; height:38px; border:1px solid var(--linea); border-radius:8px; background:#1d2330; padding:2px; }
+  .error { color:var(--rojo); font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; margin-top:8px; max-height:180px; overflow:auto; }
   .valor { font: 12px ui-monospace, monospace; color:var(--tenue); min-width:46px; text-align:right; }
   #aviso { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:#000c; border:1px solid var(--linea); padding:8px 14px; border-radius:10px; opacity:0; transition:opacity .3s; pointer-events:none; z-index:10; }
   #aviso.ver { opacity:1; }
@@ -86,7 +91,10 @@
       <div class="fila">
         <select id="contenido"></select>
         <input type="file" id="archivoMedio" accept="image/*,video/*">
+        <label class="boton" for="archivoShader">✨ Shader…</label>
+        <input type="file" id="archivoShader" multiple>
       </div>
+      <div id="parametros"></div>
       <div class="fila" id="filaMalla" style="margin-top:8px">
         <span>Malla</span>
         <button id="mallaMenos">−</button>

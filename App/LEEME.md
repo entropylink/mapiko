@@ -1,6 +1,6 @@
-# App del iPad: prueba de la Fase 0
+# App del iPad
 
-Todavía no mapea. Saca un patrón de prueba por el proyector: borde de 1 pixel, rejilla cada 120 pixeles, cruz al centro, la resolución real y un cuadro verde que da una vuelta cada 4 segundos. En el iPad muestra lo que dice el sistema de esa salida, la temperatura, si hay texturas BC y si `MapikoCore` funciona.
+Mapea una superficie: en el iPad mueves sus cuatro esquinas sobre el cuadro del proyector, y el proyector dibuja con perspectiva exacta lo que elijas, sea la rejilla de alineación, blanco, una imagen o un video en bucle. Además conserva el patrón de prueba de la Fase 0: borde de 1 pixel, rejilla cada 120 pixeles, cruz al centro, la resolución real y un cuadro verde que da una vuelta cada 4 segundos. El panel del iPad muestra lo que el sistema dice de la salida, el medidor de cuadros, la temperatura y si hay texturas BC.
 
 ## Cómo llega al iPad sin pagar a Apple
 
@@ -26,7 +26,9 @@ Los minutos del Mac de GitHub salen de la misma bolsa gratis mensual que todos t
 - Si Sideloadly da el error `0xe8008024` ("banned provisioning profile"), crea otro Apple ID gratis.
 - Mientras dure la Fase 0, no actualices el iPad a iPadOS 27: cambia la forma de pedir la pantalla externa, y esta app está hecha para iPadOS 26.
 
-## Las pruebas
+## Las pruebas de la Fase 0
+
+En el panel, pon "Salida" en "Patrón de prueba".
 
 Conecta el hub al proyector por HDMI y a la corriente, y abre la app.
 
@@ -37,3 +39,13 @@ Conecta el hub al proyector por HDMI y a la corriente, y abre la app.
 5. **Resistencia.** Deja el patrón 30 minutos conectado a corriente. El cuadro verde no debe brincar. Anota la temperatura al final.
 
 La prueba de varios videos HEVC queda para la siguiente versión. Anota los resultados en `pruebas/fase-0.md` o mándame una foto de la pantalla del iPad y otra de la pared.
+
+## La prueba de la Fase 2: un video sobre una caja
+
+1. Pon una caja frente al proyector. En el panel elige "Salida: Mapeo" y "Rejilla de alineación".
+2. Arrastra las cuatro esquinas hasta que el borde blanco caiga en las orillas de una cara de la caja. Afina con las flechas: 1 pixel del proyector por toque, o 10 con "×10". Las líneas de la rejilla deben verse rectas sobre la caja y la flecha debe quedar arriba.
+3. "Importar imagen o video…" abre Archivos. Si el video está en Fotos, primero guárdalo en Archivos desde Fotos (Compartir > Guardar en Archivos). Se usan videos H.264 o HEVC. El video se repite sin sonido.
+4. Con el iPad conectado a la corriente, toca "Reiniciar el contador" y deja correr el video 30 minutos. Al final anota en `pruebas/fase-0.md` los cuadros por segundo, los cuadros perdidos y la temperatura. La meta es 60 de 60 y 0 perdidos.
+5. Desconecta y vuelve a conectar el cable del proyector 20 veces. La app no debe cerrarse, y la salida debe volver sola con el video donde iba.
+
+El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido siguen igual. Si conectas un proyector de otra resolución, la superficie se escala para quedar en el mismo lugar.

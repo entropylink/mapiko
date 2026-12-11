@@ -1,6 +1,6 @@
 # Plan Mapiko iPad
 
-Plan de construcción de Mapiko como app de mapping autónoma para iPad. Fecha: 16 de noviembre de 2026. Actualizado el 24 de noviembre con tu iPad y tu proyector confirmados.
+Plan de construcción de Mapiko como app de mapping autónoma para iPad. Fecha: 16 de noviembre de 2026. Actualizado el 24 de noviembre con tu iPad y tu proyector confirmados, y el 10 de diciembre con la meta de tener todas las funciones de MadMapper 6.2 (ver "Paridad con MadMapper 6.2").
 
 Se apoya en el informe [App de mapping para iPad](reports/App%20de%20mapping%20para%20iPad.md). El plan de octubre ([Plan Mapiko.html](Plan%20Mapiko.html)) describe el sistema grande: nodos de escritorio, LED, DMX y calibración con IA. Este plan no lo borra: construye primero la pieza que ese plan llamaba "nodo ligero" y la convierte en el producto.
 
@@ -50,7 +50,7 @@ Los digo para que los corrijas si alguno está mal.
 | A quién se le vende | A quien hace trabajos pequeños pagados. Es un público chico pero es el que pide lo que quieres construir | Solo si decides distribuirla |
 | Modelo de cobro | Pago único con prueba gratis real y sin marca de agua sobre la proyección. La suscripción es la queja número uno de la categoría | Solo si decides distribuirla |
 | Repositorio público o privado | Privado. Alcanza con los minutos gratis de GitHub más los de Codemagic | Fase 0 |
-| DMX, Art-Net y NDI | Fuera de la versión 1. Ninguna reseña móvil los pide y los dos exigen trámites con Apple o con NDI | Después de la versión 1 |
+| DMX, Art-Net y NDI | Fuera de la versión 1; entran en las fases 8 a 10. Ninguna reseña móvil los pide, y Art-Net y NDI piden permiso de red local en iPadOS (NDI además pide aceptar su licencia) | Después de la versión 1 |
 
 ## Compras
 
@@ -156,6 +156,8 @@ Una página HTML que corre en Chrome en tu equipo y en Safari en el iPad, para d
 
 ### Fase 2. Motor de salida (2 a 3 semanas)
 
+**Estado (11 de diciembre de 2026):** escrita, falta compilarla en la nube y probarla en el iPad. Ya hay escena del proyector con dibujo en Metal al ritmo de la pantalla externa, una superficie con perspectiva exacta, contenido de rejilla, blanco, imagen o video en bucle, editor de esquinas con flechas de 1 y 10 pixeles, medidor de cuadros perdidos y guardado en `mapeo.json`. Las instrucciones de la prueba están en `App/LEEME.md`.
+
 - Escena del proyector según las reglas de iPadOS 26 (y de iPadOS 27 cuando actualices), con detección de conexión y desconexión.
 - Ciclo de dibujo a 60 fps atado a la pantalla externa.
 - Una superficie con warp por esquinas y perspectiva correcta.
@@ -185,16 +187,20 @@ La parte "fácil como Lazy Lighting".
 
 **Criterio de salida:** la prueba de primer uso (tres personas, una caja, 5 minutos) y la prueba de matar la app 50 veces.
 
-### Fase 4. Medios y contenido (2 a 3 semanas)
+### Fase 4. Medios y contenido (4 a 6 semanas)
 
 - Importar desde Archivos, Fotos y SSD externo.
 - Revisión previa: avisa si un video tiene un códec o tamaño que el iPad no reproduce con soltura y ofrece convertirlo.
 - Varias capas con opacidad y modos de mezcla.
 - Biblioteca inicial de generadores (shaders) para tener contenido sin importar nada. Los shaders ISF de Vidvox tienen licencia permisiva y sirven de base.
+- Shaders de MadMapper tal cual, sin editarlos: archivos ISF (con varios pases), Materials y Surface FX. El análisis del encabezado, los generadores, los includes y los defines ya están escritos y probados en el prototipo (`prototipo/isf.js` y `prototipo/generadores.js`) y se portan a `MapikoCore`. El GLSL de escritorio se compila en el iPad con glslang y SPIRV-Cross a Metal; los dos tienen licencias libres y SPIRV-Cross ya corre en iOS dentro de MoltenVK. Las librerías MadCommon, MadNoise y MadSDF (BSD) vienen incluidas. Antes de escribirlo hay que confirmar que Apple deja compilar shaders bajados por el usuario (por verificar).
 - Paquete de show: una carpeta con todo, que abre igual en otro iPad.
 - Versiones del proyecto para volver a la alineación anterior.
 
-**Criterio de salida:** el número de capas medido en la Fase 0 se sostiene 30 minutos dentro del editor real, y un paquete de show copiado al SSD abre completo después de borrar y reinstalar la app.
+**Criterio de salida:**
+- El número de capas medido en la Fase 0 se sostiene 30 minutos dentro del editor real.
+- Un paquete de show copiado al SSD abre completo después de borrar y reinstalar la app.
+- Al menos el 95 % de los 638 Materials de video del repositorio público de MadMapper compilan en el iPad. En el prototipo web compilan 586 (92 %), y eso con WebGL, que es más estricto que glslang.
 
 ### Fase 5. Show (3 a 4 semanas)
 
@@ -221,27 +227,151 @@ La parte "profesional como MadMapper".
 
 **Solo si decides distribuirla después:** primera sesión guiada en español e inglés, beta por TestFlight con 10 a 20 personas que vivan de esto (la única forma de saber si el público profesional existe y cuánto paga), y precio y publicación en la App Store. Para publicar, Apple pide RFC, CURP y Cédula de Identificación Fiscal; el IVA y el ISR hay que verlos con contador.
 
-**Total estimado:** 14 a 20 semanas de trabajo enfocado, contando la Fase 1 en paralelo con la Fase 0.
+**Total estimado de la versión 1:** 16 a 23 semanas de trabajo enfocado, contando la Fase 1 en paralelo con la Fase 0.
 
-## Después de la versión 1
+## Después de la versión 1: el resto de MadMapper
 
-En el orden en que la evidencia los pide:
+Para tener todas las funciones de MadMapper 6.2 que caben en un iPad. Cada fase termina en algo que usas en un trabajo real. Las semanas son estimaciones mías, igual que las de arriba.
 
-1. OSC con direcciones y respuesta.
-2. Timeline con keyframes y pista de audio.
-3. Cámara en vivo como fuente y shaders del usuario (importación ISF).
-4. Ableton Link y exportar el show a un video.
-5. HAP, si el iPad lo soporta y los profesionales lo piden.
-6. NDI y salida Art-Net, que dependen de trámites.
-7. Calibración por luz estructurada con la cámara.
+| Fase | Qué trae | Semanas |
+|---|---|---|
+| 7. Show Sequencer | Timeline con keyframes (ninguna, lineal, bezier), pistas de cues, montaje con fundidos, audio con ecualizador, OSC, MIDI, color y deslizadores. Marcadores (pausa, bucle, ir a), clips y copias fantasma, bancos, Tasks con botón GO, subtítulos SRT, y exportar el show a video y audio | 8 a 12 |
+| 8. Control y red | OSC de entrada y salida con OSCQuery, MIDI con respuesta y por aparato, superficies de control (APC, Launchpad), controles de juego, Ableton Link, reloj MIDI, código de tiempo LTC y Art-Net. Módulos: osciladores, macro, combinador, ruido, agendas por calendario y por horario, PJLink, velocidad maestra y congelar | 5 a 8 |
+| 9. Superficies y fuentes | Líneas, trazo libre, importar SVG, Lottie, texto, superficies 3D con OBJ, calibración y luces, grupos de sombra, plantilla de muro de video, modo vista previa, buffers y loopback, retraso por salida, página web como medio, cámara y capturadora USB, NDI de entrada y salida, seguimiento de manos, cuerpo y cara | 8 a 12 |
+| 10. DMX y LED | Art-Net y sACN de salida, fixtures (punto, línea, círculo, bezier), editor de fixtures, tiras y matrices, luces móviles con deslizadores, HSI y CIE xy, monitor DMX, grabar y reproducir DMX (MadLight) | 8 a 12 |
+| 11. Láser | Superficies de láser, Materials de láser (el formato ya está documentado), vectorizar video, salida a DACs de red (Ether Dream, IDN, LaserCube), seguridad con armado y máscaras, exportar ILDA, PONK | 8 a 12 |
+| 12. Varios proyectores | Una salida ancha hacia un divisor de video que la reparte entre 2 a 4 proyectores, con soft-edge y compensación del nivel de negro | 3 a 5 |
+| 13. Escáner | Calibrar con luz estructurada usando la cámara del iPad, como el Space Scanner | 4 a 6 |
+
+**Total para la paridad:** 44 a 67 semanas más, después de la versión 1. Todo junto son de 60 a 90 semanas, unos 14 a 21 meses de trabajo enfocado. El orden se puede cambiar si un trabajo pide algo antes.
 
 ## Lo siguiente: Windows
 
 Cuando la versión 1 del iPad funcione, sigue Windows. `MapikoCore` ya compila y pasa sus pruebas en Windows, así que el warp, el modelo del proyecto, los cues y el guardado se reusan tal cual. Lo que se rehace es lo que depende de Apple: el dibujo (Metal no existe en Windows), el video, el MIDI y la interfaz. Por eso `MapikoCore` se mantiene sin nada de Apple. Cómo se hace esa parte se decide cuando toque.
 
-## Fuera de alcance
+## Paridad con MadMapper 6.2
 
-Varios proyectores con blending, Syphon y Spout, láser, escáner de LEDs, scripting y mezclador A/B tipo VJ. El iPad da una sola salida y eso no cambia con software. Si un trabajo los pide, es trabajo del sistema grande del plan de octubre.
+MadMapper 6.2.0 salió el 6 de noviembre de 2026 y es la versión más reciente al 10 de diciembre; no hay beta más nueva. La lista sale de toda su documentación y de sus notas de versión, en [madmapper_paridad_y_shaders.md](research_notes/App%20de%20mapping%20para%20iPad/madmapper_paridad_y_shaders.md) y [madmapper_pro_benchmark.md](research_notes/App%20de%20mapping%20para%20iPad/madmapper_pro_benchmark.md).
+
+Cada función cae en uno de tres grupos:
+
+- **iPad:** se hace con el iPad solo.
+- **Con equipo:** se hace si conectas algo más, casi siempre por red.
+- **No:** el iPad no lo permite; se indica el sustituto.
+
+"(sin verificar)" marca lo que depende de algo de iPadOS que todavía no se prueba.
+
+### Mapeo y superficies
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Cuadros, triángulos, círculos; nombre, orden, ocultar, candado, grupo, duplicar | iPad | | 3 |
+| Perspectiva por esquinas, malla, bezier en malla y máscaras, difuminado | iPad | | 3 |
+| Precisión: empuje de 1 y 10 px, lupa, soldar, selección múltiple | iPad | | 3 |
+| Recorte de entrada (un medio repartido entre superficies) | iPad | | 3 |
+| Modos de mezcla, opacidad, voltear, color por superficie | iPad | | 4 |
+| Grupos de sombra (máscaras y mezcla dentro del grupo) | iPad | | 9 |
+| Líneas con trazo libre, grosor y uniones; importar SVG como líneas | iPad | | 9 |
+| Superficies 3D con OBJ, calibración por pares de puntos, luces 3D | iPad | Metal lo dibuja; la interfaz es lo pesado | 9 |
+| Plantilla de muro de video con compensación de marco | iPad / con equipo | En una sola pantalla con el iPad; en varias pantallas, con un divisor de video | 9 / 12 |
+| Modo vista previa (preparar superficies ocultas) | iPad | | 9 |
+| Arrastrar un archivo y crear un cuadro con su proporción | iPad | | 4 |
+
+### Medios y contenido
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Videos MP4, MOV y M4V en H.264 y HEVC | iPad | Por hardware | 2 y 4 |
+| ProRes, MKV, AVI, WebM, WMV, FLV y otros | iPad | Por software, con FFmpeg: gasta más batería y calor. ProRes no tiene hardware en este iPad | 4 |
+| HAP | iPad (sin verificar) | Depende de la prueba de texturas BC de la Fase 0 | 4 |
+| Imágenes: JPG, PNG, HEIC, TIFF, PSD, EXR, WebP, GIF, SVG, PDF y RAW | iPad | Con el lector de imágenes del sistema; DDS, SGI y JPEG 2000 por verificar | 4 |
+| Carpetas de imágenes que se actualizan solas | iPad | Solo carpetas a las que el iPad da acceso | 4 |
+| Bucle, una vez, ida y vuelta, cuadros al azar; puntos de entrada y salida | iPad | | 4 |
+| Shaders ISF, Materials y Surface FX de MadMapper sin modificar | iPad | Ya funciona en el prototipo (586 de 638 en el navegador) | 4 |
+| Materials de láser | iPad para verlos; con equipo para proyectarlos | Se dibujan en pantalla; para un láser real hace falta un DAC | 11 |
+| Generadores: texto, cronómetro, gráfica de audio, partículas, patrón de prueba | iPad | | 4 y 9 |
+| Editor de código de shaders | iPad | | 9 |
+| Mad AI (crear shaders con IA) | iPad | Con un modelo de IA por internet, si lo quieres | Opcional |
+| Biblioteca en línea de MadMapper | No | Es un servicio de su cuenta. Sustituto: importar carpetas, o el repositorio público de Materials | — |
+| Página web como medio | iPad | | 9 |
+| Lottie | iPad | | 9 |
+| Subtítulos SRT, y los que vienen dentro de un MKV | iPad | | 7 |
+| Montaje (editor con fundidos que se vuelve un medio) | iPad | | 7 |
+| Cámara en vivo | iPad | La cámara del iPad, o una webcam o capturadora USB (UVC) | 9 |
+| Entrada y salida NDI | Con equipo | Red local; sustituye a Syphon y Spout | 9 |
+| Syphon y Spout | No | Existen solo en Mac y en Windows. Sustituto: NDI | — |
+| Quartz Composer | No | Solo existe en Mac. Sustituto: ISF | — |
+| Bloques de Notch | No | Notch solo corre en Windows. Sustituto: Notch en una PC mandando por NDI | — |
+| Archivos .tox de TouchDesigner | No | Necesitan TouchDesigner. Sustituto: TouchDesigner en una PC mandando por NDI y OSC | — |
+| Capturar la ventana de otra app | No | iPadOS no lo deja. Sustituto: NDI desde otra máquina | — |
+| Seguimiento de manos, cuerpo y cara (MediaPipe) | iPad | Con Vision, el reconocimiento de Apple, o con MediaPipe para iPad | 9 |
+| Kinect y RealSense | No | No hay controladores para iPad. Sustituto: el seguimiento de cuerpo con la cámara | — |
+
+### Show, tiempo y control
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Escenas y cues con fundido; mapeo separado de los cues | iPad | | 5 |
+| Show Sequencer: timeline, keyframes, marcadores, clips, bancos, fantasmas | iPad | | 7 |
+| Tasks con botón GO (estilo teatro) | iPad | | 7 |
+| Pistas de audio con ecualizador; enlazar audio a la opacidad | iPad | | 7 |
+| Efectos de audio VST3 | No | No existen en iPad. Sustituto: Audio Units (AUv3), que sí existen | 7 |
+| Efectos Audio Unit | iPad | AUv3 | 7 |
+| Audio reactivo: bandas, BPM, ataque y caída, curvas | iPad | | 5 |
+| MIDI Learn, respuesta, por aparato, superficies de control APC y Launchpad | iPad | Por USB o Bluetooth | 5 y 8 |
+| Controles de juego | iPad | | 8 |
+| OSC y OSCQuery | iPad | Por red local | 8 |
+| Ableton Link y reloj MIDI | iPad | | 8 |
+| Código de tiempo LTC y Art-Net | iPad / con equipo | LTC por la entrada de audio; Art-Net por red | 8 |
+| Módulos: osciladores, macro, combinador, ruido, salida MIDI y OSC | iPad | | 8 |
+| Agendas por calendario, horario, al arrancar, en reposo | iPad | Solo con la app abierta y el iPad despierto | 8 |
+| Controlar proyectores por PJLink | Con equipo | Proyector en red; el Epson 8350 no tiene red | 8 |
+| Arduino con Firmata | Con equipo (sin verificar) | Por Bluetooth; por cable USB-serie es probable que no | 8 |
+| Datos de clima y contaminación | iPad | Por internet | 8 |
+| Comandos para apagar o reiniciar la computadora | No | iPadOS no deja que una app apague el iPad | — |
+| Velocidad maestra, congelar motor, congelar salida | iPad | | 8 |
+| Exportar el show a video (H.264, HEVC, HAP) y a audio | iPad | ProRes por software, lento | 7 |
+| Exportar a MiniMad | No | El iPad mismo es el reproductor | — |
+| Ventanas del editor que se separan | No | Una app de iPad tiene una ventana por escena | — |
+
+### Salidas
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Una salida de video limpia, sin interfaz | iPad | | 2 |
+| Patrón de prueba, imagen y máscara de fondo por salida | iPad | | 2 y 9 |
+| Retraso de cuadros y antialiasing por salida | iPad | | 9 |
+| Buffers de video y láser, loopback | iPad | | 9 |
+| Varias salidas de video | Con equipo (sin verificar) | El iPad tiene una sola salida. Un divisor (Matrox TripleHead2Go o QuadHead2Go, Datapath FX4) recibe una imagen ancha y la reparte. Falta probar que el iPad mande esas resoluciones anchas | 12 |
+| Soft-edge y compensación del nivel de negro | Con equipo | Con el divisor de arriba | 12 |
+| Salida por tarjeta Blackmagic | No | La salida del iPad la reemplaza | — |
+
+### DMX, LED y láser
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Art-Net y sACN de salida y entrada | Con equipo | Nodo Art-Net o tiras que lo reciban por red | 10 |
+| Interfaces DMX por USB (Enttec, DMXking, garageCube) | No (sin verificar) | iPadOS no trae controladores para ellas. Sustituto: nodo Art-Net | — |
+| Fixtures, tiras, matrices, bezier, editor de fixtures | iPad | | 10 |
+| Luces móviles, HSI y CIE xy, monitor DMX | Con equipo | | 10 |
+| Grabar y reproducir DMX (MadLight) | Con equipo | | 10 |
+| Láser por Ether Dream, IDN, LaserCube por red, ShowNET y PONK | Con equipo | DAC de láser en red | 11 |
+| Láser por Helios USB o LaserCube USB | No (sin verificar) | Sustituto: los modelos en red | — |
+| Pangolin FB3 y FB4 | No | MadMapper los maneja a través de Pangolin Beyond, que solo corre en Windows | — |
+| Vectorizar video para láser | iPad | | 11 |
+| Seguridad del láser: armado, intensidad, máscaras | iPad | Obligatorio antes de prender un láser real | 11 |
+| Escáner de LEDs y escáner de láser | Con equipo | La cámara del iPad viendo los LEDs o el láser | 13 |
+| Escáner de espacio con cámara Canon | No | MadMapper usa el SDK de Canon, que no existe en iPad. Sustituto: la cámara del iPad, con menos resolución | 13 |
+
+### Proyecto
+
+| Función | En el iPad | Cómo, o con qué se sustituye | Fase |
+|---|---|---|---|
+| Autoguardado, versiones, juntar medios en un paquete | iPad | | 3 y 4 |
+| Combinar proyectos y exportar archivo del proyecto | iPad | | 4 |
+| Abrir proyectos `.mad` de MadMapper | No (sin verificar) | El formato no está documentado. Sustituto: rehacer el mapeo; los Materials sí se reusan | — |
+
+**Resumen:** casi todo cabe en el iPad. Lo que de verdad no se puede son cosas de Windows o Mac (Syphon, Spout, Notch, TouchDesigner, Quartz, VST3, Pangolin Beyond) y aparatos USB sin controladores para iPad (DMX por USB, Kinect, RealSense, cámaras Canon, láseres USB). Casi todo eso tiene sustituto por red: NDI, Art-Net y DACs de láser en red. Varias salidas necesitan un divisor de video.
 
 ## Plan B mientras tanto
 
@@ -260,6 +390,8 @@ Si tienes un evento antes de que Mapiko esté lista, la Y700 cumple los mínimos
 | Los 64 GB no alcanzan | Alta | Medios en SSD externo, con verificación antes del show |
 | El público profesional es demasiado chico para vivir de la app | Desconocida | La beta de la Fase 6 lo contesta. La app te sirve a ti aunque no se venda |
 | Las citas del informe no son literales | Conocida | Verificar cualquier frase antes de usarla en publicidad |
+| Apple no deja compilar en el iPad shaders que baja el usuario | Baja para uso personal; sin verificar para la App Store | Las apps de iPad compilan shaders de Metal desde texto al abrirse, que es lo mismo. Se confirma antes de la Fase 4 |
+| Los Materials de la biblioteca en línea traen código de Shadertoy con licencia no comercial | Conocida: 297 de 582 mencionan Shadertoy | Solo se incluyen los Materials de fábrica y las librerías BSD. Lo demás lo importas tú |
 
 ## Lo que necesito de ti para arrancar
 

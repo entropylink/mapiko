@@ -1,4 +1,4 @@
-// La escena del proyector: una ventana sin interfaz que llena la pantalla externa.
+// La escena del proyector: una ventana sin interfaz que llena la pantalla externa y dibuja la salida.
 // Así funciona en iPadOS 26. iPadOS 27 pide además registrar un "scene accessory"; se agrega cuando actualices.
 import Observation
 import SwiftUI
@@ -9,18 +9,22 @@ private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "proyect
 
 final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var salida: ControlDeSalida?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let escena = scene as? UIWindowScene else { return }
         let pantalla = escena.screen
         // Sin compensación de overscan: el sistema no encoge la imagen y cada pixel del cuadro llega al proyector.
         pantalla.overscanCompensation = UIScreen.OverscanCompensation.none
-        let control = UIHostingController(rootView: PatronDePrueba())
-        control.view.backgroundColor = .black
+        // Si el proyector es de otra resolución que el anterior, la superficie se escala antes del primer cuadro.
+        Proyecto.compartido.ajustarLienzo(pantalla.nativeBounds.size)
+        let control = ControlDeSalida(pantalla: pantalla)
         let ventana = UIWindow(windowScene: escena)
         ventana.rootViewController = control
         ventana.isHidden = false
         window = ventana
+        salida = control
+        control.arrancar()
         // Que el iPad no se bloquee solo mientras hay salida.
         UIApplication.shared.isIdleTimerDisabled = true
         EstadoSalida.compartido.conectar(pantalla)
@@ -28,6 +32,9 @@ final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        // El proyecto, el video y el medidor viven fuera de la escena: al reconectar, todo sigue donde iba.
+        salida?.detener()
+        salida = nil
         window = nil
         UIApplication.shared.isIdleTimerDisabled = false
         EstadoSalida.compartido.desconectar()

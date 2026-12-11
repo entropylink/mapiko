@@ -1,0 +1,57 @@
+// Shaders de la salida. La malla viene de mallaDeDibujo (MapikoCore): posición en pixeles del proyector,
+// (u, v) del contenido y el w de la homografía. Multiplicar la posición de recorte por w hace que la GPU
+// interpole (u, v) con perspectiva exacta.
+#include <metal_stdlib>
+using namespace metal;
+
+// Mismo orden y tamaño que VerticeDeDibujo en Swift: cinco Float seguidos, 20 bytes.
+struct Vertice {
+    float x, y, u, v, w;
+};
+
+struct Fragmento {
+    float4 posicion [[position]];
+    float2 uv;
+};
+
+vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
+                         constant float2 &lienzo [[buffer(1)]],
+                         uint id [[vertex_id]]) {
+    Vertice p = vertices[id];
+    float2 ndc = float2(p.x / lienzo.x * 2.0 - 1.0, 1.0 - p.y / lienzo.y * 2.0);
+    Fragmento f;
+    f.posicion = float4(ndc * p.w, 0.0, p.w);
+    f.uv = float2(p.u, p.v);
+    return f;
+}
+
+fragment float4 conTextura(Fragmento f [[stage_in]],
+                           texture2d<float> textura [[texture(0)]],
+                           sampler muestreo [[sampler(0)]]) {
+    return float4(textura.sample(muestreo, f.uv).rgb, 1.0);
+}
+
+fragment float4 blanco(Fragmento f [[stage_in]]) {
+    return float4(1.0);
+}
+
+// Rejilla de 8×8 sobre la superficie, borde grueso y una marca arriba: sirve para alinear las esquinas
+// con la pieza real y ver si la perspectiva está bien (las líneas deben quedar rectas sobre la pieza).
+fragment float4 alineacion(Fragmento f [[stage_in]]) {
+    float2 celdas = f.uv * 8.0;
+    float2 ancho = fwidth(celdas);
+    float2 d = abs(fract(celdas + 0.5) - 0.5) / ancho;
+    float linea = 1.0 - min(min(d.x, d.y), 1.0);
+
+    float2 orilla = min(f.uv, 1.0 - f.uv) / fwidth(f.uv);
+    float borde = 1.0 - clamp(min(orilla.x, orilla.y) - 2.0, 0.0, 1.0);
+
+    // Flecha en el centro de la orilla de arriba, con la punta en la orilla: dice dónde queda "arriba" del contenido.
+    float2 c = f.uv - float2(0.5, 0.0);
+    float arriba = step(abs(c.x) * 2.0, c.y) * step(c.y, 0.08);
+
+    float3 color = float3(0.04);
+    color = mix(color, float3(0.659, 0.827, 0.0), linea * 0.85);
+    color = mix(color, float3(1.0), max(borde, arriba));
+    return float4(color, 1.0);
+}

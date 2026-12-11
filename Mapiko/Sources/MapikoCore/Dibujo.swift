@@ -1,0 +1,47 @@
+// La malla de triángulos que dibuja una superficie en la GPU.
+// Cada vértice lleva su posición en pixeles del proyector, su (u, v) del contenido y el w de la homografía.
+// El shader de vértices multiplica la posición por w: así la GPU interpola (u, v) con perspectiva exacta
+// aunque la malla tenga una sola celda. Las divisiones solo hacen falta para la malla de ajuste.
+
+public struct VerticeDeDibujo: Equatable, Sendable {
+    public var x, y, u, v, w: Float
+
+    public init(x: Float, y: Float, u: Float, v: Float, w: Float) {
+        (self.x, self.y, self.u, self.v, self.w) = (x, y, u, v, w)
+    }
+}
+
+extension Homografia {
+    /// El denominador de la homografía en (u, v). Es positivo en todo el cuadro si la homografía existe.
+    public func w(_ u: Double, _ v: Double) -> Double {
+        g * u + h * v + 1
+    }
+}
+
+/// Vértices de (n+1)×(n+1) puntos e índices de dos triángulos por celda.
+/// Por ahora solo cuadros: un triángulo (tres esquinas) devuelve una malla vacía.
+public func mallaDeDibujo(_ s: Superficie, divisiones n: Int) -> (vertices: [VerticeDeDibujo], indices: [UInt16]) {
+    precondition(n >= 1 && (n + 1) * (n + 1) <= Int(UInt16.max), "divisiones fuera de rango")
+    guard s.pts.count == 4 else { return ([], []) }
+    let h = Homografia(s.pts)
+    var vertices: [VerticeDeDibujo] = []
+    vertices.reserveCapacity((n + 1) * (n + 1))
+    for j in 0...n {
+        for i in 0...n {
+            let (u, v) = (Double(i) / Double(n), Double(j) / Double(n))
+            let p = s.punto(u, v, con: h)
+            let w = h?.w(u, v) ?? 1
+            vertices.append(VerticeDeDibujo(x: Float(p.x), y: Float(p.y), u: Float(u), v: Float(v), w: Float(w)))
+        }
+    }
+    var indices: [UInt16] = []
+    indices.reserveCapacity(n * n * 6)
+    for j in 0..<n {
+        for i in 0..<n {
+            let a = UInt16(j * (n + 1) + i), b = a + 1
+            let c = a + UInt16(n + 1), d = c + 1
+            indices += [a, b, d, a, d, c]
+        }
+    }
+    return (vertices, indices)
+}

@@ -1,5 +1,4 @@
-// App de la Fase 0: saca un patrón de prueba por el proyector y muestra en el iPad
-// lo que el sistema dice de esa salida. Todavía no mapea nada.
+// La app: en el iPad, el editor y el panel; en el proyector, la salida (ver Proyector.swift).
 import SwiftUI
 import UIKit
 
