@@ -312,6 +312,15 @@ Para tener todas las funciones de MadMapper 6.2 que caben en un iPad. Cada fase 
 | 12. Varios proyectores | Una salida ancha hacia un divisor de video que la reparte entre 2 a 4 proyectores, con soft-edge y compensación del nivel de negro | 3 a 5 |
 | 13. Escáner | Calibrar con luz estructurada usando la cámara del iPad, como el Space Scanner | 4 a 6 |
 
+**Fase 7, estado:** la primera parte está escrita. Trae timelines con keyframes en la opacidad y los controles de los shaders, con las cuatro interpolaciones de MadMapper. También trae grabar moviendo los controles, la pista de cues y marcadores de pausa, bucle e ir a. GO reproduce la timeline. La segunda parte trae pistas de audio con forma de onda, volumen y ecualizador de cuatro bandas, sincronizadas con la aguja; mientras suenan, los shaders las oyen.
+
+Lo que falta de la fase:
+
+- clips y copias fantasma, bancos y Tasks;
+- montaje y subtítulos SRT;
+- pistas de OSC, MIDI, color y deslizadores;
+- exportar el show a video y audio.
+
 **Total para la paridad:** 44 a 67 semanas más, después de la versión 1. Todo junto son de 60 a 90 semanas, unos 14 a 21 meses de trabajo enfocado. El orden se puede cambiar si un trabajo pide algo antes.
 
 ## Lo siguiente: Windows

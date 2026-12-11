@@ -421,11 +421,15 @@ final class MotorISF {
     }
 
     /// Una entrada de audio es una textura de una fila: la onda (de -1 a 1) o el espectro con su envolvente
-    /// (de 0 a 1). Pedirla enciende el micrófono la primera vez.
+    /// (de 0 a 1). Mientras suena el audio de la timeline, los shaders oyen ese; si no, el micrófono, que se
+    /// enciende la primera vez que se pide.
     private func texturaDeAudio(_ e: Estado, _ ent: EntradaISF, dt: Double, hora: CFTimeInterval) -> (any MTLTexture)? {
+        let timeline = ReproductorDeAudio.compartido
         let fuente = EntradaDeAudio.compartido
-        fuente.encender()
-        if audio?.hora != hora { audio = (hora, fuente.cuadro(ganancia: Proyecto.compartido.show.gananciaDeAudio)) }
+        if !timeline.sonando { fuente.encender() }
+        if audio?.hora != hora {
+            audio = (hora, timeline.sonando ? timeline.cuadro() : fuente.cuadro(ganancia: Proyecto.compartido.show.gananciaDeAudio))
+        }
         guard let a = audio?.cuadro else { return nil }
         let valores: [Float]
         if ent.tipo == .audio {

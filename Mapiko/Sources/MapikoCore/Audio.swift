@@ -2,6 +2,15 @@
 // el micrófono o por una interfaz USB. Aquí solo hay cuentas; la app junta las muestras y las sube a la GPU.
 import Foundation
 
+/// La forma de onda para dibujarla: el pico (de 0 a 1) de cada bloque de `n` muestras. Un bloque incompleto al
+/// final cuenta también.
+public func picos(_ muestras: [Float], porBloque n: Int) -> [Float] {
+    guard n > 0 else { return [] }
+    return stride(from: 0, to: muestras.count, by: n).map { i in
+        min(muestras[i..<min(i + n, muestras.count)].reduce(0) { max($0, abs($1)) }, 1)
+    }
+}
+
 /// Lo que se oyó hasta ahora, listo para sacarle la onda y el espectro.
 public struct CuadroDeAudio: Sendable {
     /// Mono, la más nueva al final, ya con la ganancia.

@@ -203,3 +203,63 @@ La Fase 6 son pruebas en el iPad: las ocho del plan, las de caos y tres eventos 
   - "Anotar algo…" (en el panel y en el modo show) agrega una nota a mano con la hora.
 - **iPad lleno:** si no se puede guardar, el panel avisa una vez con el espacio libre. Lo guardado antes queda intacto, porque cada guardado se escribe aparte y se cambia de un golpe.
 - **Antes del show:** la lista también revisa que queden al menos 2 GB libres.
+
+## Timeline (Fase 7, primera parte)
+
+El Show Sequencer de MadMapper empieza aquí: timelines con keyframes, una pista de cues y marcadores. Viven en `show.json` con los cues y, como ellos, nunca guardan la geometría.
+
+- **Abrir:** en la sección "Timelines" del panel, "Timeline nueva", o toca una para abrirla debajo del editor. Tocarla otra vez la cierra, y el proyector vuelve a lo que digan los cues.
+- **Grabar:** enciende "Grabar" y mueve la opacidad de una superficie o un control de un shader.
+  - Cada cambio pone un keyframe donde está la aguja roja; la pista se crea sola.
+  - Si la pista es nueva y la aguja no está al principio, el valor de antes queda en el segundo 0.
+  - Entrar a un cue no se graba.
+  - Un fader MIDI asignado a una opacidad también graba.
+- **Lo que tiene pista lo manda la timeline.** Mover ese control sin "Grabar" no cambia el proyector.
+- **Editar:**
+  - Arrastra la regla para mover la aguja. Doble toque en una pista pone un keyframe en ese segundo.
+  - Arrastra un keyframe, una clave de cue o un marcador para moverlo en el tiempo.
+  - Toca uno para cambiarlo abajo. A un keyframe se le cambia el valor y la interpolación hacia el siguiente: corte, lineal, bezier o curva automática.
+  - La bezier sale y llega suave. En "Forma", uno de sus lados puede ir recto.
+  - El nombre de una pista tiene un menú para silenciarla o borrarla.
+- **Cues:** "Poner cue" pone el cue elegido en la aguja. Entra con su propio fundido desde el cue anterior de la pista.
+- **Marcadores:** "Marcador" pone uno en la aguja. Tócalo para nombrarlo y decir qué hace al llegar:
+  - seguir;
+  - pausa hasta el GO (P/);
+  - bucle al marcador anterior (L/);
+  - ir a otro marcador (G/).
+
+  "Ir" e "Ir y reproducir" llevan la aguja a él.
+- **En el show:** con una timeline abierta, GO la reproduce y la sigue después de cada pausa.
+  - En modo show el panel enseña dónde va y un botón por marcador.
+  - Los cues con duración no pasan solos mientras haya timeline abierta: ella manda.
+  - Congelar detiene el proyector, pero la timeline sigue corriendo, como en MadMapper.
+  - La bitácora anota cuándo arranca, cada marcador y dónde se detiene.
+- **Reanudar:** al abrir la app, la timeline abierta vuelve detenida donde se pausó por última vez.
+
+**Pruebas de salida de esta parte:**
+
+1. **Grabar:** graba un fundido de opacidad de 0 a 1 en 5 segundos y un control de un shader que sube y baja. Al reproducir, el proyector y la vista previa deben moverse igual.
+2. **Interpolaciones:** cambia un keyframe a corte, lineal, bezier y curva. La línea naranja debe cambiar de forma, y el proyector debe moverse como ella.
+3. **Cues en la timeline:** pon dos cues con contenidos distintos a los 0 y 10 segundos, con fundido de 2 segundos. Reproduce: el cambio debe fundir. Mueve el proyector, reajusta las esquinas y reproduce otra vez: todo alineado.
+4. **Marcadores:** pon una pausa a los 5 segundos y un bucle a los 15. GO debe detenerse en 5. Otro GO sigue; al llegar a 15 regresa a 5 y repite de 5 a 15 sin parar. Llegar a un marcador por un salto no lo hace actuar, como en MadMapper.
+5. **Reanudar:** pausa a la mitad, cierra la app y ábrela: la aguja debe seguir donde estaba.
+
+## Pistas de audio (Fase 7, segunda parte)
+
+- **Importar:** un audio (MP3, M4A, WAV, AIFF…) se importa con el mismo botón que los videos. No se pone en la superficie elegida; queda para las timelines.
+- **Poner:** con una timeline abierta, "Poner audio" lo pone en la aguja. Si la timeline dura menos que la canción, se alarga.
+- **Editar:** el bloque enseña la forma de onda.
+  - Arrástralo para cambiar cuándo empieza.
+  - Tócalo para cambiar su volumen y su ecualizador de cuatro bandas: graves (100 Hz), medios bajos (500 Hz), medios altos (2 kHz) y agudos (8 kHz), de -12 a +12 dB.
+  - Su nombre tiene un menú para silenciarlo o quitarlo.
+- **Suena con la aguja:** al reproducir, pausar, mover la aguja o saltar con un marcador, el audio se acomoda solo.
+  - Si se desfasa más de 60 ms, se corrige.
+  - Sale por donde iPadOS mande el sonido: el proyector, si va por HDMI, o la bocina del iPad.
+- **Los shaders oyen la canción:** mientras suena el audio de la timeline, los shaders de espectro y de onda reaccionan a ella en lugar de al micrófono.
+
+**Pruebas de salida de esta parte:**
+
+1. **Sincronía:** pon una canción con golpes marcados y un keyframe de opacidad en un golpe. Reproduce desde el principio, desde la mitad y después de un bucle: el cambio debe caer en el golpe.
+2. **Ecualizador:** baja los graves a -12 dB y súbelos a +12 mientras suena: se debe oír la diferencia sin cortes.
+3. **Shaders:** con Spectrum en una superficie y el micrófono tapado, el espectro debe moverse con la canción.
+4. **HDMI:** con el proyector conectado, la canción debe salir por sus bocinas (o por las que tenga conectadas).

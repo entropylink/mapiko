@@ -29,12 +29,20 @@ struct PanelDelIPad: View {
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
-                // En modo show la geometría no se toca.
-                EditorDeMapeo()
-                    .disabled(proyecto.show.modoShow)
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(white: 0.08))
+                // En modo show la geometría no se toca, ni la timeline (se maneja con GO desde el panel).
+                VStack(spacing: 0) {
+                    EditorDeMapeo()
+                        .disabled(proyecto.show.modoShow)
+                        .padding()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(white: 0.08))
+                    if proyecto.timeline != nil {
+                        Divider()
+                        EditorDeTimeline()
+                            .disabled(proyecto.show.modoShow)
+                            .frame(height: 260)
+                    }
+                }
                 Divider()
                 Group {
                     if proyecto.show.modoShow {
@@ -161,6 +169,7 @@ struct PanelDelIPad: View {
                 Toggle("Soldar esquinas", isOn: $proyecto.soldar)
             }
             SeccionDeCues()
+            SeccionDeTimelines()
             SeccionDeAudio()
             SeccionDeBitacora()
             fotoDeFondo

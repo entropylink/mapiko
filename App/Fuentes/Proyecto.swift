@@ -123,6 +123,8 @@ final class Proyecto {
     private(set) var revision = 0
     /// Archivos de la carpeta de medios, para elegirlos como contenido.
     private(set) var medios: [Contenido] = []
+    /// Los archivos de audio de la carpeta de medios, para las pistas de audio de la timeline.
+    private(set) var audios: [String] = []
     /// Los shaders del proyecto, en medios/shaders/<nombre>/, cada uno con sus .vs, .glsl e imágenes.
     private(set) var shaders: [ShaderDelProyecto] = []
     /// Foto del lugar tomada desde el proyector, para trazar encima. Solo se ve en el iPad.
@@ -155,6 +157,11 @@ final class Proyecto {
     @ObservationIgnored private(set) var entradaAlCue = CACurrentMediaTime()
     @ObservationIgnored private var despachador = DespachadorMIDI()
     @ObservationIgnored private var guardadoFallando = false
+    /// La aguja de la timeline abierta: en qué segundo iba a qué hora. Reproduciendo, corre desde ahí.
+    private var ancla = (t: 0.0, hora: CACurrentMediaTime())
+    private(set) var reproduciendo = false
+    /// Con "Grabar", cada cambio de opacidad o de una entrada del shader pone un keyframe en la aguja.
+    var grabando = false
 
     @ObservationIgnored private var historial = Historial<Mapeo>()
     private(set) var puedeDeshacer = false
@@ -253,6 +260,11 @@ final class Proyecto {
         apagon = false
         congelado = false
         entradaAlCue = CACurrentMediaTime()
+        // La timeline abierta vuelve detenida donde iba.
+        ancla = (show.posicion, CACurrentMediaTime())
+        reproduciendo = false
+        grabando = false
+        sonar()
         seleccion = mapeo.capas.last.map { Toque($0.id) }
         fondo = UIImage(contentsOfFile: Self.archivoDeFondo.path(percentEncoded: false))
         leerMedios()
@@ -352,6 +364,7 @@ final class Proyecto {
             grupo = clave.map { (clave: $0, hora: ahora) }
         }
         mapeo = nuevo
+        grabar(antes, nuevo)
         terminarCambio()
     }
 
@@ -425,6 +438,8 @@ final class Proyecto {
         try fm.copyItem(at: url, to: destino)
         revision += 1
         leerMedios()
+        // Un audio no es contenido de una superficie: va a las pistas de audio de la timeline.
+        guard !Self.esAudio(destino.lastPathComponent) else { return }
         let contenido = Self.contenido(de: destino.lastPathComponent)
         if let id = seleccion?.id {
             cambiar { m in
@@ -608,11 +623,13 @@ final class Proyecto {
     private func leerMedios() {
         let fm = FileManager.default
         let nombres = (try? fm.contentsOfDirectory(atPath: Self.carpetaDeMedios.path(percentEncoded: false))) ?? []
-        medios = nombres.filter { n in
+        let archivos = nombres.filter { n in
             var carpeta: ObjCBool = false
             fm.fileExists(atPath: Self.carpetaDeMedios.appending(path: n).path(percentEncoded: false), isDirectory: &carpeta)
             return !n.hasPrefix(".") && !carpeta.boolValue
-        }.sorted().map(Self.contenido(de:))
+        }.sorted()
+        medios = archivos.filter { !Self.esAudio($0) }.map(Self.contenido(de:))
+        audios = archivos.filter(Self.esAudio)
         var lista: [ShaderDelProyecto] = []
         for carpeta in ((try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.path(percentEncoded: false))) ?? []).sorted() {
             let dentro = (try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.appending(path: carpeta).path(percentEncoded: false))) ?? []
@@ -725,9 +742,11 @@ final class Proyecto {
 
     // MARK: Cues y modo show
 
-    /// Todo cambio a los cues pasa por aquí, y se escribe show.json.
-    func cambiarShow(_ cambio: (inout Show) -> Void) {
+    /// Todo cambio a los cues pasa por aquí, y se escribe show.json. Al arrastrar algo de la timeline se
+    /// escribe solo al soltar (`guardar: false` mientras tanto).
+    func cambiarShow(guardar: Bool = true, _ cambio: (inout Show) -> Void) {
         cambio(&show)
+        guard guardar else { return }
         do {
             try JSONEncoder().encode(show).write(to: Self.archivoDelShow, options: .atomic)
         } catch {
@@ -750,34 +769,48 @@ final class Proyecto {
         guard let cue = show.cues.first(where: { $0.id == id }) else { return }
         let ahora = CACurrentMediaTime()
         let desde = Show.estados(mapeo)
+        // Entrar a un cue no es un cambio para grabar en la timeline.
+        let g = grabando
+        grabando = false
         cambiar { cue.aplicar(a: &$0) }
+        grabando = g
         cambiarShow { $0.actual = id }
         Bitacora.compartido.anotar("Cue: \(cue.nombre).")
         transicion = cue.fundido > 0 ? (desde, ahora, cue.fundido) : nil
         entradaAlCue = ahora
     }
 
-    /// Lo que va al proyector en este cuadro: negro, a la mitad de un fundido o el mapeo tal cual.
+    /// Lo que va al proyector en este cuadro: negro, a la mitad de un fundido o el mapeo tal cual, y encima
+    /// la timeline abierta en su aguja.
     func mapeoEnPantalla(_ hora: CFTimeInterval) -> Mapeo {
         if apagon {
             var m = mapeo
             m.capas = []
             return m
         }
-        guard let t = transicion else { return mapeo }
-        let k = (hora - t.inicio) / t.duracion
-        if k >= 1 {
-            transicion = nil
-            return mapeo
+        var m = mapeo
+        if let t = transicion {
+            let k = (hora - t.inicio) / t.duracion
+            if k >= 1 {
+                transicion = nil
+            } else {
+                m = mapeoEnFundido(mapeo, desde: t.desde, k: k)
+            }
         }
-        return mapeoEnFundido(mapeo, desde: t.desde, k: k)
+        guard let tl = timeline else { return m }
+        return tl.aplicar(a: m, en: posicion(hora), cues: show.cues)
     }
 
     /// Lo que hace un botón del show, o un control MIDI con su valor (0 a 1).
     func hacer(_ accion: AccionMIDI, _ valor: Double = 1) {
         switch accion {
         case .go:
-            if let s = show.siguienteCue { irA(s.id) }
+            // Con una timeline abierta, GO la reproduce (sigue después de una pausa).
+            if timeline != nil {
+                if !reproduciendo { reproducir() }
+            } else if let s = show.siguienteCue {
+                irA(s.id)
+            }
         case .anterior:
             if let s = show.cueAnterior { irA(s.id) }
         case .apagon:
@@ -827,10 +860,146 @@ final class Proyecto {
         return max(d - (hora - entradaAlCue), 0)
     }
 
-    /// Solo en modo show, y no con el proyector congelado.
+    /// La timeline corre aunque el proyector esté congelado, como en MadMapper. Los cues con duración pasan
+    /// solos solo en modo show, y no con el proyector congelado.
     private func avanzarSolo() {
-        guard show.modoShow, !congelado, let r = restante(CACurrentMediaTime()), r <= 0 else { return }
+        let ahora = CACurrentMediaTime()
+        if reproduciendo, let tl = timeline {
+            let r = tl.avanzar(desde: ancla.t, ahora - ancla.hora)
+            ancla = (r.t, ahora)
+            if !r.sigue { reproduciendo = false }
+            sonar()
+            if let m = r.marcador { Bitacora.compartido.anotar("Timeline \(tl.nombre), marcador \(m.nombre).") }
+            if !r.sigue {
+                cambiarShow { $0.posicion = r.t }
+                Bitacora.compartido.anotar("Timeline \(tl.nombre) detenida en \(Self.tiempo(r.t)).")
+            }
+        }
+        // Con una timeline abierta, ella manda los cues.
+        guard show.modoShow, !congelado, timeline == nil, let r = restante(ahora), r <= 0 else { return }
         hacer(.go)
+    }
+
+    // MARK: Timeline
+
+    /// La timeline abierta, si hay.
+    var timeline: Timeline? {
+        show.abierta.flatMap { id in show.timelines.first { $0.id == id } }
+    }
+
+    /// El segundo de la timeline abierta a esa hora.
+    func posicion(_ hora: CFTimeInterval = CACurrentMediaTime()) -> Double {
+        guard reproduciendo, let tl = timeline else { return ancla.t }
+        return tl.avanzar(desde: ancla.t, hora - ancla.hora).t
+    }
+
+    /// Abre una timeline (o ninguna) detenida al principio. Cerrarla deja el proyector como dicen los cues.
+    func abrirTimeline(_ id: Int?) {
+        reproduciendo = false
+        grabando = false
+        ancla = (0, CACurrentMediaTime())
+        cambiarShow { s in
+            s.abierta = id
+            s.posicion = 0
+        }
+        sonar()
+    }
+
+    func nuevaTimeline() {
+        var id = 0
+        cambiarShow { id = $0.nuevaTimeline() }
+        abrirTimeline(id)
+    }
+
+    func borrarTimeline(_ id: Int) {
+        if show.abierta == id { abrirTimeline(nil) }
+        cambiarShow { $0.timelines.removeAll { $0.id == id } }
+    }
+
+    /// Cambia la timeline abierta.
+    func cambiarTimeline(guardar: Bool = true, _ cambio: (inout Timeline) -> Void) {
+        cambiarShow(guardar: guardar) { s in
+            if let id = s.abierta, let i = s.indice(timeline: id) { cambio(&s.timelines[i]) }
+        }
+    }
+
+    /// Al final, vuelve a empezar.
+    func reproducir() {
+        guard let tl = timeline else { return }
+        var t = posicion()
+        if t >= tl.duracion { t = 0 }
+        ancla = (t, CACurrentMediaTime())
+        reproduciendo = true
+        sonar()
+        Bitacora.compartido.anotar("Timeline \(tl.nombre) reproduce desde \(Self.tiempo(t)).")
+    }
+
+    func pausar() {
+        ancla = (posicion(), CACurrentMediaTime())
+        reproduciendo = false
+        sonar()
+        cambiarShow { $0.posicion = ancla.t }
+    }
+
+    /// Mueve la aguja. Al arrastrarla se guarda la posición solo al soltar.
+    func buscar(_ t: Double, guardar: Bool = true) {
+        let t = min(max(t, 0), timeline?.duracion ?? 0)
+        ancla = (t, CACurrentMediaTime())
+        sonar()
+        if guardar { cambiarShow { $0.posicion = t } }
+    }
+
+    /// El audio de la timeline va con la aguja.
+    private func sonar() {
+        ReproductorDeAudio.compartido.sincronizar(timeline, en: posicion(), reproduciendo: reproduciendo)
+    }
+
+    /// Pone el archivo de audio en la aguja de la timeline abierta.
+    func ponerAudio(_ nombre: String) {
+        guard let d = ReproductorDeAudio.duracion(Self.carpetaDeMedios.appending(path: nombre)) else {
+            falla = "No se pudo leer el audio \(nombre)."
+            return
+        }
+        let t = posicion()
+        cambiarTimeline { _ = $0.agregarAudio(nombre, duracion: d, en: t) }
+    }
+
+    /// Con "Grabar": lo que cambió de opacidad o de las entradas de los shaders queda como keyframe en la
+    /// aguja. Si la pista es nueva y la aguja no está al principio, se pone también el valor de antes en el
+    /// segundo 0, para que el cambio empiece ahí y no desde el principio.
+    private func grabar(_ antes: Mapeo, _ despues: Mapeo) {
+        guard grabando, timeline != nil else { return }
+        let t = posicion()
+        cambiarTimeline { tl in
+            func poner(_ d: Destino, _ previo: Double?, _ v: Double) {
+                if t > 0, let previo, !tl.pistas.contains(where: { $0.destino == d }) { tl.grabar(d, previo, en: 0) }
+                tl.grabar(d, v, en: t)
+            }
+            func componentes(_ a: [String: [Double]], _ b: [String: [Double]], _ destino: (String, Int) -> Destino) {
+                for (n, v) in b where v != a[n] {
+                    for (k, x) in v.enumerated() {
+                        let previo = a[n].flatMap { $0.indices.contains(k) ? $0[k] : nil }
+                        if previo != x { poner(destino(n, k), previo, x) }
+                    }
+                }
+            }
+            for c in despues.capas {
+                guard let a = antes.capa(c.id) else { continue }
+                if c.opacidad != a.opacidad { poner(.opacidad(capa: c.id), a.opacidad, c.opacidad) }
+                componentes(a.parametros, c.parametros) { .parametro(capa: c.id, nombre: $0, componente: $1) }
+                componentes(a.parametrosDelEfecto, c.parametrosDelEfecto) { .efecto(capa: c.id, nombre: $0, componente: $1) }
+            }
+        }
+    }
+
+    /// "1:05.3"
+    static func tiempo(_ t: Double) -> String {
+        let d = Int((max(t, 0) * 10).rounded(.down))
+        return "\(d / 600):" + String(format: "%02d.%d", d / 10 % 60, d % 10)
+    }
+
+    private static func esAudio(_ nombre: String) -> Bool {
+        UTType(filenameExtension: (nombre as NSString).pathExtension)?.conforms(to: .audio) == true
     }
 
     private static func contenido(de nombre: String) -> Contenido {

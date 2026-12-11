@@ -67,6 +67,11 @@ public struct Show: Equatable, Sendable, Codable {
     public var modoShow = false
     /// Cuánto se sube el audio que oyen los shaders (1 es tal cual).
     public var gananciaDeAudio = 1.0
+    /// Las timelines del Show Sequencer.
+    public var timelines: [Timeline] = []
+    /// La timeline abierta y dónde iba su aguja, para reanudarla detenida ahí al abrir la app.
+    public var abierta: Int?
+    public var posicion = 0.0
     private var siguiente = 1
 
     public init() {}
@@ -94,6 +99,7 @@ public struct Show: Equatable, Sendable, Codable {
     public mutating func borrar(_ id: Int) {
         cues.removeAll { $0.id == id }
         midi.removeAll { $0.accion == .cue(id) }
+        for i in timelines.indices { timelines[i].olvidarCue(id) }
         if actual == id { actual = nil }
     }
 
@@ -120,6 +126,19 @@ public struct Show: Equatable, Sendable, Codable {
         midi.append(AsignacionMIDI(mensaje: mensaje, accion: accion))
     }
 
+    /// Una timeline vacía, al final de la lista; da su id.
+    @discardableResult
+    public mutating func nuevaTimeline() -> Int {
+        let id = siguiente
+        siguiente += 1
+        timelines.append(Timeline(id: id, nombre: "Timeline \(timelines.count + 1)"))
+        return id
+    }
+
+    public func indice(timeline id: Int) -> Int? {
+        timelines.firstIndex { $0.id == id }
+    }
+
     public static func estados(_ m: Mapeo) -> [Int: EstadoDeCapa] {
         Dictionary(uniqueKeysWithValues: m.capas.map { ($0.id, EstadoDeCapa($0)) })
     }
@@ -132,7 +151,10 @@ public struct Show: Equatable, Sendable, Codable {
         actual = try c.decodeIfPresent(Int.self, forKey: .actual)
         modoShow = try c.decodeIfPresent(Bool.self, forKey: .modoShow) ?? false
         gananciaDeAudio = try c.decodeIfPresent(Double.self, forKey: .gananciaDeAudio) ?? 1
-        siguiente = try c.decodeIfPresent(Int.self, forKey: .siguiente) ?? ((cues.map(\.id).max() ?? 0) + 1)
+        timelines = try c.decodeIfPresent([Timeline].self, forKey: .timelines) ?? []
+        abierta = try c.decodeIfPresent(Int.self, forKey: .abierta)
+        posicion = try c.decodeIfPresent(Double.self, forKey: .posicion) ?? 0
+        siguiente = try c.decodeIfPresent(Int.self, forKey: .siguiente) ?? (((cues.map(\.id) + timelines.map(\.id)).max() ?? 0) + 1)
     }
 }
 

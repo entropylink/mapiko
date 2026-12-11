@@ -113,12 +113,23 @@ struct PanelDelShow: View {
                 control(.go, enfasis: true) {
                     VStack(alignment: .leading) {
                         Text("GO").font(.largeTitle.bold())
-                        Text(show.siguienteCue.map { "Sigue: \($0.nombre)" } ?? "Es el último cue")
-                            .foregroundStyle(.secondary)
+                        Text(queSigue).foregroundStyle(.secondary)
                     }
                 }
                 .keyboardShortcut(.space, modifiers: [])
-                .disabled(show.siguienteCue == nil && !proyecto.aprendiendoMIDI)
+                .disabled(!goSirve && !proyecto.aprendiendoMIDI)
+                if let tl = proyecto.timeline {
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                        LabeledContent(tl.nombre, value: "\(Proyecto.tiempo(proyecto.posicion())) de \(Proyecto.tiempo(tl.duracion))")
+                            .monospacedDigit()
+                    }
+                    if proyecto.reproduciendo {
+                        Button("Pausa", systemImage: "pause.fill") { proyecto.pausar() }
+                    }
+                    ForEach(tl.marcadores.sorted { $0.t < $1.t }) { m in
+                        Button("Ir a \(m.nombre)", systemImage: "flag") { proyecto.buscar(m.t) }
+                    }
+                }
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     if let r = proyecto.restante(CACurrentMediaTime()) {
                         LabeledContent("Pasa solo en", value: proyecto.congelado ? "en pausa" : "\(Int(r.rounded(.up))) s")
@@ -176,6 +187,18 @@ struct PanelDelShow: View {
         // En modo show el iPad no se bloquea solo, aunque no haya proyector.
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = EstadoSalida.compartido.info != nil }
+    }
+
+    /// Con una timeline abierta, GO la reproduce; si no, pasa al siguiente cue.
+    private var queSigue: String {
+        if let tl = proyecto.timeline {
+            return proyecto.reproduciendo ? "Va \(tl.nombre)" : "Sigue \(tl.nombre)"
+        }
+        return proyecto.show.siguienteCue.map { "Sigue: \($0.nombre)" } ?? "Es el último cue"
+    }
+
+    private var goSirve: Bool {
+        proyecto.timeline != nil ? !proyecto.reproduciendo : proyecto.show.siguienteCue != nil
     }
 
     /// Un control del show: hace lo suyo, o con "Aprender MIDI" se elige para asignarle un control.
