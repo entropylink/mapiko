@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Mapiko</title>
+<polygon points="214.0,236.0 512.0,470.0 512.0,812.0 214.0,676.0" fill="#a8d300"/>
+<line x1="313.3" y1="314.0" x2="313.3" y2="721.3" stroke="#101111" stroke-width="7"/>
+<line x1="214.0" y1="382.7" x2="512.0" y2="584.0" stroke="#101111" stroke-width="7"/>
+<line x1="412.7" y1="392.0" x2="412.7" y2="766.7" stroke="#101111" stroke-width="7"/>
+<line x1="214.0" y1="529.3" x2="512.0" y2="698.0" stroke="#101111" stroke-width="7"/>
+<polygon points="512.0,470.0 810.0,236.0 810.0,676.0 512.0,812.0" fill="#6e8c00"/>
+<line x1="611.3" y1="392.0" x2="611.3" y2="766.7" stroke="#101111" stroke-width="7"/>
+<line x1="512.0" y1="584.0" x2="810.0" y2="382.7" stroke="#101111" stroke-width="7"/>
+<line x1="710.7" y1="314.0" x2="710.7" y2="721.3" stroke="#101111" stroke-width="7"/>
+<line x1="512.0" y1="698.0" x2="810.0" y2="529.3" stroke="#101111" stroke-width="7"/>
+<line x1="512" y1="470" x2="512" y2="812" stroke="#101111" stroke-width="8"/>
+<circle cx="214" cy="236" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+<circle cx="512" cy="470" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+<circle cx="810" cy="236" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+<circle cx="214" cy="676" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+<circle cx="512" cy="812" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+<circle cx="810" cy="676" r="37.5" fill="#f4f4f0" stroke="#101111" stroke-width="11"/>
+</svg>

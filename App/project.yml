@@ -16,6 +16,8 @@ targets:
     platform: iOS
     sources:
       - Fuentes
+      # El ícono de la app (el logo está en Marca/, fuera de la app).
+      - Recursos
       # Los shaders de ejemplo y las librerías de MadMapper, como carpeta tal cual dentro de la app.
       - path: Shaders
         type: folder
@@ -56,6 +58,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: mx.entropy.mapiko
         MARKETING_VERSION: "0.0.1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "6.0"
