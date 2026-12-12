@@ -51,11 +51,22 @@ public func senal(de ent: EntradaISF, enlaces: [String: Senal]) -> Senal? {
 
 /// Cómo sigue un deslizador a su valor (lo que pone la mano y lo que suma el audio): cuántos segundos tarda en
 /// subir y cuántos en bajar. En 0 llega de golpe; los dos lentos lo suavizan y le quitan el ataque.
+/// `profundidad`: cuánto del camino hasta el máximo puede llevarlo la música (1 todo, 0.3 un tercio).
 public struct Respuesta: Codable, Equatable, Sendable {
     public var subida: Double
     public var bajada: Double
-    public init(subida: Double = 0, bajada: Double = 0) {
-        (self.subida, self.bajada) = (subida, bajada)
+    public var profundidad: Double
+    public init(subida: Double = 0, bajada: Double = 0, profundidad: Double = 1) {
+        (self.subida, self.bajada, self.profundidad) = (subida, bajada, profundidad)
+    }
+
+    private enum CodingKeys: String, CodingKey { case subida, bajada, profundidad }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        subida = try c.decodeIfPresent(Double.self, forKey: .subida) ?? 0
+        bajada = try c.decodeIfPresent(Double.self, forKey: .bajada) ?? 0
+        profundidad = try c.decodeIfPresent(Double.self, forKey: .profundidad) ?? 1
     }
 }
 
@@ -73,10 +84,10 @@ public let giroDeColorConAudio = 0.5
 /// Mueve con el audio las entradas enlazadas. En un float, el valor del deslizador es el reposo y la señal lo
 /// lleva hasta el máximo de la entrada; en un color, la señal le gira el tono.
 public func aplicarAudio(_ valores: inout [String: [Double]], entradas: [EntradaISF], enlaces: [String: Senal],
-                         senales: [Senal: Double]) {
+                         senales: [Senal: Double], respuestas: [String: Respuesta] = [:]) {
     for ent in entradas {
         guard let s = senal(de: ent, enlaces: enlaces) else { continue }
-        let x = min(max(senales[s] ?? 0, 0), 1)
+        let x = min(max(senales[s] ?? 0, 0), 1) * min(max(respuestas[ent.nombre]?.profundidad ?? 1, 0), 1)
         if ent.tipo == .color {
             let c = valores[ent.nombre] ?? ent.defecto ?? [1, 1, 1, 1]
             guard c.count >= 3 else { continue }

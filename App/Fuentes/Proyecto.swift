@@ -156,6 +156,8 @@ final class Proyecto {
     private(set) var descomprimiendo: (nombre: String, avance: Double)?
     /// Lo que salió mal en algo que corre por su cuenta (una conversión), para avisarlo en el panel.
     var falla: String?
+    /// Los presets de movimiento guardados: sirven en cualquier show, en cualquier shader con sliders del mismo nombre.
+    private(set) var presets: [PresetDeMovimiento] = Proyecto.leerPresets()
     /// Las versiones guardadas del mapeo, la más nueva primero.
     private(set) var versiones: [URL] = []
     /// La resolución del proyector conectado, para escalar un show que llega de otro lado.
@@ -905,6 +907,86 @@ final class Proyecto {
         cambiar { m in
             guard let i = m.indice(id) else { return }
             if efecto { m.capas[i].enlacesDeAudioDelEfecto[nombre] = s } else { m.capas[i].enlacesDeAudio[nombre] = s }
+        }
+    }
+
+    // MARK: Presets de movimiento
+
+    private static var archivoDePresets: URL { URL.documentsDirectory.appending(path: "Motion Presets.json") }
+
+    private static func leerPresets() -> [PresetDeMovimiento] {
+        guard let d = try? Data(contentsOf: archivoDePresets) else { return [] }
+        return (try? JSONDecoder().decode([PresetDeMovimiento].self, from: d)) ?? []
+    }
+
+    private func escribirPresets() {
+        do {
+            try JSONEncoder().encode(presets).write(to: Self.archivoDePresets, options: .atomic)
+        } catch {
+            falla = "Couldn't save the presets: \(error.localizedDescription)"
+        }
+    }
+
+    /// Guarda un preset; uno con el mismo nombre se reemplaza.
+    func guardarPreset(_ nombre: String, _ ajustes: [String: AjusteDeSlider]) {
+        presets.removeAll { $0.nombre == nombre }
+        presets.append(PresetDeMovimiento(nombre: nombre, ajustes: ajustes))
+        escribirPresets()
+    }
+
+    func borrarPreset(_ id: UUID) {
+        presets.removeAll { $0.id == id }
+        escribirPresets()
+    }
+
+    /// Cómo están ahora los sliders de un shader: su sonido elegido, su subida y bajada y su loop.
+    func ajustesActuales(_ c: CapaDeMapeo, efecto: Bool, entradas: [EntradaISF]) -> [String: AjusteDeSlider] {
+        let enlaces = efecto ? c.enlacesDeAudioDelEfecto : c.enlacesDeAudio
+        let respuestas = efecto ? c.respuestasDelEfecto : c.respuestas
+        var r: [String: AjusteDeSlider] = [:]
+        for e in entradas where e.tipo == .float && !e.oculta && senalAutomatica(paraEntrada: e.nombre) == nil {
+            let destino = AccionMIDI.parametro(capa: c.id, efecto: efecto, nombre: e.nombre, componente: 0)
+            r[e.nombre] = AjusteDeSlider(senal: enlaces[e.nombre].flatMap { $0 == .ninguna ? nil : $0 },
+                                         respuesta: respuestas[e.nombre],
+                                         loop: show.osciladores.first { $0.destino == destino }.map(LoopDeSlider.init))
+        }
+        return r
+    }
+
+    /// Pone un preset en los sliders de un shader: el sonido y la respuesta en la superficie, el loop como un
+    /// oscilador del show. Lo que el preset no trae se queda como estaba.
+    func aplicar(_ ajustes: [String: AjusteDeSlider], capa id: Int, efecto: Bool, etiquetas: [String: String]) {
+        cambiar { m in
+            guard let i = m.indice(id) else { return }
+            for (n, a) in ajustes {
+                let r = a.respuesta == Respuesta() ? nil : a.respuesta
+                if efecto {
+                    m.capas[i].enlacesDeAudioDelEfecto[n] = a.senal
+                    m.capas[i].respuestasDelEfecto[n] = r
+                } else {
+                    m.capas[i].enlacesDeAudio[n] = a.senal
+                    m.capas[i].respuestas[n] = r
+                }
+            }
+        }
+        cambiarShow { s in
+            for (n, a) in ajustes {
+                let destino = AccionMIDI.parametro(capa: id, efecto: efecto, nombre: n, componente: 0)
+                if let l = a.loop {
+                    let o = s.oscilador(para: destino, nombre: "Loop · \(etiquetas[n] ?? n)")
+                    if let k = s.osciladores.firstIndex(where: { $0.id == o }) { l.poner(en: &s.osciladores[k]) }
+                } else {
+                    let quitados = Set(s.osciladores.filter { $0.destino == destino }.map(\.id))
+                    guard !quitados.isEmpty else { continue }
+                    s.osciladores.removeAll { quitados.contains($0.id) }
+                    s.midi.removeAll { m in
+                        switch m.accion {
+                        case .oscilador(let o), .velocidad(let o): quitados.contains(o)
+                        default: false
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -386,3 +386,10 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   Up & Down, Up (y vuelve a empezar), Down, Smooth Wave, Jump High/Low o Random; al tempo o en segundos; From y To
   dicen hasta dónde va. Es un oscilador (también sale en Tempo & Oscillators). Con "Learn MIDI", cada slider con
   loop ofrece "Loop On/Off" para un pad y "Loop Speed" para una perilla del Oxygen.
+- **Motion Presets** (arriba de los sliders de cada shader): Smart Mix (cada slider con el sonido que le queda
+  por su nombre: tamaño y brillo con el kick, detalle con los hats, ondas con el snare, color con la melodía,
+  giro con el volumen), Smooth Random (otro reparto cada vez, suave), Punchy, Breathe (loops lentos sin música)
+  y Clear All Motion. No tocan los maestros (intensidad, blackout, piso), las respuestas de audio, la posición
+  ni los que cambian de figura. "Save Current Setup as Preset…" guarda los tuyos en Documents/Motion Presets.json;
+  sirven en cualquier shader con sliders del mismo nombre.
+- **Music Amount** (en el botón de curva de cada slider): cuánto del camino hasta el máximo lo lleva la música.

@@ -177,7 +177,7 @@ final class MotorISF {
         guard case .success(let isf) = encabezado(ruta, revision: revision) else { return nil }
         var valores = valoresPorDefecto(isf.entradas).merging(parametros) { _, nuevo in nuevo }
         if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
-            aplicarAudio(&valores, entradas: isf.entradas, enlaces: enlaces, senales: senalesDeAudio())
+            aplicarAudio(&valores, entradas: isf.entradas, enlaces: enlaces, senales: senalesDeAudio(), respuestas: respuestas)
         }
         let defines = definesDe(isf, valores: valores)
         let claveDelShader = "\(ruta)#\(revision)#\(defines)"

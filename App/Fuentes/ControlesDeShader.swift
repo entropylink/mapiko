@@ -10,6 +10,8 @@ struct ControlesDeShader: View {
     let efecto: Bool
     let ruta: String
     private let proyecto = Proyecto.compartido
+    @State private var guardando = false
+    @State private var nombreDelPreset = ""
 
     private var titulo: String {
         (efecto ? "Effect: " : "Shader: ") + nombreDeShader(ruta)
@@ -29,6 +31,9 @@ struct ControlesDeShader: View {
                             .textSelection(.enabled)
                     }
                     let valores = valoresPorDefecto(isf.entradas).merging(efecto ? capa.parametrosDelEfecto : capa.parametros) { _, b in b }
+                    if isf.entradas.contains(where: { $0.tipo == .float && !$0.oculta }) {
+                        menuDePresets(isf, valores)
+                    }
                     if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
                         MedidoresDeAudio(motor: motor)
                     }
@@ -60,6 +65,60 @@ struct ControlesDeShader: View {
     }
 
     private var enlaces: [String: Senal] { efecto ? capa.enlacesDeAudioDelEfecto : capa.enlacesDeAudio }
+
+    /// Presets de movimiento: de un toque, cada slider con su sonido, su subida y bajada, cuánto lo mueve la
+    /// música y su loop. Los de fábrica y los guardados (que sirven en cualquier shader con sliders del mismo nombre).
+    private func menuDePresets(_ isf: ShaderISF, _ valores: [String: [Double]]) -> some View {
+        let floats = Set(isf.entradas.filter { $0.tipo == .float }.map(\.nombre))
+        let guardados = proyecto.presets.filter { !Set($0.ajustes.keys).isDisjoint(with: floats) }
+        let etiquetas = Dictionary(isf.entradas.map { ($0.nombre, $0.etiqueta ?? $0.nombre) }) { a, _ in a }
+        return Menu {
+            Section("Ready-Made") {
+                ForEach(PresetDeFabrica.allCases, id: \.self) { p in
+                    Button {
+                        proyecto.aplicar(p.ajustes(entradas: isf.entradas, valores: valores, semilla: UInt64.random(in: 0...UInt64.max)),
+                                         capa: capa.id, efecto: efecto, etiquetas: etiquetas)
+                    } label: {
+                        Text(p.nombre)
+                        Text(p.descripcion)
+                    }
+                }
+            }
+            if !guardados.isEmpty {
+                Section("Saved") {
+                    ForEach(guardados) { g in
+                        Button(g.nombre) {
+                            proyecto.aplicar(g.ajustes.filter { floats.contains($0.key) }, capa: capa.id, efecto: efecto, etiquetas: etiquetas)
+                        }
+                    }
+                    Menu("Delete a Saved Preset") {
+                        ForEach(guardados) { g in
+                            Button(g.nombre, role: .destructive) { proyecto.borrarPreset(g.id) }
+                        }
+                    }
+                }
+            }
+            Button("Save Current Setup as Preset…", systemImage: "square.and.arrow.down") {
+                nombreDelPreset = ""
+                guardando = true
+            }
+        } label: {
+            Label("Motion Presets", systemImage: "wand.and.stars")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Marca.lima)
+        }
+        .alert("Save Preset", isPresented: $guardando) {
+            TextField("Name", text: $nombreDelPreset)
+            Button("Save") {
+                let nombre = nombreDelPreset.trimmingCharacters(in: .whitespaces)
+                guard !nombre.isEmpty else { return }
+                proyecto.guardarPreset(nombre, proyecto.ajustesActuales(capa, efecto: efecto, entradas: isf.entradas))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Keeps the sound, rise and fall, music amount and loop of every slider of this shader, to use on any shader.")
+        }
+    }
 
     /// Un menú para que el audio mueva la entrada: kick, snare, hats, bass, melody o level. Las que se llaman
     /// como una señal (mat_kick…) ya la siguen solas.
@@ -289,15 +348,30 @@ private struct BotonDeRespuesta: View {
                 Text(etiqueta).font(.headline)
                 tiempo("Rise", respuesta.subida) { var r = respuesta; r.subida = $0; cambiar(r) }
                 tiempo("Fall", respuesta.bajada) { var r = respuesta; r.bajada = $0; cambiar(r) }
+                // Cuánto del camino hasta el máximo lo lleva la música: menos, para que no brinque de más.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Music Amount")
+                        Spacer()
+                        Text("\(Int((respuesta.profundidad * 100).rounded())) %").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Deslizador(value: Binding(get: { respuesta.profundidad }, set: { v in
+                        var r = respuesta
+                        r.profundidad = v
+                        cambiar(r)
+                    }), in: 0...1)
+                }
                 Divider()
-                ForEach(Self.atajos, id: \.0) { nombre, r in
+                ForEach(Self.atajos, id: \.0) { nombre, atajo in
                     Button {
+                        var r = atajo
+                        r.profundidad = respuesta.profundidad
                         cambiar(r)
                     } label: {
                         HStack {
                             Text(nombre)
                             Spacer()
-                            if r == respuesta { Image(systemName: "checkmark") }
+                            if atajo.subida == respuesta.subida && atajo.bajada == respuesta.bajada { Image(systemName: "checkmark") }
                         }
                     }
                 }
