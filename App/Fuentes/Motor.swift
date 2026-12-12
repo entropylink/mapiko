@@ -21,6 +21,7 @@ private struct Estilo {
     var recorte = SIMD4<Float>(0, 0, 1, 1)
     var generador: Int32 = 0
     var matiz: Float = 0
+    var tinte = SIMD4<Float>(0, 0, 0, 0)
 }
 
 /// Mismo orden y tamaño que `Mezclador` en Render.metal.
@@ -229,7 +230,8 @@ final class Motor {
             let r = c.recorte ?? .completo
             var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado), opacidad: Float(c.opacidad), tiempo: tiempo,
                                 recorte: SIMD4<Float>(Float(r.x), Float(r.y), Float(r.ancho), Float(r.alto)),
-                                matiz: Float(c.giroDeTono(senales)))
+                                matiz: Float(c.giroDeTono(senales)),
+                                tinte: SIMD4<Float>(c.colorDeTinte.count >= 3 ? c.colorDeTinte.prefix(3).map(Float.init) + [Float(c.tenido)] : [0, 0, 0, 0]))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
             // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
             // la pieza a oscuras.

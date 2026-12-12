@@ -127,3 +127,40 @@ func colorEnlazado() throws {
     #expect(cerca(try #require(v["tinta"]), girarMatiz([1, 0, 0], giroDeColorConAudio) + [1]))
     #expect(v["kick"] == [1, 0, 0, 1])
 }
+
+private func orden(_ m: Mapeo) -> [Int] { m.capas.map(\.id) }
+
+@Test("varias superficies suben y bajan juntas, sin cambiar su orden y sin pasarse del borde")
+func moverVarias() {
+    var m = mapeoCon([.cuadro, .triangulo, .circulo, .linea, .mascara])
+    let ids = orden(m)  // [1, 2, 3, 4, 5], la última encima
+    m.mover([ids[0], ids[2]], 1)
+    #expect(orden(m) == [ids[1], ids[0], ids[3], ids[2], ids[4]])
+    m.mover([ids[0], ids[2]], 1)
+    #expect(orden(m) == [ids[1], ids[3], ids[0], ids[4], ids[2]])
+    // La de hasta arriba ya no sube; la otra se le junta abajo.
+    m.mover([ids[0], ids[2]], 1)
+    #expect(orden(m) == [ids[1], ids[3], ids[4], ids[0], ids[2]])
+    m.mover([ids[0], ids[2]], 1)
+    #expect(orden(m) == [ids[1], ids[3], ids[4], ids[0], ids[2]])
+    m.mover([ids[1]], -1)
+    #expect(orden(m) == [ids[1], ids[3], ids[4], ids[0], ids[2]])
+}
+
+@Test("llevar varias hasta arriba o hasta abajo conserva su orden")
+func llevarVarias() {
+    var m = mapeoCon([.cuadro, .triangulo, .circulo, .linea])
+    let ids = orden(m)
+    m.llevar([ids[0], ids[2]], arriba: true)
+    #expect(orden(m) == [ids[1], ids[3], ids[0], ids[2]])
+    m.llevar([ids[2], ids[3]], arriba: false)
+    #expect(orden(m) == [ids[3], ids[2], ids[1], ids[0]])
+}
+
+@Test("teñir: lo blanco queda del color del tinte, lo negro sigue negro, y 0 no cambia nada")
+func tenido() {
+    let magenta = [1.0, 0.2, 0.6]
+    #expect(cerca(tenir([1, 1, 1], magenta, 1), magenta))
+    #expect(cerca(tenir([0, 0, 0], magenta, 1), [0, 0, 0]))
+    #expect(cerca(tenir([0.3, 0.5, 0.7], magenta, 0), [0.3, 0.5, 0.7]))
+}

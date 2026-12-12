@@ -21,6 +21,7 @@ struct Estilo {
     float4 recorte;     // qué parte de la imagen se usa: x, y, ancho, alto (0 a 1)
     int generador;      // cuál, en el orden de Generador.allCases
     float matiz;        // vueltas que se gira el tono (0 no cambia nada)
+    float4 tinte;       // rgb del tinte y cuánto se tiñe (a, de 0 a 1)
 };
 
 struct Fragmento {
@@ -65,10 +66,20 @@ static float3 girarMatiz(float3 c, float vueltas) {
     return saturate(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs));
 }
 
+// Teñir y luego girar el tono: así un contenido en blanco y negro también cambia de color con la música.
+// Es la misma cuenta que tenir y girarMatiz en MapikoCore.
+static float3 colorear(float3 c, constant Estilo &e) {
+    if (e.tinte.a > 0.0) {
+        float brillo = dot(c, float3(0.2126, 0.7152, 0.0722));
+        c = mix(c, brillo * e.tinte.rgb, saturate(e.tinte.a));
+    }
+    return girarMatiz(c, e.matiz);
+}
+
 // El color listo para el blending: multiplicado por lo que se ve de ese punto y por la opacidad.
 static float4 premultiplicado(float3 color, float2 uv, constant Estilo &e) {
     float a = orilla(uv, e) * e.opacidad;
-    return float4(girarMatiz(color, e.matiz) * a, a);
+    return float4(colorear(color, e) * a, a);
 }
 
 fragment float4 conTextura(Fragmento f [[stage_in]],
@@ -79,7 +90,7 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
     // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
     float4 c = textura.sample(muestreo, st);
     float a = orilla(f.uv, e) * e.opacidad * saturate(c.a);
-    return float4(girarMatiz(c.rgb, e.matiz) * a, a);
+    return float4(colorear(c.rgb, e) * a, a);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.

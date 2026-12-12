@@ -123,7 +123,15 @@ final class Proyecto {
     private(set) var biblioteca: [ShaderIncluido] = []
     var salida = ModoDeSalida.mapeo
     /// La superficie elegida y, si hay, su punto elegido (para las flechas).
-    var seleccion: Toque?
+    var seleccion: Toque? {
+        didSet { if !seleccionMultiple, !elegidas.isEmpty { elegidas = [] } }
+    }
+    /// Con "Select" encendido, tocar superficies en la tira las suma o las quita de la selección.
+    var seleccionMultiple = false {
+        didSet { if !seleccionMultiple { elegidas = [] } }
+    }
+    /// Las demás superficies elegidas junto con `seleccion`.
+    var elegidas: Set<Int> = []
     /// El contenido se dibuja también en el editor del iPad, para mapear sin proyector.
     var vistaPrevia = true
     /// Sube con cada importación, para que el motor recargue aunque el archivo nuevo se llame igual.
@@ -365,6 +373,36 @@ final class Proyecto {
         seleccion.flatMap { mapeo.capa($0.id) }
     }
 
+    /// Todas las elegidas (la principal y las demás), de abajo hacia arriba.
+    var idsElegidos: [Int] {
+        mapeo.capas.map(\.id).filter { $0 == seleccion?.id || elegidas.contains($0) }
+    }
+
+    /// Suma o quita una superficie de la selección. La que se suma pasa a ser la principal (la del panel).
+    func alternarEnSeleccion(_ id: Int) {
+        if idsElegidos.contains(id) {
+            elegidas.remove(id)
+            if seleccion?.id == id {
+                let otra = idsElegidos.last { $0 != id }
+                if let otra { elegidas.remove(otra) }
+                seleccion = otra.map { Toque($0) }
+            }
+        } else {
+            if let s = seleccion { elegidas.insert(s.id) }
+            seleccion = Toque(id)
+        }
+    }
+
+    /// El mismo cambio en todas las superficies elegidas (las máscaras no, si `conContenido`), en un paso de deshacer.
+    func cambiarElegidas(clave: String? = nil, conContenido: Bool = true, _ cambio: (inout CapaDeMapeo) -> Void) {
+        let ids = Set(idsElegidos)
+        cambiar(clave: clave) { m in
+            for i in m.capas.indices where ids.contains(m.capas[i].id) && (!conContenido || m.capas[i].superficie.forma != .mascara) {
+                cambio(&m.capas[i])
+            }
+        }
+    }
+
     /// Para los deslizadores del panel: el recorte de la superficie elegida. Arrastrar uno es un solo paso de deshacer.
     var recorteElegido: Recorte {
         get { elegida?.recorte ?? .completo }
@@ -383,9 +421,7 @@ final class Proyecto {
         set {
             guard let id = seleccion?.id else { return }
             let o = min(max(newValue, 0), 1)
-            cambiar(clave: "opacidad \(id)") { m in
-                if let i = m.indice(id) { m.capas[i].opacidad = o }
-            }
+            cambiarElegidas(clave: "opacidad \(id)") { $0.opacidad = o }
         }
     }
 
@@ -471,6 +507,7 @@ final class Proyecto {
                 seleccion = nil
             }
         }
+        if elegidas.contains(where: { mapeo.capa($0) == nil }) { elegidas = elegidas.filter { mapeo.capa($0) != nil } }
         guardarPronto()
     }
 
@@ -785,16 +822,15 @@ final class Proyecto {
     /// Pone un shader en la superficie elegida: como contenido, o como efecto si es un Surface FX o un filtro.
     /// Con otro shader, los valores que se habían movido vuelven a su valor por defecto.
     func ponerShader(_ ruta: String) {
-        guard let id = seleccion?.id else { return }
         let efecto = shaders.first { $0.ruta == ruta }?.efecto ?? false
-        cambiar { m in
-            guard let i = m.indice(id) else { return }
+        // En todas las superficies elegidas.
+        cambiarElegidas { c in
             if efecto {
-                if m.capas[i].efecto != ruta { (m.capas[i].parametrosDelEfecto, m.capas[i].enlacesDeAudioDelEfecto) = ([:], [:]) }
-                m.capas[i].efecto = ruta
+                if c.efecto != ruta { (c.parametrosDelEfecto, c.enlacesDeAudioDelEfecto) = ([:], [:]) }
+                c.efecto = ruta
             } else {
-                if m.capas[i].contenido != .shader(ruta) { (m.capas[i].parametros, m.capas[i].enlacesDeAudio) = ([:], [:]) }
-                m.capas[i].contenido = .shader(ruta)
+                if c.contenido != .shader(ruta) { (c.parametros, c.enlacesDeAudio) = ([:], [:]) }
+                c.contenido = .shader(ruta)
             }
         }
     }
@@ -989,6 +1025,7 @@ final class Proyecto {
         puedeDeshacer = false
         puedeRehacer = false
         transicion = nil
+        seleccionMultiple = false
         seleccion = m.capas.last.map { Toque($0.id) }
     }
 

@@ -70,6 +70,15 @@ public func aplicarAudio(_ valores: inout [String: [Double]], entradas: [Entrada
     }
 }
 
+/// Tiñe un color: lo lleva hacia su brillo multiplicado por `tinte` (r, g, b), `cuanto` de 0 a 1. Así lo blanco
+/// queda del color del tinte y lo negro sigue negro. Es la misma cuenta que `tenir` en Render.metal.
+public func tenir(_ c: [Double], _ tinte: [Double], _ cuanto: Double) -> [Double] {
+    guard c.count >= 3, tinte.count >= 3 else { return c }
+    let brillo = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    let k = min(max(cuanto, 0), 1)
+    return (0..<3).map { c[$0] + (brillo * tinte[$0] - c[$0]) * k }
+}
+
 /// Gira el tono de un color (r, g, b de 0 a 1) tantas vueltas: alrededor del eje de los grises, así que el gris no
 /// cambia y una vuelta entera lo deja igual. Es la misma cuenta que `girarMatiz` en Render.metal.
 public func girarMatiz(_ c: [Double], _ vueltas: Double) -> [Double] {

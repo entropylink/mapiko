@@ -653,7 +653,7 @@ struct PanelDelIPad: View {
     }
 
     private func contenido(_ c: CapaDeMapeo) -> some View {
-        Section("Content of \(c.nombre)") {
+        Section(proyecto.idsElegidos.count > 1 ? "Content of \(proyecto.idsElegidos.count) surfaces" : "Content of \(c.nombre)") {
             Menu {
                 Button(Contenido.alineacion.nombre) { asignar(.alineacion, a: c.id) }
                 Button(Contenido.blanco.nombre) { asignar(.blanco, a: c.id) }
@@ -695,9 +695,7 @@ struct PanelDelIPad: View {
             Menu {
                 ForEach(Mezcla.allCases, id: \.self) { mz in
                     Button(mz.nombre) {
-                        proyecto.cambiar { m in
-                            if let i = m.indice(c.id) { m.capas[i].mezcla = mz }
-                        }
+                        proyecto.cambiarElegidas { $0.mezcla = mz }
                     }
                 }
             } label: {
@@ -711,23 +709,39 @@ struct PanelDelIPad: View {
         }
     }
 
-    /// El tono de todo lo que muestra la superficie: fijo, o girando con una señal de la música.
+    /// El color de todo lo que muestra la superficie: teñido, con el tono girado, y moviéndose con la música.
+    /// Lo que se cambia aquí va a todas las superficies elegidas.
     private func color(_ c: CapaDeMapeo) -> some View {
         Section {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("Colorize")
+                    Spacer()
+                    ColorPicker("Tint", selection: Binding(get: {
+                        Color(red: c.colorDeTinte.first ?? 1, green: c.colorDeTinte.count > 1 ? c.colorDeTinte[1] : 0,
+                              blue: c.colorDeTinte.count > 2 ? c.colorDeTinte[2] : 0)
+                    }, set: { nuevo in
+                        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                        UIColor(nuevo).getRed(&r, green: &g, blue: &b, alpha: &a)
+                        proyecto.cambiarElegidas(clave: "tinte \(c.id)") { $0.colorDeTinte = [r, g, b].map { min(max(Double($0), 0), 1) } }
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+                    Text("\(Int((c.tenido * 100).rounded())) %").monospacedDigit().foregroundStyle(.secondary)
+                }
+                Deslizador(value: Binding(get: { c.tenido }, set: { v in
+                    proyecto.cambiarElegidas(clave: "tenido \(c.id)") { $0.tenido = v }
+                }), in: 0...1)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 LabeledContent("Hue Shift") {
                     Text("\(Int((c.matiz * 360).rounded()))°").monospacedDigit()
                 }
                 Deslizador(value: Binding(get: { c.matiz }, set: { v in
-                    proyecto.cambiar(clave: "matiz \(c.id)") { m in
-                        if let i = m.indice(c.id) { m.capas[i].matiz = v }
-                    }
+                    proyecto.cambiarElegidas(clave: "matiz \(c.id)") { $0.matiz = v }
                 }), in: 0...1)
             }
             Picker("Changes With", selection: Binding(get: { c.colorConAudio ?? .ninguna }, set: { s in
-                proyecto.cambiar { m in
-                    if let i = m.indice(c.id) { m.capas[i].colorConAudio = s == .ninguna ? nil : s }
-                }
+                proyecto.cambiarElegidas { $0.colorConAudio = s == .ninguna ? nil : s }
             })) {
                 Text("Nothing").tag(Senal.ninguna)
                 ForEach(Senal.allCases.filter { $0 != .ninguna }, id: \.self) { s in Text(s.titulo).tag(s) }
@@ -738,16 +752,14 @@ struct PanelDelIPad: View {
                         Text("\(Int((c.giroConAudio * 360).rounded()))°").monospacedDigit()
                     }
                     Deslizador(value: Binding(get: { c.giroConAudio }, set: { v in
-                        proyecto.cambiar(clave: "giro \(c.id)") { m in
-                            if let i = m.indice(c.id) { m.capas[i].giroConAudio = v }
-                        }
+                        proyecto.cambiarElegidas(clave: "giro \(c.id)") { $0.giroConAudio = v }
                     }), in: 0...1)
                 }
             }
         } header: {
             Text("Color")
         } footer: {
-            Text("Turns the colors of whatever the surface shows: a shader, a video, a photo. With a sound picked, the colors move with it, from the hue shift up to how far it turns.")
+            Text("Colorize tints whatever the surface shows, so black-and-white effects change color too. Hue Shift turns the colors; with a sound picked, they turn with it up to How Far It Turns.")
         }
     }
 
@@ -859,9 +871,7 @@ struct PanelDelIPad: View {
         case .delProyecto(let ruta): proyecto.ponerShader(ruta)
         case .incluido(let s): ponerIncluido(s)
         case .ninguno:
-            proyecto.cambiar { m in
-                if let i = m.indice(id) { m.capas[i].efecto = nil }
-            }
+            proyecto.cambiarElegidas { $0.efecto = nil }
         }
     }
 
@@ -886,10 +896,9 @@ struct PanelDelIPad: View {
         return "\(m.nx)×\(m.ny)"
     }
 
+    /// En todas las superficies elegidas.
     private func asignar(_ contenido: Contenido, a id: Int) {
-        proyecto.cambiar { m in
-            if let i = m.indice(id) { m.capas[i].contenido = contenido }
-        }
+        proyecto.cambiarElegidas { $0.contenido = contenido }
     }
 
     private func renombrar() {

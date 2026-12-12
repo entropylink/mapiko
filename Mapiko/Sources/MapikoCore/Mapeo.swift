@@ -63,6 +63,10 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// La señal del audio que gira el tono además de `matiz`, y cuántas vueltas con la señal a tope.
     public var colorConAudio: Senal?
     public var giroConAudio = 0.5
+    /// Tiñe lo que muestra la superficie de `colorDeTinte` (0 nada, 1 todo), para que cambie de color aunque sea
+    /// blanco y negro. El giro de tono va después, así que la música también mueve el tinte.
+    public var tenido = 0.0
+    public var colorDeTinte = [1.0, 0.2, 0.6]
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -91,6 +95,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         matiz = try c.decodeIfPresent(Double.self, forKey: .matiz) ?? 0
         colorConAudio = try c.decodeIfPresent(Senal.self, forKey: .colorConAudio)
         giroConAudio = try c.decodeIfPresent(Double.self, forKey: .giroConAudio) ?? 0.5
+        tenido = try c.decodeIfPresent(Double.self, forKey: .tenido) ?? 0
+        colorDeTinte = try c.decodeIfPresent([Double].self, forKey: .colorDeTinte) ?? [1, 0.2, 0.6]
     }
 }
 
@@ -219,6 +225,29 @@ public struct Mapeo: Equatable, Sendable, Codable {
 
     public mutating func borrar(_ id: Int) {
         capas.removeAll { $0.id == id }
+    }
+
+    /// Sube (+1) o baja (-1) varias superficies juntas un lugar, sin cambiar su orden entre ellas. La que ya
+    /// está hasta arriba (o hasta abajo) se queda, y las demás se juntan con ella.
+    public mutating func mover(_ ids: Set<Int>, _ dir: Int) {
+        let orden = dir > 0 ? Array(capas.indices.reversed()) : Array(capas.indices)
+        var tope = dir > 0 ? capas.count : -1
+        for i in orden where ids.contains(capas[i].id) {
+            let j = i + (dir > 0 ? 1 : -1)
+            if j != tope, capas.indices.contains(j) {
+                capas.swapAt(i, j)
+                tope = j
+            } else {
+                tope = i
+            }
+        }
+    }
+
+    /// Lleva varias superficies hasta arriba (encima de todas) o hasta abajo, sin cambiar su orden entre ellas.
+    public mutating func llevar(_ ids: Set<Int>, arriba: Bool) {
+        let elegidas = capas.filter { ids.contains($0.id) }
+        let resto = capas.filter { !ids.contains($0.id) }
+        capas = arriba ? resto + elegidas : elegidas + resto
     }
 
     /// Sube (+1) o baja (-1) una superficie en el orden de dibujo.

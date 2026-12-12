@@ -46,53 +46,182 @@ extension Forma {
 // MARK: Superficies
 
 /// Todas las superficies y máscaras de la escena editada, de la de hasta arriba a la de hasta abajo. Tocar una la
-/// elige sin arriesgarse a moverla.
+/// elige sin arriesgarse a moverla; con Select se eligen varias, y lo que se haga en el panel les toca a todas.
+/// Dejarla presionada o tocarla dos veces abre su menú.
 struct TiraDeSuperficies: View {
-    private let proyecto = Proyecto.compartido
+    @Bindable private var proyecto = Proyecto.compartido
+    @State private var menuDe: Int?
+    @State private var renombrando: Int?
+    @State private var nombre = ""
 
     var body: some View {
-        ScrollViewReader { lector in
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(proyecto.mapeo.capas.reversed()) { c in
-                        ficha(c).id(c.id)
+        let ids = Set(proyecto.idsElegidos)
+        HStack(spacing: 8) {
+            boton("arrow.up", "Raise") { proyecto.cambiar { $0.mover(ids, 1) } }
+                .disabled(ids.isEmpty)
+            boton("arrow.down", "Lower") { proyecto.cambiar { $0.mover(ids, -1) } }
+                .disabled(ids.isEmpty)
+            Toggle(isOn: $proyecto.seleccionMultiple) {
+                Label("Select", systemImage: "checkmark.circle")
+            }
+            .toggleStyle(.button)
+            .buttonStyle(.bordered)
+            .tint(proyecto.seleccionMultiple ? Marca.lima : .white)
+            .accessibilityHint("Pick several surfaces to change them together")
+            Divider().frame(height: 28)
+            ScrollViewReader { lector in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(proyecto.mapeo.capas.reversed()) { c in
+                            ficha(c, ids: ids).id(c.id)
+                        }
+                        if proyecto.mapeo.capas.isEmpty {
+                            Text("No surfaces in this scene yet. Add one in the Surfaces tab.")
+                                .font(.subheadline)
+                                .foregroundStyle(Marca.tenue)
+                        }
                     }
-                    if proyecto.mapeo.capas.isEmpty {
-                        Text("No surfaces in this scene yet. Add one in the Surfaces tab.")
-                            .font(.subheadline)
-                            .foregroundStyle(Marca.tenue)
-                    }
+                    .padding(.trailing, 16)
                 }
-                .padding(.horizontal, 16)
+                .scrollIndicators(.hidden)
+                .onChange(of: proyecto.seleccion?.id) { _, id in
+                    guard let id else { return }
+                    withAnimation(.snappy) { lector.scrollTo(id, anchor: .center) }
+                }
             }
-            .scrollIndicators(.hidden)
-            .frame(height: 52)
-            .onChange(of: proyecto.seleccion?.id) { _, id in
-                guard let id else { return }
-                withAnimation(.snappy) { lector.scrollTo(id, anchor: .center) }
+        }
+        .padding(.leading, 16)
+        .frame(height: 56)
+        .alert("Rename Surface", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+            TextField("Name", text: $nombre)
+            Button("Rename") {
+                let n = nombre.trimmingCharacters(in: .whitespaces)
+                if let id = renombrando, !n.isEmpty {
+                    proyecto.cambiar { m in if let i = m.indice(id) { m.capas[i].nombre = String(n.prefix(40)) } }
+                }
+                renombrando = nil
             }
+            Button("Cancel", role: .cancel) { renombrando = nil }
         }
     }
 
-    private func ficha(_ c: CapaDeMapeo) -> some View {
-        let elegida = proyecto.seleccion?.id == c.id
+    private func boton(_ icono: String, _ nombre: String, _ hacer: @escaping () -> Void) -> some View {
+        Button(action: hacer) {
+            Image(systemName: icono).font(.body.weight(.semibold)).frame(width: 30, height: 28)
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+        .accessibilityLabel(nombre)
+    }
+
+    private func ficha(_ c: CapaDeMapeo, ids: Set<Int>) -> some View {
+        let principal = proyecto.seleccion?.id == c.id
+        let elegida = ids.contains(c.id)
         return Button {
-            proyecto.seleccion = Toque(c.id)
+            if proyecto.seleccionMultiple {
+                proyecto.alternarEnSeleccion(c.id)
+            } else {
+                proyecto.seleccion = Toque(c.id)
+            }
         } label: {
             HStack(spacing: 6) {
+                if proyecto.seleccionMultiple {
+                    Image(systemName: elegida ? "checkmark.circle.fill" : "circle")
+                }
                 Image(systemName: c.oculta ? "eye.slash" : c.superficie.forma.icono)
                 Text(c.nombre).lineLimit(1)
                 if c.bloqueada { Image(systemName: "lock.fill").font(.caption2) }
             }
             .font(.subheadline.weight(elegida ? .semibold : .regular))
-            .foregroundStyle(elegida ? Color.black : (c.oculta ? Marca.tenue : .white))
+            .foregroundStyle(principal ? Color.black : (c.oculta ? Marca.tenue : .white))
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(elegida ? Marca.lima : Marca.fila, in: Capsule())
+            .background(principal ? Marca.lima : (elegida ? Marca.lima.opacity(0.3) : Marca.fila), in: Capsule())
+            .overlay(Capsule().stroke(elegida && !principal ? Marca.lima : .clear, lineWidth: 1.5))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = c.id })
+        .contextMenu { acciones(c, ids: ids) }
+        .popover(isPresented: Binding(get: { menuDe == c.id }, set: { if !$0 { menuDe = nil } })) {
+            List { acciones(c, ids: ids) }
+                .listStyle(.insetGrouped)
+                .frame(minWidth: 280, minHeight: 470)
+                .presentationCompactAdaptation(.popover)
+        }
         .accessibilityAddTraits(elegida ? .isSelected : [])
+        .accessibilityHint("Double-tap and hold, or tap twice, for more")
+    }
+
+    /// Lo del menú de una superficie. Si es parte de la selección, le toca a todas las elegidas.
+    @ViewBuilder
+    private func acciones(_ c: CapaDeMapeo, ids: Set<Int>) -> some View {
+        let todas = ids.contains(c.id) ? ids : [c.id]
+        let varias = todas.count > 1
+        let hecho = { menuDe = nil }
+        Section(varias ? "\(todas.count) surfaces" : c.nombre) {
+            Button("Raise", systemImage: "arrow.up") { proyecto.cambiar { $0.mover(todas, 1) }; hecho() }
+            Button("Lower", systemImage: "arrow.down") { proyecto.cambiar { $0.mover(todas, -1) }; hecho() }
+            Button("Bring to Front", systemImage: "square.3.layers.3d.top.filled") { proyecto.cambiar { $0.llevar(todas, arriba: true) }; hecho() }
+            Button("Send to Back", systemImage: "square.3.layers.3d.bottom.filled") { proyecto.cambiar { $0.llevar(todas, arriba: false) }; hecho() }
+        }
+        Section {
+            Button(c.oculta ? "Show" : "Hide", systemImage: c.oculta ? "eye" : "eye.slash") {
+                let ocultar = !c.oculta
+                proyecto.cambiar { m in for i in m.capas.indices where todas.contains(m.capas[i].id) { m.capas[i].oculta = ocultar } }
+                hecho()
+            }
+            Button(c.bloqueada ? "Unlock" : "Lock", systemImage: c.bloqueada ? "lock.open" : "lock") {
+                let bloquear = !c.bloqueada
+                proyecto.cambiar { m in for i in m.capas.indices where todas.contains(m.capas[i].id) { m.capas[i].bloqueada = bloquear } }
+                hecho()
+            }
+            Button("Duplicate", systemImage: "plus.square.on.square") {
+                var nuevas: [Int] = []
+                proyecto.cambiar { m in
+                    for id in m.capas.map(\.id) where todas.contains(id) { if let n = m.duplicar(id) { nuevas.append(n) } }
+                }
+                if let ultima = nuevas.last {
+                    proyecto.seleccion = Toque(ultima)
+                    if proyecto.seleccionMultiple { proyecto.elegidas = Set(nuevas.dropLast()) }
+                }
+                hecho()
+            }
+            if !varias {
+                Button("Rename…", systemImage: "character.cursor.ibeam") {
+                    nombre = c.nombre
+                    renombrando = c.id
+                    hecho()
+                }
+            }
+        }
+        Section {
+            if proyecto.seleccionMultiple {
+                Button(ids.contains(c.id) ? "Remove from Selection" : "Add to Selection",
+                       systemImage: ids.contains(c.id) ? "minus.circle" : "plus.circle") {
+                    proyecto.alternarEnSeleccion(c.id)
+                    hecho()
+                }
+            } else {
+                Button("Select Several", systemImage: "checkmark.circle") {
+                    proyecto.seleccionMultiple = true
+                    if proyecto.seleccion?.id != c.id { proyecto.alternarEnSeleccion(c.id) }
+                    hecho()
+                }
+            }
+            Button("Select All", systemImage: "checkmark.circle.fill") {
+                proyecto.seleccionMultiple = true
+                proyecto.seleccion = Toque(c.id)
+                proyecto.elegidas = Set(proyecto.mapeo.capas.map(\.id)).subtracting([c.id])
+                hecho()
+            }
+        }
+        Section {
+            Button(varias ? "Delete \(todas.count) Surfaces" : "Delete", systemImage: "trash", role: .destructive) {
+                proyecto.cambiar { m in for id in todas { m.borrar(id) } }
+                hecho()
+            }
+        }
     }
 }
 
@@ -105,6 +234,7 @@ struct TiraDeEscenas: View {
     @State private var renombrando: Escena?
     @State private var nombre = ""
     @State private var porBorrar: Escena?
+    @State private var menuDe: Int?
 
     private static let duraciones: [Double] = [0.25, 0.5, 1, 1.5, 2, 3, 5]
 
@@ -195,7 +325,6 @@ struct TiraDeEscenas: View {
         let escenas = proyecto.escenas
         let editada = e.id == escenas.editada
         let alAire = e.id == escenas.alAire
-        let i = escenas.indice(e.id) ?? 0
         return VStack(alignment: .leading, spacing: 4) {
             Croquis(mapeo: editada ? proyecto.mapeo : e.mapeo)
                 .frame(width: 112, height: 63)
@@ -219,15 +348,35 @@ struct TiraDeEscenas: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { proyecto.editar(e.id) }
-        .contextMenu {
-            Button("Go Live", systemImage: "play.fill") { proyecto.ponerAlAire(e.id) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = e.id })
+        .contextMenu { acciones(e) }
+        .popover(isPresented: Binding(get: { menuDe == e.id }, set: { if !$0 { menuDe = nil } })) {
+            List { acciones(e) }
+                .listStyle(.insetGrouped)
+                .frame(minWidth: 280, minHeight: 470)
+                .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(e.nombre)\(alAire ? ", live" : "")\(editada ? ", editing" : "")")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Lo del menú de una escena: al dejarla presionada o al tocarla dos veces.
+    @ViewBuilder
+    private func acciones(_ e: Escena) -> some View {
+        let escenas = proyecto.escenas
+        let editada = e.id == escenas.editada
+        let alAire = e.id == escenas.alAire
+        let i = escenas.indice(e.id) ?? 0
+            Button("Go Live", systemImage: "play.fill") { proyecto.ponerAlAire(e.id); menuDe = nil }
                 .disabled(alAire)
-            Button("Edit", systemImage: "pencil") { proyecto.editar(e.id) }
+            Button("Edit", systemImage: "pencil") { proyecto.editar(e.id); menuDe = nil }
                 .disabled(editada)
-            Button("Duplicate", systemImage: "plus.square.on.square") { proyecto.clonarEscena(e.id) }
+            Button("Duplicate", systemImage: "plus.square.on.square") { proyecto.clonarEscena(e.id); menuDe = nil }
             Button("Rename…", systemImage: "character.cursor.ibeam") {
                 nombre = e.nombre
                 renombrando = e
+                menuDe = nil
             }
             Menu("Transition In", systemImage: e.transicion.tipo.icono) {
                 Picker("Transition", selection: Binding(get: { e.transicion.tipo }, set: { t in
@@ -246,16 +395,12 @@ struct TiraDeEscenas: View {
                 }
             }
             .disabled(e.transicion.tipo == .corte)
-            Button("Move Left", systemImage: "arrow.left") { proyecto.moverEscena(e.id, -1) }
+            Button("Move Left", systemImage: "arrow.left") { proyecto.moverEscena(e.id, -1); menuDe = nil }
                 .disabled(i == 0)
-            Button("Move Right", systemImage: "arrow.right") { proyecto.moverEscena(e.id, 1) }
+            Button("Move Right", systemImage: "arrow.right") { proyecto.moverEscena(e.id, 1); menuDe = nil }
                 .disabled(i == escenas.lista.count - 1)
-            Button("Delete", systemImage: "trash", role: .destructive) { porBorrar = e }
+            Button("Delete", systemImage: "trash", role: .destructive) { porBorrar = e; menuDe = nil }
                 .disabled(escenas.lista.count == 1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(e.nombre)\(alAire ? ", live" : "")\(editada ? ", editing" : "")")
-        .accessibilityAddTraits(.isButton)
     }
 
     private static func segundos(_ d: Double) -> String {
