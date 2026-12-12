@@ -7,12 +7,28 @@ import SwiftUI
 import UIKit
 
 private nonisolated let lima = Marca.lima
+private nonisolated let cian = Marca.cian
 
 struct EditorDeMapeo: View {
     @Bindable private var proyecto = Proyecto.compartido
     @State private var tocando = false
     @State private var activo: Activo?
     @State private var deADiez = false
+    /// Acercamiento (1 = el lienzo cabe completo) y cuánto se corrió su centro del centro de la vista, en puntos.
+    @State private var zoom = 1.0
+    @State private var corrimiento = CGSize.zero
+    @State private var tamano = CGSize.zero
+    @State private var pellizco: (zoom: Double, corrimiento: CGSize, donde: CGPoint)?
+    @State private var paneo: CGSize?
+    @State private var inicioDelToque: CGPoint?
+    /// El toque que un pellizco interrumpió: lo que reste de él ya no mueve nada.
+    @State private var toqueAnulado: CGPoint?
+    /// La mira: dos líneas que cruzan el lienzo en el punto exacto. Sigue al dedo, al mouse o al punto elegido.
+    @AppStorage("mira") private var mira = false
+    @State private var dedo: Punto?
+    @State private var puntero: Punto?
+
+    private static let zoomMaximo = 24.0
 
     /// Un arrastre en curso: la regla de MapikoCore, el mapeo de antes (para deshacer) y dónde empezó.
     private struct Activo {
@@ -22,20 +38,62 @@ struct EditorDeMapeo: View {
         var movido = false
     }
 
+    /// Dónde cae el lienzo en la vista: cuántos puntos de pantalla mide un pixel del proyector y dónde está su esquina.
+    private struct Encuadre {
+        let escala: Double
+        let origen: CGPoint
+
+        func aLienzo(_ p: CGPoint) -> Punto {
+            Punto((Double(p.x) - Double(origen.x)) / escala, (Double(p.y) - Double(origen.y)) / escala)
+        }
+
+        func aVista(_ p: Punto) -> CGPoint {
+            CGPoint(x: Double(origen.x) + p.x * escala, y: Double(origen.y) + p.y * escala)
+        }
+    }
+
+    private func escalaBase(_ tam: CGSize) -> Double {
+        let l = proyecto.mapeo.lienzo
+        return min(Double(tam.width) / l.x, Double(tam.height) / l.y)
+    }
+
+    private func encuadre(_ tam: CGSize) -> Encuadre {
+        let l = proyecto.mapeo.lienzo
+        let escala = escalaBase(tam) * zoom
+        let x = Double(tam.width) / 2 + Double(corrimiento.width) - l.x * escala / 2
+        let y = Double(tam.height) / 2 + Double(corrimiento.height) - l.y * escala / 2
+        return Encuadre(escala: escala, origen: CGPoint(x: x, y: y))
+    }
+
+    /// El lienzo no se escapa: si es más chico que la vista queda centrado; si es más grande, siempre la llena.
+    private func acotar(_ c: CGSize, zoom z: Double) -> CGSize {
+        let l = proyecto.mapeo.lienzo
+        let escala = escalaBase(tamano) * z
+        let mx = max(0, (l.x * escala - Double(tamano.width)) / 2)
+        let my = max(0, (l.y * escala - Double(tamano.height)) / 2)
+        return CGSize(width: min(max(Double(c.width), -mx), mx), height: min(max(Double(c.height), -my), my))
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             GeometryReader { geo in
-                let l = proyecto.mapeo.lienzo
-                let escala = min(Double(geo.size.width) / l.x, Double(geo.size.height) / l.y)
-                lienzo(escala: escala)
-                    .frame(width: CGFloat(l.x * escala), height: CGFloat(l.y * escala))
-                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                lienzo(encuadre(geo.size), tam: geo.size)
             }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { t in
+                tamano = t
+                corrimiento = acotar(corrimiento, zoom: zoom)
+            }
+            .clipped()
             .overlay {
                 if proyecto.mapeo.capas.isEmpty {
                     ContentUnavailableView("La pared está vacía", systemImage: "square.dashed",
                                            description: Text("Agrega un cuadro, un triángulo o un círculo en la pestaña Superficies."))
                         .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !proyecto.show.modoShow, !proyecto.mapeo.capas.isEmpty {
+                    controlesDeZoom.padding(8)
                 }
             }
             if !proyecto.show.modoShow {
@@ -44,50 +102,73 @@ struct EditorDeMapeo: View {
         }
     }
 
-    private func lienzo(escala: Double) -> some View {
+    private func lienzo(_ e: Encuadre, tam: CGSize) -> some View {
         let mapeo = proyecto.mapeo
         let seleccion = proyecto.seleccion
+        let l = mapeo.lienzo
+        let todo = CGRect(x: e.origen.x, y: e.origen.y, width: l.x * e.escala, height: l.y * e.escala)
+        // Solo la parte que se ve pasa por Metal: a 20× el lienzo entero sería una textura imposible.
+        let cruce = todo.intersection(CGRect(origin: .zero, size: tam))
+        let visible = cruce.isNull || cruce.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: 1) : cruce
+        let zona = CGRect(x: (visible.minX - e.origen.x) / e.escala, y: (visible.minY - e.origen.y) / e.escala,
+                          width: visible.width / e.escala, height: visible.height / e.escala)
+        let editar = !proyecto.show.modoShow
+        let enMira = mira && editar ? posicionDeMira : nil
         return ZStack {
-            PreviaMetal()
-            if !proyecto.vistaPrevia {
-                Color.black
-            } else if Vigilante.compartido.vistaPreviaEnPausa {
-                Text("Vista previa en pausa por calor. El proyector sigue.")
-                    .padding(8)
-                    .background(.black.opacity(0.7), in: .rect(cornerRadius: 6))
-                    .foregroundStyle(.orange)
-                    .allowsHitTesting(false)
+            ZStack {
+                PreviaMetal(zona: zona)
+                if !proyecto.vistaPrevia {
+                    Color.black
+                } else if Vigilante.compartido.vistaPreviaEnPausa {
+                    Text("Vista previa en pausa por calor. El proyector sigue.")
+                        .padding(8)
+                        .background(.black.opacity(0.7), in: .rect(cornerRadius: 6))
+                        .foregroundStyle(.orange)
+                }
             }
+            .frame(width: visible.width, height: visible.height)
+            .position(x: visible.midX, y: visible.midY)
             if let fondo = proyecto.fondo {
                 Image(uiImage: fondo)
                     .resizable()
                     .opacity(proyecto.fondoOpacidad)
-                    .allowsHitTesting(false)
+                    .frame(width: todo.width, height: todo.height)
+                    .position(x: todo.midX, y: todo.midY)
             }
-            if !proyecto.show.modoShow {
-                Canvas { ctx, _ in
-                    Self.dibujarGuias(&ctx, mapeo: mapeo, seleccion: seleccion, escala: escala)
+            Canvas { ctx, _ in
+                ctx.stroke(Path(todo), with: .color(Color(white: 0.35)), lineWidth: 1)
+                guard editar else { return }
+                var guias = ctx
+                guias.translateBy(x: e.origen.x, y: e.origen.y)
+                Self.dibujarGuias(&guias, mapeo: mapeo, seleccion: seleccion, escala: e.escala)
+                if let m = enMira {
+                    Self.dibujarMira(&ctx, en: e.aVista(m), punto: m, tam: tam)
                 }
-                .allowsHitTesting(false)
             }
-        }
-        .overlay(Rectangle().stroke(Color(white: 0.35), lineWidth: 1))
-        .overlay(alignment: .topLeading) {
             if let p = puntoArrastrado() {
                 // Arriba del dedo; si no cabe, abajo.
-                let (x, y) = (p.x * escala, p.y * escala)
+                let q = e.aVista(p)
                 let lado = Double(Lupa.lado)
-                Lupa(punto: p, escala: escala)
-                    .position(x: x, y: y - lado / 2 - 70 < 0 ? y + lado / 2 + 70 : y - lado / 2 - 70)
-                    .allowsHitTesting(false)
+                let y = Double(q.y)
+                Lupa(punto: p, escala: e.escala)
+                    .position(x: q.x, y: y - lado / 2 - 70 < 0 ? y + lado / 2 + 70 : y - lado / 2 - 70)
             }
         }
+        .frame(width: tam.width, height: tam.height)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { g in mover(g, escala: escala) }
+                .onChanged { g in mover(g, e) }
                 .onEnded { _ in soltar() }
         )
+        .gesture(Pellizco { estado, escala, donde in pellizcar(estado, escala, donde) })
+        .gesture(PaneoConDosDedos { estado, t in panear(estado, t) })
+        .onContinuousHover { fase in
+            switch fase {
+            case .active(let p): puntero = mira ? e.aLienzo(p) : nil
+            case .ended: puntero = nil
+            }
+        }
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { tecla in
@@ -104,8 +185,13 @@ struct EditorDeMapeo: View {
 
     /// Dónde está el punto que se arrastra, para la lupa. `nil` si no se arrastra un punto.
     private func puntoArrastrado() -> Punto? {
-        guard let a = activo, a.movido, let punto = a.arrastre.toque.punto,
-              let s = proyecto.mapeo.capa(a.arrastre.toque.id)?.superficie else { return nil }
+        guard let a = activo, a.movido else { return nil }
+        return posicion(de: a.arrastre.toque)
+    }
+
+    /// Dónde está el punto de un toque (una esquina o un punto de la malla). `nil` si es la superficie entera.
+    private func posicion(de toque: Toque?) -> Punto? {
+        guard let toque, let punto = toque.punto, let s = proyecto.mapeo.capa(toque.id)?.superficie else { return nil }
         switch punto {
         case .esquina(let k):
             return s.pts.indices.contains(k) ? s.pts[k] : nil
@@ -115,37 +201,112 @@ struct EditorDeMapeo: View {
         }
     }
 
+    /// Lo que señala la mira: el punto que se arrastra, si no el dedo, si no el mouse, si no el punto elegido.
+    private var posicionDeMira: Punto? {
+        puntoArrastrado() ?? dedo ?? puntero ?? posicion(de: proyecto.seleccion)
+    }
+
     // MARK: Toques
 
-    private func mover(_ g: DragGesture.Value, escala: Double) {
-        let p = Punto(Double(g.location.x) / escala, Double(g.location.y) / escala)
+    private func mover(_ g: DragGesture.Value, _ e: Encuadre) {
+        if g.startLocation == toqueAnulado { return }
+        let p = e.aLienzo(g.location)
         if !tocando {
             tocando = true
-            let inicio = Punto(Double(g.startLocation.x) / escala, Double(g.startLocation.y) / escala)
+            toqueAnulado = nil
+            inicioDelToque = g.startLocation
+            let inicio = e.aLienzo(g.startLocation)
             // 28 puntos de radio para un dedo, convertidos a pixeles del proyector.
-            let toque = proyecto.mapeo.tocar(inicio, radio: 28 / escala, elegida: proyecto.seleccion?.id)
+            let toque = proyecto.mapeo.tocar(inicio, radio: 28 / e.escala, elegida: proyecto.seleccion?.id)
             proyecto.seleccion = toque
             if let toque, let a = Arrastre(proyecto.mapeo, toque) {
                 activo = Activo(arrastre: a, antes: proyecto.mapeo, inicio: inicio)
+            } else if toque == nil, zoom > 1 {
+                // Con zoom, arrastrar donde no hay nada recorre el lienzo.
+                paneo = corrimiento
             }
             return
         }
+        if let c = paneo {
+            corrimiento = acotar(CGSize(width: c.width + g.translation.width, height: c.height + g.translation.height), zoom: zoom)
+            return
+        }
+        if mira { dedo = p }
         guard var a = activo else { return }
         let d = p - a.inicio
         if !a.movido {
             // Un toque que apenas se mueve es para elegir, no para arrastrar.
-            guard ((d * d).sum()).squareRoot() * escala >= 3 else { return }
+            guard ((d * d).sum()).squareRoot() * e.escala >= 3 else { return }
             a.movido = true
             activo = a
         }
         let arrastre = a.arrastre
-        proyecto.mover { m in arrastre.aplicar(d, en: &m, iman: 14 / escala) }
+        proyecto.mover { m in arrastre.aplicar(d, en: &m, iman: 14 / e.escala) }
     }
 
     private func soltar() {
         if let a = activo, a.movido { proyecto.soltar(antes: a.antes) }
         activo = nil
         tocando = false
+        paneo = nil
+        dedo = nil
+        inicioDelToque = nil
+    }
+
+    /// Cuando entra un segundo dedo, el primero deja lo que movía (vuelve a como estaba) y manda el pellizco.
+    private func anularToque() {
+        if let a = activo, a.movido { proyecto.mover { $0 = a.antes } }
+        toqueAnulado = tocando ? inicioDelToque : nil
+        activo = nil
+        tocando = false
+        paneo = nil
+        dedo = nil
+    }
+
+    /// Pellizco: acerca o aleja, y el punto del lienzo que estaba bajo los dedos se queda bajo los dedos.
+    private func pellizcar(_ estado: UIGestureRecognizer.State, _ s: CGFloat, _ donde: CGPoint) {
+        switch estado {
+        case .began:
+            anularToque()
+            pellizco = (zoom, corrimiento, donde)
+        case .changed:
+            guard let i = pellizco else { return }
+            let z = min(max(i.zoom * Double(s), 1), Self.zoomMaximo)
+            let (cx, cy) = (Double(tamano.width) / 2, Double(tamano.height) / 2)
+            let qx = (Double(i.donde.x) - cx - Double(i.corrimiento.width)) / i.zoom
+            let qy = (Double(i.donde.y) - cy - Double(i.corrimiento.height)) / i.zoom
+            corrimiento = acotar(CGSize(width: Double(donde.x) - cx - qx * z, height: Double(donde.y) - cy - qy * z), zoom: z)
+            zoom = z
+        default:
+            pellizco = nil
+        }
+    }
+
+    /// Dos dedos, la rueda del mouse o el trackpad: recorren el lienzo.
+    private func panear(_ estado: UIGestureRecognizer.State, _ t: CGPoint) {
+        switch estado {
+        case .began:
+            anularToque()
+            paneo = corrimiento
+        case .changed:
+            guard let c = paneo else { return }
+            corrimiento = acotar(CGSize(width: c.width + t.x, height: c.height + t.y), zoom: zoom)
+        default:
+            paneo = nil
+        }
+    }
+
+    /// Los botones de zoom: con un punto elegido lo traen al centro; si no, acercan al centro de la vista.
+    private func acercar(_ f: Double) {
+        let z = min(max(zoom * f, 1), Self.zoomMaximo)
+        var c = CGSize(width: Double(corrimiento.width) * z / zoom, height: Double(corrimiento.height) * z / zoom)
+        if let p = posicion(de: proyecto.seleccion) {
+            let l = proyecto.mapeo.lienzo
+            let base = escalaBase(tamano)
+            c = CGSize(width: -(p.x - l.x / 2) * base * z, height: -(p.y - l.y / 2) * base * z)
+        }
+        corrimiento = acotar(c, zoom: z)
+        zoom = z
     }
 
     /// Flechas: mueven el punto elegido, o la superficie entera si no hay punto, con sus esquinas soldadas.
@@ -210,6 +371,37 @@ struct EditorDeMapeo: View {
         }
     }
 
+    /// Arriba a la derecha del lienzo: alejar, cuánto zoom hay (tocarlo vuelve a ver todo) y acercar.
+    /// También se pellizca con dos dedos o en el trackpad, y se recorre con dos dedos o la rueda del mouse.
+    private var controlesDeZoom: some View {
+        HStack(spacing: 0) {
+            Button { acercar(1 / 1.5) } label: {
+                Image(systemName: "minus.magnifyingglass").frame(width: 40, height: 36)
+            }
+            .disabled(zoom <= 1)
+            .accessibilityLabel("Alejar")
+            Button {
+                zoom = 1
+                corrimiento = .zero
+            } label: {
+                Text("\(Int((zoom * 100).rounded())) %")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .frame(minWidth: 56, minHeight: 36)
+            }
+            .help("Ver todo el lienzo")
+            Button { acercar(1.5) } label: {
+                Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 36)
+            }
+            .disabled(zoom >= Self.zoomMaximo)
+            .accessibilityLabel("Acercar")
+            .help("Acercar. Con un punto elegido, lo trae al centro")
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.white)
+        .background(Marca.alto.opacity(0.92), in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
     private var separador: some View {
         Divider().frame(height: 28)
     }
@@ -219,6 +411,7 @@ struct EditorDeMapeo: View {
         HStack(spacing: 6) {
             interruptor("Soldar", "link", $proyecto.soldar, ayuda: "Dos esquinas en el mismo lugar se mueven juntas")
             interruptor("Previa", "eye", $proyecto.vistaPrevia, ayuda: "Ver el contenido en el iPad. Apágala para ahorrar batería en un show")
+            interruptor("Mira", "scope", $mira, ayuda: "Dos líneas que cruzan el lienzo en el punto exacto que mueves, con sus coordenadas")
             FotoDeFondo()
         }
         .labelStyle(ConNombre(visible: conNombre))
@@ -302,6 +495,84 @@ struct EditorDeMapeo: View {
                 ctx.stroke(figura, with: .color(.black), lineWidth: 1)
             }
         }
+    }
+
+    /// La mira: una línea vertical y una horizontal que cruzan toda la vista por el punto, con un hueco en el
+    /// punto mismo para no taparlo, y sus coordenadas en pixeles del proyector.
+    fileprivate nonisolated static func dibujarMira(_ ctx: inout GraphicsContext, en q: CGPoint, punto: Punto, tam: CGSize) {
+        let hueco: CGFloat = 14
+        var lineas = Path()
+        lineas.move(to: CGPoint(x: q.x, y: 0))
+        lineas.addLine(to: CGPoint(x: q.x, y: q.y - hueco))
+        lineas.move(to: CGPoint(x: q.x, y: q.y + hueco))
+        lineas.addLine(to: CGPoint(x: q.x, y: tam.height))
+        lineas.move(to: CGPoint(x: 0, y: q.y))
+        lineas.addLine(to: CGPoint(x: q.x - hueco, y: q.y))
+        lineas.move(to: CGPoint(x: q.x + hueco, y: q.y))
+        lineas.addLine(to: CGPoint(x: tam.width, y: q.y))
+        ctx.stroke(lineas, with: .color(.black.opacity(0.6)), lineWidth: 3)
+        ctx.stroke(lineas, with: .color(cian), lineWidth: 1)
+        let texto = Text("\(Int(punto.x.rounded())), \(Int(punto.y.rounded()))")
+            .font(.caption.monospacedDigit().weight(.semibold))
+            .foregroundStyle(cian)
+        let derecha = q.x < tam.width - 110
+        let arriba = q.y > 30
+        let anclaje: UnitPoint = switch (derecha, arriba) {
+        case (true, true): .bottomLeading
+        case (true, false): .topLeading
+        case (false, true): .bottomTrailing
+        case (false, false): .topTrailing
+        }
+        let donde = CGPoint(x: q.x + (derecha ? 6 : -6), y: q.y + (arriba ? -6 : 6))
+        let caja = ctx.resolve(texto)
+        let medida = caja.measure(in: tam)
+        let fondo = CGRect(x: donde.x - anclaje.x * medida.width - 4, y: donde.y - anclaje.y * medida.height - 2,
+                           width: medida.width + 8, height: medida.height + 4)
+        ctx.fill(Path(roundedRect: fondo, cornerRadius: 4), with: .color(.black.opacity(0.7)))
+        ctx.draw(caja, at: donde, anchor: anclaje)
+    }
+}
+
+/// Pellizco con dos dedos o en el trackpad, de UIKit: SwiftUI no dice dónde están los dedos mientras se pellizca.
+private struct Pellizco: UIGestureRecognizerRepresentable {
+    let cambio: (UIGestureRecognizer.State, CGFloat, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
+        let g = UIPinchGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPinchGestureRecognizer, context: Context) {
+        cambio(g.state, g.scale, context.converter.localLocation)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Simultaneo { Simultaneo() }
+}
+
+/// Recorrer con dos dedos, la rueda del mouse o el trackpad.
+private struct PaneoConDosDedos: UIGestureRecognizerRepresentable {
+    let cambio: (UIGestureRecognizer.State, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.minimumNumberOfTouches = 2
+        g.allowedScrollTypesMask = .all
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        cambio(g.state, g.translation(in: g.view))
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Simultaneo { Simultaneo() }
+}
+
+/// El pellizco y el paneo conviven entre ellos y con el arrastre de un dedo (que se anula al entrar el segundo).
+private final class Simultaneo: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otro: UIGestureRecognizer) -> Bool {
+        true
     }
 }
 
