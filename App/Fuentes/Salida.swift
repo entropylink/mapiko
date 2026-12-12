@@ -1,6 +1,7 @@
 // Lo que va dentro de la ventana del proyector: el mapeo en Metal, o el patrón de prueba de la Fase 0.
 // Lo mueve un CADisplayLink de la pantalla del proyector, así que dibuja a la frecuencia del proyector,
 // no a la del iPad.
+import MapikoCore
 import Observation
 import QuartzCore
 import SwiftUI
