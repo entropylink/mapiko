@@ -70,6 +70,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// blanco y negro. El giro de tono va después, así que la música también mueve el tinte.
     public var tenido = 0.0
     public var colorDeTinte = [1.0, 0.2, 0.6]
+    /// Cómo entra el contenido en la superficie; `nil` estirado, como siempre.
+    public var acomodo: Acomodo?
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -102,6 +104,7 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         giroConAudio = try c.decodeIfPresent(Double.self, forKey: .giroConAudio) ?? 0.5
         tenido = try c.decodeIfPresent(Double.self, forKey: .tenido) ?? 0
         colorDeTinte = try c.decodeIfPresent([Double].self, forKey: .colorDeTinte) ?? [1, 0.2, 0.6]
+        acomodo = try c.decodeIfPresent(Acomodo.self, forKey: .acomodo)
     }
 }
 
@@ -132,14 +135,23 @@ public struct Recorte: Equatable, Hashable, Sendable, Codable {
 
 /// Un punto que se puede arrastrar: una esquina, un punto (i, j) de la malla de ajuste, un punto agregado en un
 /// lado (lado, índice) o un asa (la de salida o la de entrada). `agregar` es el + a la mitad de un tramo (lado,
-/// tramo): no se arrastra, el editor pone ahí un punto nuevo y arrastra ese.
+/// tramo): no se arrastra, el editor pone ahí un punto nuevo y arrastra ese. `girar` y `escalar` son las manijas
+/// que giran o agrandan la superficie entera sin deformarla.
 public enum PuntoDeControl: Equatable, Hashable, Sendable, Codable {
     case esquina(Int)
     case malla(Int, Int)
     case nodo(Int, Int)
     case asa(Ancla, salida: Bool)
     case agregar(Int, Int)
+    case girar
+    case escalar
+
+    /// Las manijas mueven la superficie entera (con su grupo), como tocarla sin punto.
+    public var esManija: Bool { self == .girar || self == .escalar }
 }
+
+/// A cuántos radios de dedo de la superficie quedan sus manijas de girar y escalar.
+public let separacionDeManijas = 1.7
 
 /// Lo que tocó el dedo: una superficie y, si cayó sobre uno, un punto suyo. Sin punto, se mueve entera.
 public struct Toque: Equatable, Hashable, Sendable, Codable {
@@ -340,7 +352,11 @@ public struct Mapeo: Equatable, Sendable, Codable {
     public func tocar(_ p: Punto, radio: Double, elegida: Int? = nil, punto: PuntoDeControl? = nil) -> Toque? {
         let visibles = capas.reversed().filter { !$0.oculta }
         if let id = elegida, let c = visibles.first(where: { $0.id == id }) {
-            let candidatos = c.superficie.agarraderas(elegido: punto, minimo: radio * 2.5)
+            var candidatos = c.superficie.agarraderas(elegido: punto, minimo: radio * 2.5)
+            if !c.bloqueada {
+                let m = c.superficie.manijas(separacion: radio * separacionDeManijas)
+                candidatos += [(.girar, m.girar), (.escalar, m.escalar)]
+            }
             if let n = masCercano(p, candidatos.map(\.1), radio) { return Toque(id, candidatos[n].0) }
         }
         for c in visibles {
@@ -395,9 +411,13 @@ public struct Arrastre: Sendable {
     private let original: Superficie
     private let socios: [Esquina]
     private let grupo: [(id: Int, superficie: Superficie)]
+    /// Dónde empezó el dedo: las manijas giran o escalan según cómo se mueve respecto al centro.
+    private let desde: Punto?
+    /// Alrededor de dónde giran y crecen (el centro del grupo entero).
+    public let centro: Punto
 
-    /// `nil` si la superficie no existe o tiene candado.
-    public init?(_ mapeo: Mapeo, _ toque: Toque) {
+    /// `nil` si la superficie no existe o tiene candado. `desde` es dónde empezó el dedo (para las manijas).
+    public init?(_ mapeo: Mapeo, _ toque: Toque, desde: Punto? = nil) {
         guard let c = mapeo.capa(toque.id), !c.bloqueada else { return nil }
         self.toque = toque
         original = c.superficie
@@ -406,9 +426,19 @@ public struct Arrastre: Sendable {
         } else {
             socios = []
         }
-        grupo = toque.punto != nil ? [] : mapeo.miembros(toque.id).compactMap { id in
+        grupo = toque.punto.map { !$0.esManija } ?? false ? [] : mapeo.miembros(toque.id).compactMap { id in
             guard let c = mapeo.capa(id), !c.bloqueada else { return nil }
             return (id, c.superficie)
+        }
+        self.desde = desde
+        let todos = grupo.flatMap(\.superficie.pts)
+        centro = todos.isEmpty ? original.centro : todos.reduce(Punto(0, 0), +) / Double(todos.count)
+    }
+
+    /// Gira (radianes, manecillas), escala y mueve la superficie entera con su grupo, desde como estaban al empezar.
+    public func transformar(giro: Double, escala: Double, desplazamiento d: Punto = Punto(0, 0), en m: inout Mapeo) {
+        for (id, s) in grupo {
+            if let j = m.indice(id) { m.capas[j].superficie = s.transformada(giro: giro, escala: escala, centro: centro).desplazada(d) }
         }
     }
 
@@ -450,6 +480,17 @@ public struct Arrastre: Sendable {
             }
         case .agregar:
             break
+        case .girar:
+            guard let p = desde else { return }
+            let (a, b) = (p - centro, p + d - centro)
+            guard (a * a).sum() > 1e-9, (b * b).sum() > 1e-9 else { return }
+            transformar(giro: giroDeManija(a, b), escala: 1, en: &m)
+        case .escalar:
+            guard let p = desde else { return }
+            let (a, b) = (p - centro, p + d - centro)
+            let la = ((a * a).sum()).squareRoot()
+            guard la > 1e-6 else { return }
+            transformar(giro: 0, escala: max(((b * b).sum()).squareRoot() / la, 0.05), en: &m)
         }
     }
 }

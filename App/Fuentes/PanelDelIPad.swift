@@ -638,6 +638,9 @@ struct PanelDelIPad: View {
         if let c = proyecto.elegida, c.superficie.forma != .mascara {
             List {
                 contenido(c)
+                if Self.llevaAcomodo(c.contenido) {
+                    acomodo(c)
+                }
                 color(c)
                 if case .shader(let ruta) = c.contenido {
                     ControlesDeShader(capa: c, efecto: false, ruta: ruta)
@@ -772,6 +775,55 @@ struct PanelDelIPad: View {
         }
     }
 
+    /// Cómo entra el contenido en la figura: llenarla sin deformarse, verse entero o estirarse, y además acercarlo,
+    /// correrlo y girarlo. Va a todas las superficies elegidas.
+    private func acomodo(_ c: CapaDeMapeo) -> some View {
+        let a = c.acomodo ?? Acomodo()
+        func poner(_ clave: String, _ cambio: @escaping (inout Acomodo) -> Void) {
+            proyecto.cambiarElegidas(clave: clave.isEmpty ? nil : "\(clave) \(c.id)") { capa in
+                var n = capa.acomodo ?? Acomodo()
+                cambio(&n)
+                capa.acomodo = n == Acomodo() ? nil : n
+            }
+        }
+        func fila(_ nombre: String, _ texto: String, _ valor: Double, _ rango: ClosedRange<Double>,
+                  _ clave: String, _ cambio: @escaping (inout Acomodo, Double) -> Void) -> some View {
+            VStack(alignment: .leading, spacing: 2) {
+                LabeledContent(nombre) { Text(texto).monospacedDigit() }
+                Deslizador(value: Binding(get: { valor }, set: { v in poner(clave) { cambio(&$0, v) } }), in: rango)
+            }
+        }
+        return Section {
+            Picker("Fit", selection: Binding(get: { a.ajuste }, set: { aj in poner("") { $0.ajuste = aj } })) {
+                Text("Fill").tag(Ajuste.llenar)
+                Text("Fit").tag(Ajuste.caber)
+                Text("Stretch").tag(Ajuste.estirar)
+            }
+            .pickerStyle(.segmented)
+            // El zoom va de ¼ a 4 en escala logarítmica: el centro del deslizador es 1.
+            fila("Zoom", String(format: "%.2f×", a.zoom), log2(a.zoom), -2...2, "zoom") { $0.zoom = pow(2, ($1 * 20).rounded() / 20) }
+            fila("Move Sideways", "\(Int((a.x * 100).rounded())) %", a.x, -1...1, "acomodo x") { $0.x = $1 }
+            fila("Move Up/Down", "\(Int((a.y * 100).rounded())) %", a.y, -1...1, "acomodo y") { $0.y = $1 }
+            fila("Rotate", "\(Int(a.giro.rounded()))°", a.giro, -180...180, "acomodo giro") { n, v in
+                // Cerca de un múltiplo de 45° se queda en él.
+                let r = (v / 45).rounded() * 45
+                n.giro = abs(v - r) < 4 ? r : v
+            }
+            HStack {
+                Button("Center") { poner("") { $0.x = 0; $0.y = 0 } }
+                    .disabled(a.x == 0 && a.y == 0)
+                Spacer()
+                Button("Reset") { poner("") { $0 = Acomodo() } }
+                    .disabled(a == Acomodo())
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text("Fit in Shape")
+        } footer: {
+            Text("Fill covers the shape without distorting the content; Fit shows all of it; Stretch makes it match the shape exactly.")
+        }
+    }
+
     /// Qué parte de la imagen o del video va en la superficie, para repartir un video entre varias.
     private var recorte: some View {
         Section("Input Crop") {
@@ -852,6 +904,14 @@ struct PanelDelIPad: View {
     private func invertir(_ id: Int, _ valor: Bool) {
         proyecto.cambiar { m in
             if let i = m.indice(id) { m.capas[i].invertida = valor }
+        }
+    }
+
+    /// Lo que se dibuja en una textura (imagen, video o shader) se puede acomodar dentro de la figura.
+    private static func llevaAcomodo(_ c: Contenido) -> Bool {
+        switch c {
+        case .imagen, .video, .shader: true
+        case .alineacion, .blanco, .generador: false
         }
     }
 

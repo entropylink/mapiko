@@ -3,6 +3,7 @@
 // de los shaders. Con poca memoria, suelta lo que no se está usando.
 import Foundation
 import Observation
+import QuartzCore
 import UIKit
 import os
 
@@ -34,12 +35,50 @@ final class Vigilante {
         termico == .serious || termico == .critical
     }
 
-    /// La resolución de los shaders: completa, 3/4 con calor serio y la mitad con calor crítico.
+    /// La resolución de los shaders: completa, 3/4 con calor serio y la mitad con calor crítico, por lo que
+    /// pida la carga de la GPU.
     var escalaDeShaders: Double {
-        switch termico {
+        let calor = switch termico {
         case .serious: 0.75
         case .critical: 0.5
-        default: 1
+        default: 1.0
+        }
+        return calor * Self.escalones[escalon]
+    }
+
+    // MARK: Carga de la GPU
+
+    /// Los pasos en que baja la resolución de los shaders cuando la GPU no alcanza (en área, cada uno ~70 %).
+    private static let escalones = [1.0, 0.85, 0.71, 0.6, 0.5, 0.42, 0.35]
+    @ObservationIgnored private var escalon = 0
+    @ObservationIgnored private var ventana = (inicio: 0.0, ocupado: 0.0)
+    @ObservationIgnored private var calma = 0
+
+    /// Cada cuadro dibujado dice cuánto tardó la GPU. Cada medio segundo se ve qué fracción del tiempo estuvo
+    /// ocupada: arriba de 85 % los shaders bajan un paso de resolución (dos si ya no alcanza); cuando sobra
+    /// tanto que el paso de arriba también cabría con holgura, y así dos segundos seguidos, suben uno.
+    func medirGPU(_ segundos: Double) {
+        guard segundos > 0, segundos < 1 else { return }
+        let ahora = CACurrentMediaTime()
+        if ventana.inicio == 0 { ventana.inicio = ahora }
+        ventana.ocupado += segundos
+        let largo = ahora - ventana.inicio
+        guard largo >= 0.5 else { return }
+        let carga = ventana.ocupado / largo
+        ventana = (ahora, 0)
+        let antes = escalon
+        let e = Self.escalones
+        if carga > 0.85 {
+            escalon = min(escalon + (carga > 1.2 ? 2 : 1), e.count - 1)
+            calma = 0
+        } else if escalon > 0, carga * pow(e[escalon - 1] / e[escalon], 2) < 0.7 {
+            calma += 1
+            if calma >= 4 { (escalon, calma) = (escalon - 1, 0) }
+        } else {
+            calma = 0
+        }
+        if escalon != antes {
+            Bitacora.compartido.anotar("GPU at \(Int((carga * 100).rounded())) %: shaders now at \(Int((e[escalon] * 100).rounded())) % resolution.")
         }
     }
 

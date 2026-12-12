@@ -366,3 +366,19 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   Shaders, así que también se pueden dejar ahí carpetas de Materials.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
+
+## Girar, escalar, encuadrar y que corra fluido
+
+- **Manijas:** la superficie elegida trae una manija arriba (flecha curva) que la gira, con imán cada 15°, y otra
+  abajo a la derecha (flecha diagonal) que la agranda o achica sin deformarla. Giran y crecen alrededor de su
+  centro, con su grupo. Con **dos dedos sobre la superficie elegida** se gira, se escala y se mueve a la vez;
+  fuera de ella, dos dedos siguen moviendo y acercando el lienzo.
+- **Fit in Shape** (pestaña Content): Fill la llena sin deformar el contenido, Fit lo enseña entero, Stretch lo
+  estira a la forma (lo de antes). Además Zoom, Move y Rotate del contenido dentro de la figura.
+- Un shader se dibuja del tamaño de la superficie misma (no del cuadro que la encierra), así una figura girada
+  no lo estira.
+- **Fluidez:** si la GPU no alcanza (shaders 3D pesados), los shaders bajan de resolución por pasos (hasta 35 %)
+  y suben cuando sobra; queda anotado en la bitácora. Una pantalla con dos cuadros pendientes se salta uno en vez
+  de esperar, para que la app nunca se trabe.
+- **Velocidad de cada slider:** el botón de curva junto al de audio pone cuánto tarda en subir (Rise) y en bajar
+  (Fall) cada slider de shader.

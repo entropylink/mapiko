@@ -23,6 +23,8 @@ struct EditorDeMapeo: View {
     @State private var inicioDelToque: CGPoint?
     /// El toque que un pellizco interrumpió: lo que reste de él ya no mueve nada.
     @State private var toqueAnulado: CGPoint?
+    /// Dos dedos sobre la superficie elegida: la giran, la escalan y la mueven (fuera de ella, mueven el lienzo).
+    @State private var enFigura: EnFigura?
     /// La mira: dos líneas que cruzan el lienzo en el punto exacto. Sigue al dedo, al mouse o al punto elegido.
     @AppStorage("mira") private var mira = false
     @State private var dedo: Punto?
@@ -38,6 +40,17 @@ struct EditorDeMapeo: View {
         var movido = false
         /// El toque cayó en un +: ya se agregó un punto, y se guarda para deshacer aunque no se mueva.
         var agregado = false
+    }
+
+    /// Un gesto de dos dedos sobre una superficie: cómo estaba al empezar y lo que lleva cada dedo.
+    private struct EnFigura {
+        let arrastre: Arrastre
+        let antes: Mapeo
+        var giro = 0.0
+        var escala = 1.0
+        var corrido = CGPoint.zero
+        /// Qué gestos siguen activos (pellizco, giro, paneo): al soltar el último se guarda para deshacer.
+        var activos: Set<String> = []
     }
 
     /// Dónde cae el lienzo en la vista: cuántos puntos de pantalla mide un pixel del proyector y dónde está su esquina.
@@ -169,8 +182,15 @@ struct EditorDeMapeo: View {
                 .onChanged { g in mover(g, e) }
                 .onEnded { _ in soltar() }
         )
-        .gesture(Pellizco { estado, escala, donde in pellizcar(estado, escala, donde) })
-        .gesture(PaneoConDosDedos { estado, t in panear(estado, t) })
+        .gesture(Pellizco { estado, escala, donde in
+            if !enLaFigura("pellizco", estado, donde, e) { pellizcar(estado, escala, donde) } else { ajustarFigura("pellizco", estado) { $0.escala = Double(escala) } }
+        })
+        .gesture(GiroConDosDedos { estado, giro, donde in
+            if enLaFigura("giro", estado, donde, e) { ajustarFigura("giro", estado) { $0.giro = Double(giro) } }
+        })
+        .gesture(PaneoConDosDedos { estado, t, donde, dedos in
+            if !enLaFigura("paneo", estado, dedos >= 2 ? donde : nil, e) { panear(estado, t) } else { ajustarFigura("paneo", estado) { $0.corrido = t } }
+        })
         .onContinuousHover { fase in
             switch fase {
             case .active(let p): puntero = mira ? e.aLienzo(p) : nil
@@ -231,8 +251,9 @@ struct EditorDeMapeo: View {
                 toque = Toque(t.id, nuevo)
                 agregado = nuevo != nil
             }
-            proyecto.seleccion = toque
-            if let toque, let a = Arrastre(proyecto.mapeo, toque) {
+            // Las manijas giran o escalan la superficie, pero lo elegido sigue siendo la superficie entera.
+            proyecto.seleccion = toque.map { $0.punto?.esManija == true ? Toque($0.id) : $0 }
+            if let toque, let a = Arrastre(proyecto.mapeo, toque, desde: inicio) {
                 activo = Activo(arrastre: a, antes: antes, inicio: inicio, agregado: agregado)
             } else if toque == nil, zoom > 1 {
                 // Con zoom, arrastrar donde no hay nada recorre el lienzo.
@@ -274,6 +295,44 @@ struct EditorDeMapeo: View {
         tocando = false
         paneo = nil
         dedo = nil
+    }
+
+    /// Si un gesto de dos dedos va a la superficie elegida: lo decide al empezar, según si los dedos caen en ella.
+    private func enLaFigura(_ gesto: String, _ estado: UIGestureRecognizer.State, _ donde: CGPoint?, _ e: Encuadre) -> Bool {
+        if estado == .began {
+            guard let donde, let id = proyecto.seleccion?.id, let c = proyecto.mapeo.capa(id), !c.bloqueada, !c.oculta,
+                  c.superficie.contiene(e.aLienzo(donde), holgura: 28 / e.escala) else { return false }
+            if enFigura == nil {
+                anularToque()
+                guard let a = Arrastre(proyecto.mapeo, Toque(id)) else { return false }
+                enFigura = EnFigura(arrastre: a, antes: proyecto.mapeo)
+            }
+            enFigura?.activos.insert(gesto)
+            return true
+        }
+        return enFigura?.activos.contains(gesto) ?? false
+    }
+
+    /// Aplica a la superficie lo que llevan los dos dedos (giro, escala y corrimiento juntos) y, al soltar el
+    /// último gesto, lo deja en el historial.
+    private func ajustarFigura(_ gesto: String, _ estado: UIGestureRecognizer.State, _ cambio: (inout EnFigura) -> Void) {
+        guard var f = enFigura else { return }
+        switch estado {
+        case .began, .changed:
+            cambio(&f)
+            enFigura = f
+            let escala = encuadre(tamano).escala
+            let d = Punto(Double(f.corrido.x) / escala, Double(f.corrido.y) / escala)
+            proyecto.mover { m in f.arrastre.transformar(giro: f.giro, escala: f.escala, desplazamiento: d, en: &m) }
+        default:
+            f.activos.remove(gesto)
+            if f.activos.isEmpty {
+                if proyecto.mapeo != f.antes { proyecto.soltar(antes: f.antes) }
+                enFigura = nil
+            } else {
+                enFigura = f
+            }
+        }
     }
 
     /// Pellizco: acerca o aleja, y el punto del lienzo que estaba bajo los dedos se queda bajo los dedos.
@@ -497,6 +556,10 @@ struct EditorDeMapeo: View {
             return "\(c.nombre) · curve handle"
         case .agregar:
             return c.nombre
+        case .girar:
+            return "\(c.nombre) · rotate"
+        case .escalar:
+            return "\(c.nombre) · scale"
         case nil:
             return c.bloqueada ? "\(c.nombre) · locked" : "\(c.nombre) · whole"
         }
@@ -533,6 +596,41 @@ struct EditorDeMapeo: View {
             let estilo = StrokeStyle(lineWidth: elegida ? 2 : 1, dash: c.bloqueada ? [6, 4] : [])
             ctx.stroke(contorno, with: .color(elegida ? lima : Color.white.opacity(0.55)), style: estilo)
             guard elegida, conPuntos else { continue }
+            if !c.bloqueada {
+                // Las manijas de girar (arriba) y de escalar (abajo a la derecha), donde Mapeo.tocar las encuentra.
+                let m = s.manijas(separacion: 28 * separacionDeManijas / escala)
+                let (g, k) = (v(m.girar), v(m.escalar))
+                let contornoEnVista = s.contorno().map(v)
+                let arriba = contornoEnVista.min { $0.y < $1.y } ?? g
+                var tallo = Path()
+                tallo.move(to: CGPoint(x: g.x, y: g.y + 13))
+                tallo.addLine(to: CGPoint(x: g.x, y: max(arriba.y, g.y + 13)))
+                ctx.stroke(tallo, with: .color(lima.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                let marcadoG = seleccion?.punto == .girar
+                ctx.fill(Path(ellipseIn: circulo(g, 13)), with: .color(marcadoG ? lima : .black.opacity(0.8)))
+                ctx.stroke(Path(ellipseIn: circulo(g, 13)), with: .color(lima), lineWidth: 1.5)
+                // Una flecha curva: tres cuartos de círculo con su punta.
+                var giro = Path()
+                giro.addArc(center: g, radius: 6.5, startAngle: .degrees(-60), endAngle: .degrees(200), clockwise: false)
+                ctx.stroke(giro, with: .color(marcadoG ? .black : .white), lineWidth: 2)
+                let punta = CGPoint(x: g.x + 6.5 * cos(-60 * .pi / 180), y: g.y + 6.5 * sin(-60 * .pi / 180))
+                var flecha = Path()
+                flecha.move(to: CGPoint(x: punta.x - 4.5, y: punta.y - 1))
+                flecha.addLine(to: punta)
+                flecha.addLine(to: CGPoint(x: punta.x + 0.5, y: punta.y + 4.5))
+                ctx.stroke(flecha, with: .color(marcadoG ? .black : .white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                let marcadoK = seleccion?.punto == .escalar
+                let caja = Path(roundedRect: circulo(k, 12), cornerRadius: 4)
+                ctx.fill(caja, with: .color(marcadoK ? lima : .black.opacity(0.8)))
+                ctx.stroke(caja, with: .color(lima), lineWidth: 1.5)
+                // Flecha diagonal de dos puntas: crece o se encoge sin deformarse.
+                var diagonal = Path()
+                let (a1, a2) = (CGPoint(x: k.x - 6, y: k.y - 6), CGPoint(x: k.x + 6, y: k.y + 6))
+                diagonal.move(to: a1); diagonal.addLine(to: a2)
+                diagonal.move(to: CGPoint(x: a1.x + 5, y: a1.y)); diagonal.addLine(to: a1); diagonal.addLine(to: CGPoint(x: a1.x, y: a1.y + 5))
+                diagonal.move(to: CGPoint(x: a2.x - 5, y: a2.y)); diagonal.addLine(to: a2); diagonal.addLine(to: CGPoint(x: a2.x, y: a2.y - 5))
+                ctx.stroke(diagonal, with: .color(marcadoK ? .black : .white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
             if s.forma == .circulo {
                 // El cuadro del círculo: sus esquinas y sus puntos agregados viven en él.
                 var marco = Path()
@@ -660,7 +758,7 @@ private struct Pellizco: UIGestureRecognizerRepresentable {
 
 /// Recorrer con dos dedos, la rueda del mouse o el trackpad.
 private struct PaneoConDosDedos: UIGestureRecognizerRepresentable {
-    let cambio: (UIGestureRecognizer.State, CGPoint) -> Void
+    let cambio: (UIGestureRecognizer.State, CGPoint, CGPoint, Int) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let g = UIPanGestureRecognizer()
@@ -671,7 +769,24 @@ private struct PaneoConDosDedos: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
-        cambio(g.state, g.translation(in: g.view))
+        cambio(g.state, g.translation(in: g.view), context.converter.localLocation, g.numberOfTouches)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Simultaneo { Simultaneo() }
+}
+
+/// Girar con dos dedos (radianes, en el sentido de las manecillas).
+private struct GiroConDosDedos: UIGestureRecognizerRepresentable {
+    let cambio: (UIGestureRecognizer.State, CGFloat, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIRotationGestureRecognizer {
+        let g = UIRotationGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIRotationGestureRecognizer, context: Context) {
+        cambio(g.state, g.rotation, context.converter.localLocation)
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Simultaneo { Simultaneo() }

@@ -28,7 +28,7 @@ extension PuntoDeControl {
         case .esquina(let k): .esquina(k)
         case .nodo(let l, let k): .nodo(l, k)
         case .asa(let a, _): a
-        case .malla, .agregar: nil
+        case .malla, .agregar, .girar, .escalar: nil
         }
     }
 }
@@ -136,6 +136,9 @@ extension Superficie {
         case .agregar(let l, let t):
             let ts = tramos(lado: l)
             return ts.indices.contains(t) ? ts[t].punto(0.5) : nil
+        case .girar, .escalar:
+            // Dependen de qué tan lejos se dibujan (ver manijas): no son un lugar de la superficie.
+            return nil
         }
     }
 

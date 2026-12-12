@@ -22,6 +22,8 @@ private struct Estilo {
     var generador: Int32 = 0
     var matiz: Float = 0
     var tinte = SIMD4<Float>(0, 0, 0, 0)
+    var acomodoS = SIMD4<Float>(1, 0, 0, 0)
+    var acomodoT = SIMD4<Float>(0, 1, 0, 0)
 }
 
 /// Mismo orden y tamaño que `Mezclador` en Render.metal.
@@ -64,6 +66,8 @@ final class Motor {
     /// Cuándo se usó por última vez cada malla y cada máscara: lo que nadie dibuja en dos segundos se suelta.
     private var usadas: [Llave: CFTimeInterval] = [:]
     private var ultimaLimpieza: CFTimeInterval = 0
+    /// Cuadros mandados a la GPU que no ha terminado, por pantalla.
+    private var enVuelo: [ObjectIdentifier: Int] = [:]
     private var todoElLienzo: (lienzo: Punto, vertices: MTLBuffer, indices: MTLBuffer)?
     /// Durante una transición, las dos escenas se dibujan aparte en estas texturas (del tamaño de la salida).
     private var intermedias: [String: [MTLTexture]] = [:]
@@ -145,6 +149,10 @@ final class Motor {
     func dibujar(en capa: CAMetalLayer, _ escena: EscenaADibujar,
                  desde: (escena: EscenaADibujar, tipo: TipoDeTransicion, avance: Double)? = nil,
                  revision: Int, hora: CFTimeInterval, zona: CGRect? = nil) {
+        // Si la GPU va atrasada con esta pantalla, este cuadro se salta: esperar un dibujable libre trabaría toda
+        // la app (se pide en el hilo principal), y el siguiente cuadro ya trae la hora correcta.
+        let pantalla = ObjectIdentifier(capa)
+        guard enVuelo[pantalla, default: 0] < 2 else { return }
         guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
         let destino = dibujable.texture
         let lienzo = escena.mapeo.lienzo
@@ -173,6 +181,14 @@ final class Motor {
             pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos)
         }
         comandos.present(dibujable)
+        enVuelo[pantalla, default: 0] += 1
+        comandos.addCompletedHandler { [weak self] hecho in
+            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
+            Task { @MainActor in
+                self?.enVuelo[pantalla, default: 1] -= 1
+                Vigilante.compartido.medirGPU(gpu)
+            }
+        }
         comandos.commit()
 
         medios.pausarVideos(hora: hora)
@@ -248,6 +264,13 @@ final class Motor {
                 if let t = texturas[c.id] {
                     fragmento = "conTextura"
                     cod.setFragmentTexture(t.textura, index: 0)
+                    if let a = c.acomodo, a != Acomodo() {
+                        let n = c.superficie.tamanoNatural
+                        let m = matrizDeAcomodo(a, forma: n.y > 0 ? n.x / n.y : 1,
+                                                contenido: Double(t.textura.width) / Double(max(t.textura.height, 1))).map(Float.init)
+                        estilo.acomodoS = SIMD4<Float>(m[0], m[1], m[2], 0)
+                        estilo.acomodoT = SIMD4<Float>(m[3], m[4], m[5], 0)
+                    }
                     // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
                 }
@@ -309,11 +332,12 @@ final class Motor {
         return r
     }
 
-    /// Un shader se dibuja del tamaño de la superficie en el lienzo (a lo más 1920 por lado), redondeado a
-    /// múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina. Con calor, más chico.
+    /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así
+    /// no se estira), redondeado a múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
+    /// Con calor, más chico.
     private static func tamanoDeShader(_ s: Superficie) -> (Int, Int) {
-        let xs = s.pts.map(\.x), ys = s.pts.map(\.y)
-        let w = (xs.max() ?? 0) - (xs.min() ?? 0), h = (ys.max() ?? 0) - (ys.min() ?? 0)
+        let n = s.tamanoNatural
+        let (w, h) = (n.x, n.y)
         let f = min(1, 1920 / max(w, h, 1)) * Vigilante.compartido.escalaDeShaders
         func lado(_ x: Double) -> Int { min(max(Int((x * f / 32).rounded(.up)) * 32, 32), 1920) }
         return (lado(w), lado(h))

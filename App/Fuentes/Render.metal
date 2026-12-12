@@ -22,6 +22,8 @@ struct Estilo {
     int generador;      // cuál, en el orden de Generador.allCases
     float matiz;        // vueltas que se gira el tono (0 no cambia nada)
     float4 tinte;       // rgb del tinte y cuánto se tiñe (a, de 0 a 1)
+    float4 acomodoS;    // de (u, v) de la superficie a s del contenido: s = x·u + y·v + z (ver matrizDeAcomodo)
+    float4 acomodoT;    // y a t: t = x·u + y·v + z
 };
 
 struct Fragmento {
@@ -86,10 +88,15 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
                            constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
                            sampler muestreo [[sampler(0)]]) {
-    float2 st = e.recorte.xy + f.uv * e.recorte.zw;
+    // Primero cómo entra el contenido en la superficie (llenar, caber, zoom, corrido, girado), luego el recorte.
+    float3 uv1 = float3(f.uv, 1.0);
+    float2 ac = float2(dot(e.acomodoS.xyz, uv1), dot(e.acomodoT.xyz, uv1));
+    // Fuera del contenido (al caber, alejar o correrlo) queda vacío; con un pixel de orilla suave.
+    float2 dentro = smoothstep(float2(-0.5), float2(0.5), min(ac, 1.0 - ac) / max(fwidth(ac), float2(1e-5)));
+    float2 st = e.recorte.xy + ac * e.recorte.zw;
     // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
     float4 c = textura.sample(muestreo, st);
-    float a = orilla(f.uv, e) * e.opacidad * saturate(c.a);
+    float a = orilla(f.uv, e) * e.opacidad * saturate(c.a) * dentro.x * dentro.y;
     return float4(colorear(c.rgb, e) * a, a);
 }
 
