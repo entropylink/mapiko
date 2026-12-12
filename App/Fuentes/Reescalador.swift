@@ -1,9 +1,11 @@
 // Cuando un shader se dibuja más chico para que alcance la GPU, MetalFX (el escalador de Apple que usan los
 // juegos) lo agranda al tamaño de la superficie reconstruyendo orillas y detalle, en vez de estirar pixeles.
-// Si el iPad no tiene MetalFX, la textura chica se usa tal cual y el muestreo lineal la suaviza.
+// Si el iPad no tiene MetalFX, la textura chica se usa tal cual y el muestreo lineal la suaviza. El simulador
+// (las capturas de la interfaz) no tiene MetalFX: ahí nunca agranda.
 import Metal
-import MetalFX
 import QuartzCore
+#if canImport(MetalFX)
+import MetalFX
 
 final class Reescalador {
     private let gpu: any MTLDevice
@@ -60,3 +62,11 @@ final class Reescalador {
         return hecho.salida
     }
 }
+#else
+final class Reescalador {
+    let disponible = false
+    init(gpu: any MTLDevice) {}
+    func agrandar(_ t: any MTLTexture, a w: Int, _ h: Int, llave: String, hora: CFTimeInterval,
+                  comandos: any MTLCommandBuffer) -> (any MTLTexture)? { nil }
+}
+#endif
