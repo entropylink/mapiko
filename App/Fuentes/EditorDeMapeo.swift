@@ -160,14 +160,39 @@ struct EditorDeMapeo: View {
     /// La barra de abajo: qué está elegido, las flechas para afinar (se dejan apretadas para seguir moviendo)
     /// y lo que cambia cómo se ve el lienzo. Deshacer y rehacer van arriba, en la barra de la app.
     private var controles: some View {
-        HStack(spacing: 8) {
-            Text(descripcion)
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(proyecto.seleccion == nil ? Marca.tenue : .white)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 6)
+        // Si cabe, todo en un renglón; si no (iPad en vertical), lo elegido arriba y los interruptores solo con ícono.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                lectura.frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
+                flechas
+                separador
+                interruptores(conNombre: true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                lectura
+                HStack(spacing: 8) {
+                    flechas
+                    Spacer(minLength: 4)
+                    interruptores(conNombre: false)
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .padding(8)
+        .background(Marca.alto, in: .rect(cornerRadius: 16))
+    }
+
+    private var lectura: some View {
+        Text(descripcion)
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(proyecto.seleccion == nil ? Marca.tenue : .white)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.leading, 6)
+    }
+
+    private var flechas: some View {
+        HStack(spacing: 4) {
             HStack(spacing: 4) {
                 flecha("arrow.left", "Izquierda", -1, 0)
                 flecha("arrow.up", "Arriba", 0, -1)
@@ -180,15 +205,24 @@ struct EditorDeMapeo: View {
                 Text("×10").font(.subheadline.weight(.semibold)).frame(minWidth: 30, minHeight: 30)
             }
             .toggleStyle(.button)
+            .fixedSize()
             .help("Cada flecha mueve 10 pixeles en vez de 1")
-            Divider().frame(height: 28)
+        }
+    }
+
+    private var separador: some View {
+        Divider().frame(height: 28)
+    }
+
+    @ViewBuilder
+    private func interruptores(conNombre: Bool) -> some View {
+        HStack(spacing: 6) {
             interruptor("Soldar", "link", $proyecto.soldar, ayuda: "Dos esquinas en el mismo lugar se mueven juntas")
             interruptor("Previa", "eye", $proyecto.vistaPrevia, ayuda: "Ver el contenido en el iPad. Apágala para ahorrar batería en un show")
             FotoDeFondo()
         }
-        .buttonStyle(.bordered)
-        .padding(8)
-        .background(Marca.alto, in: .rect(cornerRadius: 16))
+        .labelStyle(ConNombre(visible: conNombre))
+        .fixedSize()
     }
 
     private func interruptor(_ nombre: String, _ icono: String, _ valor: Binding<Bool>, ayuda: String) -> some View {
@@ -383,6 +417,23 @@ private struct FotoDeFondo: View {
                 proyecto.falla = "No se pudo poner la foto: \(error.localizedDescription)"
             }
             foto = nil
+        }
+    }
+}
+
+/// Ícono con nombre si cabe; solo el ícono si no. El nombre se queda para VoiceOver y el puntero.
+private struct ConNombre: LabelStyle {
+    let visible: Bool
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if visible {
+            HStack(spacing: 6) {
+                configuration.icon
+                configuration.title
+            }
+        } else {
+            configuration.icon
         }
     }
 }

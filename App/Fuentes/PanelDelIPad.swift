@@ -204,6 +204,7 @@ struct PanelDelIPad: View {
                     .font(.headline.weight(.heavy))
                     .tracking(3)
                     .foregroundStyle(Marca.lima)
+                    .fixedSize()
                 if proyecto.show.modoShow {
                     Text("En función")
                         .font(.subheadline.weight(.semibold))
@@ -482,7 +483,7 @@ struct PanelDelIPad: View {
                         }
                     }
                 } label: {
-                    LabeledContent("Malla de ajuste", value: Self.nombreDeMalla(c.superficie.malla))
+                    Opcion("Malla de ajuste", value: Self.nombreDeMalla(c.superficie.malla))
                 }
             }
             if c.superficie.forma != .triangulo {
@@ -495,7 +496,7 @@ struct PanelDelIPad: View {
                         }
                     }
                 } label: {
-                    LabeledContent("Borde", value: Self.nombreDeBorde(c.difuminado))
+                    Opcion("Borde", value: Self.nombreDeBorde(c.difuminado))
                 }
             }
             if c.superficie.forma == .triangulo {
@@ -512,7 +513,7 @@ struct PanelDelIPad: View {
                 nombreNuevo = c.nombre
                 renombrando = true
             } label: {
-                LabeledContent("Nombre", value: c.nombre)
+                Opcion("Nombre", value: c.nombre)
             }
             Menu {
                 Button("Sin grupo") { agrupar(c.id, en: nil) }
@@ -524,7 +525,7 @@ struct PanelDelIPad: View {
                     creandoGrupo = true
                 }
             } label: {
-                LabeledContent("Grupo", value: c.grupo ?? "ninguno")
+                Opcion("Grupo", value: c.grupo ?? "ninguno")
             }
             HStack(spacing: 8) {
                 accion("Subir", "arrow.up") { proyecto.cambiar { m in m.mover(c.id, 1) } }
@@ -545,6 +546,7 @@ struct PanelDelIPad: View {
             .frame(maxWidth: .infinity, minHeight: 50)
         }
         .buttonStyle(.bordered)
+        .tint(rol == .destructive ? .red : .white)
     }
 
     /// Una máscara tapa de negro lo que tiene abajo. Sus puntos se mueven como esquinas; aquí se agregan,
@@ -555,7 +557,7 @@ struct PanelDelIPad: View {
             Button("Lo de adentro") { invertir(c.id, false) }
             Button("Lo de afuera") { invertir(c.id, true) }
         } label: {
-            LabeledContent("Tapa", value: c.invertida ? "lo de afuera" : "lo de adentro")
+            Opcion("Tapa", value: c.invertida ? "lo de afuera" : "lo de adentro")
         }
         if case .esquina(let k) = proyecto.seleccion?.punto, c.superficie.pts.indices.contains(k) {
             let pico = c.superficie.picosCompletos[k]
@@ -642,7 +644,7 @@ struct PanelDelIPad: View {
                     }
                 }
             } label: {
-                LabeledContent("Contenido", value: c.contenido.nombre)
+                Opcion("Contenido", value: c.contenido.nombre)
             }
             HStack(spacing: 8) {
                 Button { importando = true } label: {
@@ -666,7 +668,7 @@ struct PanelDelIPad: View {
                     }
                 }
             } label: {
-                LabeledContent("Mezcla", value: c.mezcla.nombre)
+                Opcion("Mezcla", value: c.mezcla.nombre)
             }
             if Self.llevaEfecto(c.contenido) {
                 Menu {
@@ -680,7 +682,7 @@ struct PanelDelIPad: View {
                     }
                     incluidos(efecto: true)
                 } label: {
-                    LabeledContent("Efecto encima", value: c.efecto.map(nombreDeShader) ?? "ninguno")
+                    Opcion("Efecto encima", value: c.efecto.map(nombreDeShader) ?? "ninguno")
                 }
             }
         }
@@ -1008,5 +1010,28 @@ private struct Exportador: UIViewControllerRepresentable {
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             listo()
         }
+    }
+}
+
+/// Un renglón que abre un menú: el nombre en blanco, lo elegido en gris y las flechitas de "se puede cambiar".
+/// Sin esto, iOS pinta el renglón entero del color de acento y la lista se llena de lima.
+private struct Opcion: View {
+    let nombre: String
+    let value: String
+
+    init(_ nombre: String, value: String) {
+        (self.nombre, self.value) = (nombre, value)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(nombre).foregroundStyle(.white)
+            Spacer(minLength: 12)
+            Text(value).foregroundStyle(Marca.tenue).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Marca.tenue)
+        }
+        .contentShape(.rect)
     }
 }
