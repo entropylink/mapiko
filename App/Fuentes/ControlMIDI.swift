@@ -36,6 +36,8 @@ func nombreDeAccion(_ a: AccionMIDI) -> String {
     case .tempo: return "Tempo"
     case .oscilador(let id):
         return "Turn on or off: " + (p.show.osciladores.first { $0.id == id }?.nombre ?? "a deleted oscillator")
+    case .velocidad(let id):
+        return "Speed: " + (p.show.osciladores.first { $0.id == id }?.nombre ?? "a deleted oscillator")
     }
 }
 

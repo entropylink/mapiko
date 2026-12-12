@@ -91,3 +91,41 @@ private extension Show {
         return copia.nuevoOscilador()
     }
 }
+
+@Test("bajada: baja de arriba a abajo y vuelve a empezar arriba")
+func formaBajada() {
+    var o = Oscilador(id: 1, nombre: "a")
+    o.forma = .bajada
+    o.alTempo = false
+    o.periodo = 2
+    #expect(o.valor(pulso: 0, segundos: 0) == 1)
+    #expect(abs(o.valor(pulso: 0, segundos: 1) - 0.5) < 1e-9)
+    #expect(abs(o.valor(pulso: 0, segundos: 1.9) - 0.05) < 1e-9)
+}
+
+@Test("la perilla de velocidad: al tempo salta entre vueltas, en segundos va de 60 a 0.5")
+func velocidadConPerilla() {
+    var o = Oscilador(id: 1, nombre: "a")
+    o.ponerVelocidad(0)
+    #expect(o.periodo == 64)
+    o.ponerVelocidad(1)
+    #expect(o.periodo == 0.25)
+    o.ponerVelocidad(0.5)
+    #expect(o.periodo == 4)
+    o.alTempo = false
+    o.ponerVelocidad(0)
+    #expect(o.periodo == 60)
+    o.ponerVelocidad(1)
+    #expect(o.periodo == 0.5)
+}
+
+@Test("el loop de un slider: se crea una vez y después se encuentra")
+func loopDeSlider() {
+    var show = Show()
+    let destino = AccionMIDI.parametro(capa: 3, efecto: false, nombre: "pattern", componente: 0)
+    let id = show.oscilador(para: destino, nombre: "Loop · pattern")
+    #expect(show.oscilador(para: destino, nombre: "otro") == id)
+    #expect(show.osciladores.count == 1)
+    #expect(show.osciladores[0].forma == .triangulo && show.osciladores[0].destino == destino)
+    #expect(show.osciladores[0].nombre == "Loop · pattern")
+}

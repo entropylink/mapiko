@@ -1213,6 +1213,10 @@ final class Proyecto {
             cambiarShow { s in
                 if let i = s.osciladores.firstIndex(where: { $0.id == id }) { s.osciladores[i].encendido.toggle() }
             }
+        case .velocidad(let id):
+            cambiarShow { s in
+                if let i = s.osciladores.firstIndex(where: { $0.id == id }) { s.osciladores[i].ponerVelocidad(valor) }
+            }
         }
     }
 
@@ -1240,6 +1244,7 @@ final class Proyecto {
             return
         }
         guard !accion.esBoton, accion != .tempo else { return }
+        if case .velocidad = accion { return }
         cambiarShow { s in
             if let i = s.osciladores.firstIndex(where: { $0.id == o }) { s.osciladores[i].destino = accion }
         }
@@ -1300,7 +1305,7 @@ final class Proyecto {
         if destinoDe == id { destinoDe = nil }
         cambiarShow { s in
             s.osciladores.removeAll { $0.id == id }
-            s.midi.removeAll { $0.accion == .oscilador(id) }
+            s.midi.removeAll { $0.accion == .oscilador(id) || $0.accion == .velocidad(id) }
         }
     }
 

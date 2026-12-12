@@ -382,3 +382,7 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   de esperar, para que la app nunca se trabe.
 - **Velocidad de cada slider:** el botón de curva junto al de audio pone cuánto tarda en subir (Rise) y en bajar
   (Fall) cada slider de shader.
+- **Loop de cada slider:** el botón de flechas en círculo junto a cada slider de shader lo mueve solo, sin música:
+  Up & Down, Up (y vuelve a empezar), Down, Smooth Wave, Jump High/Low o Random; al tempo o en segundos; From y To
+  dicen hasta dónde va. Es un oscilador (también sale en Tempo & Oscillators). Con "Learn MIDI", cada slider con
+  loop ofrece "Loop On/Off" para un pad y "Loop Speed" para una perilla del Oxygen.

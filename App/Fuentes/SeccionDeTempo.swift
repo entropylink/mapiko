@@ -51,12 +51,16 @@ private struct Latido: View {
     }
 }
 
-private struct RenglonDeOscilador: View {
+/// Un oscilador: aquí, en la lista del show, y en el botón de loop de cada slider (sin elegir destino, porque
+/// ya es ese slider).
+struct RenglonDeOscilador: View {
     let oscilador: Oscilador
+    var conDestino = true
     private let proyecto = Proyecto.compartido
-    private static let vueltas: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
-    private static let formas: [(FormaDeOnda, String)] = [
-        (.seno, "Sine"), (.triangulo, "Triangle"), (.sierra, "Saw"), (.cuadrada, "Square"), (.azar, "Random"),
+    private static let vueltas = Oscilador.vueltasAlTempo
+    static let formas: [(FormaDeOnda, String)] = [
+        (.triangulo, "Up & Down"), (.sierra, "Up, Then Restart"), (.bajada, "Down, Then Restart"),
+        (.seno, "Smooth Wave"), (.cuadrada, "Jump High/Low"), (.azar, "Random"),
     ]
 
     var body: some View {
@@ -65,7 +69,7 @@ private struct RenglonDeOscilador: View {
             Aprendible(.oscilador(o.id), "Turn \(o.nombre) On/Off") {
                 Toggle(o.nombre, isOn: campo(\.encendido))
             }
-            HStack {
+            if conDestino { HStack {
                 Text(o.destino.map(nombreDeAccion) ?? "No Target")
                     .foregroundStyle(o.destino == nil ? .secondary : .primary)
                 Spacer()
@@ -75,21 +79,24 @@ private struct RenglonDeOscilador: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(proyecto.destinoDe == o.id ? Marca.cian : nil)
-            }
+            } }
             Picker("Shape", selection: campo(\.forma)) {
                 ForEach(Self.formas, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             Toggle("Sync to Tempo", isOn: campo(\.alTempo))
-            if o.alTempo {
-                Picker("One cycle every", selection: campo(\.periodo)) {
-                    ForEach(Self.vueltas, id: \.self) { v in
-                        Text(v == 1 ? "1 beat" : "\(v.formatted()) beats").tag(v)
+            // La velocidad también con una perilla del controlador (Aprender MIDI).
+            Aprendible(.velocidad(o.id), "\(o.nombre) Speed") {
+                if o.alTempo {
+                    Picker("One cycle every", selection: campo(\.periodo)) {
+                        ForEach(Self.vueltas, id: \.self) { v in
+                            Text(v == 1 ? "1 beat" : "\(v.formatted()) beats").tag(v)
+                        }
                     }
-                }
-            } else {
-                Stepper(value: campo(\.periodo), in: 0.5...600, step: 0.5) {
-                    LabeledContent("One cycle every", value: "\(o.periodo.formatted()) s")
+                } else {
+                    Stepper(value: campo(\.periodo), in: 0.5...600, step: 0.5) {
+                        LabeledContent("One cycle every", value: "\(o.periodo.formatted()) s")
+                    }
                 }
             }
             deslizador("Phase", \.fase)

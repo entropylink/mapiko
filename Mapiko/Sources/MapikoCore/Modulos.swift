@@ -5,6 +5,8 @@ import Foundation
 
 public enum FormaDeOnda: String, CaseIterable, Sendable, Codable {
     case seno, triangulo, sierra, cuadrada
+    /// Sierra al revés: baja y vuelve a empezar arriba.
+    case bajada
     /// Un valor al azar por vuelta, con paso suave de uno al siguiente.
     case azar
 }
@@ -39,10 +41,26 @@ public struct Oscilador: Identifiable, Equatable, Sendable, Codable {
         case .seno: 0.5 - 0.5 * cos(2 * Double.pi * f)
         case .triangulo: f < 0.5 ? 2 * f : 2 - 2 * f
         case .sierra: f
+        case .bajada: 1 - f
         case .cuadrada: f < 0.5 ? 1 : 0
         case .azar: Self.azar(Int(base)) + (Self.azar(Int(base) + 1) - Self.azar(Int(base))) * f * f * (3 - 2 * f)
         }
         return desde + (hasta - desde) * y
+    }
+
+    /// Las vueltas al tempo que se pueden elegir: de un cuarto de tiempo a 64 tiempos.
+    public static let vueltasAlTempo: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
+
+    /// La velocidad con una perilla, de 0 (lo más lento) a 1 (lo más rápido). Al tempo, salta entre las vueltas
+    /// que se pueden elegir; en segundos va de 60 s a 0.5 s por vuelta, más fino en lo rápido.
+    public mutating func ponerVelocidad(_ x: Double) {
+        let x = min(max(x, 0), 1)
+        if alTempo {
+            let v = Self.vueltasAlTempo
+            periodo = v[v.count - 1 - Int((x * Double(v.count - 1)).rounded())]
+        } else {
+            periodo = (60 * pow(0.5 / 60, x) * 10).rounded() / 10
+        }
     }
 
     /// Un número de 0 a 1 que siempre es el mismo para el mismo `n` (splitmix64).

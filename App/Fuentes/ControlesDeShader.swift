@@ -114,6 +114,11 @@ struct ControlesDeShader: View {
             EmptyView()
         default:
             BotonDeAprender(.parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0), etiqueta)
+            // Su loop, si tiene: prenderlo o apagarlo con un pad y su velocidad con una perilla.
+            if let o = proyecto.show.osciladores.first(where: { $0.destino == .parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0) }) {
+                BotonDeAprender(.oscilador(o.id), "\(etiqueta) · Loop On/Off")
+                BotonDeAprender(.velocidad(o.id), "\(etiqueta) · Loop Speed")
+            }
         }
     }
 
@@ -179,6 +184,7 @@ struct ControlesDeShader: View {
                 Text(etiqueta)
                 Spacer()
                 if let e = audio {
+                    BotonDeLoop(destino: .parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0), etiqueta: etiqueta)
                     BotonDeRespuesta(etiqueta: etiqueta, respuesta: (efecto ? capa.respuestasDelEfecto : capa.respuestas)[e.nombre] ?? Respuesta()) {
                         proyecto.cambiarRespuesta(capa.id, efecto: efecto, e.nombre, $0)
                     }
@@ -309,6 +315,46 @@ private struct BotonDeRespuesta: View {
                 Text(s < 0.005 ? "Instant" : String(format: "%.2f s", s)).foregroundStyle(.secondary).monospacedDigit()
             }
             Deslizador(value: Binding(get: { Self.posicion(s) }, set: { poner(Self.segundos($0)) }), in: 0...1)
+        }
+    }
+}
+
+/// El loop de un slider: lo mueve solo (sube, baja, o sube y baja) a la velocidad que se elija, sin música.
+/// La música, el MIDI y la subida y bajada del slider siguen funcionando encima.
+private struct BotonDeLoop: View {
+    let destino: AccionMIDI
+    let etiqueta: String
+    @State private var abierto = false
+    private let proyecto = Proyecto.compartido
+
+    var body: some View {
+        let o = proyecto.show.osciladores.first { $0.destino == destino }
+        let activo = o?.encendido ?? false
+        Button { abierto = true } label: {
+            Image(systemName: "repeat")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(activo ? Marca.lima : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Loop for \(etiqueta)")
+        .popover(isPresented: $abierto) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(etiqueta).font(.headline)
+                if let o {
+                    RenglonDeOscilador(oscilador: o, conDestino: false)
+                    Button("Remove Loop", role: .destructive) { proyecto.borrarOscilador(o.id) }
+                } else {
+                    Text("Moves this slider by itself in a loop: up, down, or up and down, at the speed you pick. From and To set how far it goes. Music and MIDI still work on top.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Start Loop") {
+                        proyecto.cambiarShow { $0.oscilador(para: destino, nombre: "Loop · \(etiqueta)") }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding()
+            .frame(width: 340)
         }
     }
 }

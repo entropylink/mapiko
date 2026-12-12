@@ -154,6 +154,19 @@ public struct Show: Equatable, Sendable, Codable {
         return id
     }
 
+    /// El oscilador que mueve `destino` (el loop de un slider); si no hay, uno nuevo: sube y baja en todo el
+    /// rango, una vuelta cada 4 tiempos. Da su id.
+    @discardableResult
+    public mutating func oscilador(para destino: AccionMIDI, nombre: String) -> Int {
+        if let o = osciladores.first(where: { $0.destino == destino }) { return o.id }
+        let id = nuevoOscilador()
+        let i = osciladores.count - 1
+        osciladores[i].nombre = nombre
+        osciladores[i].destino = destino
+        osciladores[i].forma = .triangulo
+        return id
+    }
+
     public static func estados(_ m: Mapeo) -> [Int: EstadoDeCapa] {
         Dictionary(uniqueKeysWithValues: m.capas.map { ($0.id, EstadoDeCapa($0)) })
     }
@@ -318,11 +331,13 @@ public enum AccionMIDI: Hashable, Sendable, Codable {
     case tempo
     /// Prende o apaga un oscilador.
     case oscilador(Int)
+    /// La velocidad de un oscilador, con una perilla.
+    case velocidad(Int)
 
     /// Las que se disparan al apretar; la opacidad, las entradas de los shaders y el tempo siguen el valor.
     public var esBoton: Bool {
         switch self {
-        case .opacidad, .parametro, .tempo: false
+        case .opacidad, .parametro, .tempo, .velocidad: false
         default: true
         }
     }
