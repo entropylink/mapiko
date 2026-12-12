@@ -194,6 +194,8 @@ final class MotorISF {
         for ent in isf.entradas where ent.tipo == .event {
             valores[ent.nombre] = [disparos.remove("\(clave) \(ent.nombre)") != nil ? 1 : 0]
         }
+        // time_base con bpm_sync y link_speed_to_global_bpm siguen el tempo del show.
+        e.generadores.bpm = Proyecto.compartido.show.tempo
         let generados = e.generadores.paso(dt, entradas: valores)
 
         guard preparar(e, isf, tamano: tamano, comandos: comandos) else { return nil }

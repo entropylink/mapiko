@@ -125,7 +125,7 @@ struct TiraDeEscenas: View {
                 .tint(proyecto.editandoAlAire ? Color.red.opacity(0.35) : Color.red)
                 .disabled(proyecto.editandoAlAire)
                 if let e = editada {
-                    Text(proyecto.editandoAlAire ? "Changes show live" : "\(e.transicion.nombre)\(e.transicion.tipo == .corte ? "" : " · \(Self.segundos(e.transicion.duracion))")")
+                    Text(proyecto.editandoAlAire ? "Changes show live" : "\(e.transicion.tipo.nombre)\(e.transicion.tipo == .corte ? "" : " · \(Self.segundos(e.transicion.duracion))")")
                         .font(.caption)
                         .foregroundStyle(proyecto.editandoAlAire ? Color.red : Marca.tenue)
                 }

@@ -337,3 +337,32 @@ Están en la sección "Tempo y osciladores" del panel y del modo show.
 3. **Dos osciladores:** dos osciladores iguales sobre dos superficies, uno con fase 0% y otro con 50%. Deben alternarse.
 4. **Reloj MIDI:** manda reloj desde una computadora (o una app de batería) a 128 BPM. Mapiko debe decir de quién es el reloj y marcar 128; al cambiar el tempo allá, debe seguirlo.
 5. **Perilla de tempo:** asigna una perilla a "Tempo" y muévela. Los osciladores al tempo deben acelerarse o frenar sin brincar.
+
+## Escenas, colores con la música y biblioteca de shaders
+
+La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
+
+- **Escenas.** Cada escena es un mapeo completo: sus superficies, máscaras, shaders, efectos y colores. La tira
+  de abajo las enseña con un croquis de sus superficies. Una está **al aire** (LIVE, en el proyector) y otra se
+  **edita** (borde verde) en la vista previa. Tocar una escena la abre en el editor sin cambiar el proyector: así
+  se prepara la siguiente sin que se vea. Mientras se edita la escena al aire, los cambios salen en vivo
+  ("Changes show live").
+- **Go Live** manda la escena editada al proyector con su transición. El monitor rojo de la izquierda
+  (ON AIR) enseña siempre lo que está saliendo. Al tocar y dejar presionada una escena: Go Live, Duplicate,
+  Rename, Transition In (Cut, Crossfade, Fade Through Black, Flash, Slide Left/Right/Up/Down), Duration,
+  moverla y borrarla. La transición es la de la escena que entra.
+- Los cues, la timeline y el MIDI mueven la escena editada; se ven en el proyector cuando la editada es la que
+  está al aire. El deshacer es por escena: al cambiar de escena empieza de nuevo.
+- **Tira de superficies.** Abajo de la vista previa están todas las superficies y máscaras de la escena: tocar
+  una la elige sin tocar el lienzo, donde un toque la podía mover.
+- **Color.** En Content, cada superficie tiene Hue Shift (gira el tono de lo que muestre: shader, video o foto)
+  y Changes With: Kick, Snare, Hats, Bass, Melody o Level giran el tono hasta How Far It Turns. Las entradas de
+  color de un shader también tienen el menú de audio: la señal les gira el tono hasta el color opuesto.
+- **Galería.** Shader… y Effect on Top abren la galería en la columna de la derecha, sin tapar la vista previa.
+  Se queda abierta para probar uno tras otro; Done la cierra.
+- **My Shaders.** Lo que llega de Archivos (un .fs o la carpeta de un Material) se guarda también en
+  Documentos/Shaders y aparece en My Shaders en cualquier show, hasta borrarlo (dejar presionado > Delete from
+  My Shaders). Los shows que ya lo usan conservan su copia. La carpeta se ve en Archivos > En mi iPad > Mapiko >
+  Shaders, así que también se pueden dejar ahí carpetas de Materials.
+- Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
+  Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.

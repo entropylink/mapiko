@@ -235,15 +235,33 @@ final class Proyecto {
         return r
     }
 
-    /// Cada carpeta con un .fs adentro es un shader (un Material de MadMapper, o uno de la biblioteca).
+    /// Las subcarpetas con un .fs adentro, si `c` no trae uno propio: una carpeta de Materials. Vacío si `c` es
+    /// un solo shader.
+    private static func carpetaDeMateriales(_ c: URL) -> [URL] {
+        let fm = FileManager.default
+        let dentro = ((try? fm.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? []).sorted()
+        guard !dentro.contains(where: { $0.lowercased().hasSuffix(".fs") }) else { return [] }
+        return dentro.filter { !$0.hasPrefix(".") }.map { c.appending(path: $0, directoryHint: .isDirectory) }.filter { sub in
+            ((try? fm.contentsOfDirectory(atPath: sub.path(percentEncoded: false))) ?? []).contains { $0.lowercased().hasSuffix(".fs") }
+        }
+    }
+
+    /// Cada carpeta con un .fs adentro es un shader (un Material de MadMapper, o uno de la biblioteca). Una
+    /// carpeta de Materials dejada entera en la biblioteca también cuenta: cada subcarpeta es uno.
     private static func carpetasDeShaders(en raiz: URL) -> [ShaderIncluido] {
         let fm = FileManager.default
         func lista(_ c: URL) -> [String] {
             ((try? fm.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? []).sorted()
         }
         var r: [ShaderIncluido] = []
+        var carpetas: [URL] = []
         for n in lista(raiz) where !n.hasPrefix(".") {
-            let carpeta = raiz.appending(path: n, directoryHint: .isDirectory)
+            let c = raiz.appending(path: n, directoryHint: .isDirectory)
+            let subcarpetas = carpetaDeMateriales(c)
+            carpetas += subcarpetas.isEmpty ? [c] : subcarpetas
+        }
+        for carpeta in carpetas {
+            let n = carpeta.lastPathComponent
             let dentro = lista(carpeta)
             // El .fs que se llama como la carpeta, o el primero.
             guard let fs = dentro.first(where: { $0.lowercased() == n.lowercased() + ".fs" })
@@ -715,7 +733,24 @@ final class Proyecto {
         }
         var nuevos: [String] = []
         for c in carpetas {
-            nuevos += try copiarShader(nombre: c.lastPathComponent, archivos: [c], carpetaEntera: true)
+            let acceso = c.startAccessingSecurityScopedResource()
+            defer { if acceso { c.stopAccessingSecurityScopedResource() } }
+            // Una carpeta de Materials (como la que se suelta en MadMapper): sin .fs propio, pero con subcarpetas
+            // que sí traen uno. Cada subcarpeta es un shader.
+            // Van directo a My Shaders, no al show: se copian al show cuando se eligen.
+            let subcarpetas = Self.carpetaDeMateriales(c)
+            if subcarpetas.isEmpty {
+                nuevos += try copiarShader(nombre: c.lastPathComponent, archivos: [c], carpetaEntera: true)
+            } else {
+                try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
+                for sub in subcarpetas {
+                    let destino = Self.carpetaDeBiblioteca.appending(path: sub.lastPathComponent, directoryHint: .isDirectory)
+                    if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
+                    try fm.copyItem(at: sub, to: destino)
+                }
+                leerBiblioteca()
+                Bitacora.compartido.anotar("Added \(subcarpetas.count) shaders from \(c.lastPathComponent) to My Shaders.")
+            }
         }
         if let fs = archivos.first(where: { $0.pathExtension.lowercased() == "fs" }) {
             nuevos += try copiarShader(nombre: fs.deletingPathExtension().lastPathComponent, archivos: archivos, carpetaEntera: false)
@@ -727,6 +762,7 @@ final class Proyecto {
         for carpeta in Set(nuevos.map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent }) {
             guardarEnBiblioteca(carpeta)
         }
+        leerBiblioteca()
         revision += 1
         leerMedios()
         // De una carpeta con varios .fs se pone el que se llama como ella.
@@ -985,7 +1021,6 @@ final class Proyecto {
         } catch {
             registro.error("no se pudo guardar \(carpeta, privacy: .public) en la biblioteca: \(error.localizedDescription, privacy: .public)")
         }
-        leerBiblioteca()
     }
 
     /// Quita un shader de la biblioteca. Los proyectos que ya lo usan conservan su copia.
