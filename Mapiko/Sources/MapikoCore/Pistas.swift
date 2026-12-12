@@ -37,23 +37,50 @@ public func modular(base: Double, maximo: Double, senal: Double) -> Double {
     base + min(max(senal, 0), 1) * (maximo - base)
 }
 
-/// La señal que mueve una entrada de shader: la que se le puso a mano o, si no hay, la de su nombre. Solo los
-/// float se mueven con el audio.
+/// La señal que mueve una entrada de shader: la que se le puso a mano o, si no hay, la de su nombre. Se mueven
+/// los float y los colores; un color solo con un enlace puesto a mano.
 public func senal(de ent: EntradaISF, enlaces: [String: Senal]) -> Senal? {
-    guard ent.tipo == .float else { return nil }
-    let s = enlaces[ent.nombre] ?? senalAutomatica(paraEntrada: ent.nombre)
+    let s: Senal?
+    switch ent.tipo {
+    case .float: s = enlaces[ent.nombre] ?? senalAutomatica(paraEntrada: ent.nombre)
+    case .color: s = enlaces[ent.nombre]
+    default: s = nil
+    }
     return s == .ninguna ? nil : s
 }
 
-/// Mueve con el audio las entradas enlazadas: el valor del deslizador es el reposo y la señal lo lleva hasta el
-/// máximo de la entrada.
+/// Cuánto gira el tono de un color enlazado con la señal a tope: media vuelta, al color opuesto.
+public let giroDeColorConAudio = 0.5
+
+/// Mueve con el audio las entradas enlazadas. En un float, el valor del deslizador es el reposo y la señal lo
+/// lleva hasta el máximo de la entrada; en un color, la señal le gira el tono.
 public func aplicarAudio(_ valores: inout [String: [Double]], entradas: [EntradaISF], enlaces: [String: Senal],
                          senales: [Senal: Double]) {
     for ent in entradas {
         guard let s = senal(de: ent, enlaces: enlaces) else { continue }
-        let base = valores[ent.nombre]?.first ?? ent.defecto?.first ?? 0
-        valores[ent.nombre] = [modular(base: base, maximo: ent.maximo?.first ?? 1, senal: senales[s] ?? 0)]
+        let x = min(max(senales[s] ?? 0, 0), 1)
+        if ent.tipo == .color {
+            let c = valores[ent.nombre] ?? ent.defecto ?? [1, 1, 1, 1]
+            guard c.count >= 3 else { continue }
+            valores[ent.nombre] = girarMatiz(Array(c.prefix(3)), x * giroDeColorConAudio) + c.dropFirst(3)
+        } else {
+            let base = valores[ent.nombre]?.first ?? ent.defecto?.first ?? 0
+            valores[ent.nombre] = [modular(base: base, maximo: ent.maximo?.first ?? 1, senal: x)]
+        }
     }
+}
+
+/// Gira el tono de un color (r, g, b de 0 a 1) tantas vueltas: alrededor del eje de los grises, así que el gris no
+/// cambia y una vuelta entera lo deja igual. Es la misma cuenta que `girarMatiz` en Render.metal.
+public func girarMatiz(_ c: [Double], _ vueltas: Double) -> [Double] {
+    guard c.count >= 3 else { return c }
+    let a = vueltas * 2 * Double.pi
+    let k = 1 / 3.0.squareRoot()
+    let (cs, sn) = (cos(a), sin(a))
+    let punto = k * (c[0] + c[1] + c[2])
+    // Rodrigues: c·cos + (k × c)·sen + k(k·c)(1 - cos), con k = (1, 1, 1)/√3.
+    let cruz = [k * (c[2] - c[1]), k * (c[0] - c[2]), k * (c[1] - c[0])]
+    return (0..<3).map { min(max(c[$0] * cs + cruz[$0] * sn + k * punto * (1 - cs), 0), 1) }
 }
 
 public struct AnalizadorDePistas: Sendable {

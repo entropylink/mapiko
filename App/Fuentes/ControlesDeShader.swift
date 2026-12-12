@@ -63,7 +63,7 @@ struct ControlesDeShader: View {
     /// como una señal (mat_kick…) ya la siguen solas.
     private func menuDeAudio(_ e: EntradaISF) -> some View {
         let actual = senal(de: e, enlaces: enlaces)
-        let automatica = senalAutomatica(paraEntrada: e.nombre)
+        let automatica = e.tipo == .float ? senalAutomatica(paraEntrada: e.nombre) : nil
         return Menu {
             Picker("Audio", selection: Binding(get: { actual ?? .ninguna }, set: { nueva in
                 // Volver a la señal de su nombre no se guarda: así sigue el nombre si cambia.
@@ -124,7 +124,7 @@ struct ControlesDeShader: View {
         case .bool:
             Toggle(etiqueta, isOn: Binding(get: { (v.first ?? 0) != 0 }, set: { poner(e.nombre, [$0 ? 1 : 0]) }))
         case .event:
-            Button(etiqueta) { motor.disparar(MotorISF.clave(capa.id, efecto: efecto, ruta: ruta), e.nombre) }
+            Button(etiqueta) { motor.disparar(MotorISF.clave(capa.id, escena: proyecto.escenas.editada, efecto: efecto, ruta: ruta), e.nombre) }
         case .long:
             let valores = e.valores ?? []
             let actual = Int((v.first ?? 0).rounded())
@@ -142,13 +142,16 @@ struct ControlesDeShader: View {
                 LabeledContent(etiqueta, value: "\(x)")
             }
         case .color:
-            ColorPicker(etiqueta, selection: Binding(get: {
+            HStack {
+                menuDeAudio(e)
+                ColorPicker(etiqueta, selection: Binding(get: {
                 Color(red: Self.at(v, 0), green: Self.at(v, 1), blue: Self.at(v, 2), opacity: v.count > 3 ? v[3] : 1)
             }, set: { c in
                 var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
                 UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
                 poner(e.nombre, [r, g, b, a].map { Double($0) })
             }))
+            }
         case .point2d, .floatrange:
             let nombres = e.tipo == .point2d ? ["X", "Y"] : ["From", "To"]
             ForEach(0..<2, id: \.self) { k in

@@ -58,6 +58,11 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// Qué señal del audio mueve cada entrada del shader (las que no están siguen su nombre: mat_kick…).
     public var enlacesDeAudio: [String: Senal] = [:]
     public var enlacesDeAudioDelEfecto: [String: Senal] = [:]
+    /// Cuánto se gira el tono de todo lo que muestra la superficie, en vueltas (0 no cambia nada).
+    public var matiz = 0.0
+    /// La señal del audio que gira el tono además de `matiz`, y cuántas vueltas con la señal a tope.
+    public var colorConAudio: Senal?
+    public var giroConAudio = 0.5
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -83,6 +88,17 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         parametrosDelEfecto = try c.decodeIfPresent([String: [Double]].self, forKey: .parametrosDelEfecto) ?? [:]
         enlacesDeAudio = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudio) ?? [:]
         enlacesDeAudioDelEfecto = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudioDelEfecto) ?? [:]
+        matiz = try c.decodeIfPresent(Double.self, forKey: .matiz) ?? 0
+        colorConAudio = try c.decodeIfPresent(Senal.self, forKey: .colorConAudio)
+        giroConAudio = try c.decodeIfPresent(Double.self, forKey: .giroConAudio) ?? 0.5
+    }
+}
+
+extension CapaDeMapeo {
+    /// Cuántas vueltas se gira el tono ahora, con las señales del audio de este momento.
+    public func giroDeTono(_ senales: [Senal: Double]) -> Double {
+        let s = colorConAudio.flatMap { $0 == .ninguna ? nil : senales[$0] } ?? 0
+        return matiz + min(max(s, 0), 1) * giroConAudio
     }
 }
 

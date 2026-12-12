@@ -141,8 +141,9 @@ final class MotorISF {
     /// La clave del estado de un shader en una superficie: su contenido y su efecto llevan cada uno el suyo.
     /// Lleva el archivo para que, en un fundido entre dos shaders, el que sale siga con su tiempo y su cuadro
     /// anterior. La copia que sale en un fundido (id negativo) usa la clave de su superficie.
-    static func clave(_ id: Int, efecto: Bool, ruta: String) -> String {
-        "\(id < 0 ? -id - 1 : id) \(efecto ? "efecto" : "contenido") \(ruta)"
+    /// Cada escena lleva sus propios estados: una escena y su clon tienen los mismos ids de superficie.
+    static func clave(_ id: Int, escena: Int, efecto: Bool, ruta: String) -> String {
+        "\(escena) \(id < 0 ? -id - 1 : id) \(efecto ? "efecto" : "contenido") \(ruta)"
     }
 
     /// Un botón (entrada "event"): vale verdadero en el siguiente cuadro y luego vuelve a falso.
@@ -324,10 +325,11 @@ final class MotorISF {
         compilados = compilados.filter { enUso.contains($0.key) }
     }
 
-    /// Se olvida de las superficies que ya no dibujan un shader.
-    func conservar(_ claves: Set<String>) {
-        if estados.keys.contains(where: { !claves.contains($0) }) {
-            estados = estados.filter { claves.contains($0.key) }
+    /// Se olvida de los shaders que nadie dibujó en el último segundo y medio. Por tiempo y no por lista: el
+    /// proyector y la vista previa pueden dibujar escenas distintas, y cada uno dibuja solo la suya.
+    func conservar(hora: CFTimeInterval) {
+        if estados.values.contains(where: { $0.ultima < hora - 1.5 }) {
+            estados = estados.filter { $0.value.ultima >= hora - 1.5 }
         }
     }
 

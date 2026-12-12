@@ -63,6 +63,11 @@ struct PanelDelIPad: View {
                         .padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Marca.lienzo)
+                    if !proyecto.show.modoShow {
+                        TiraDeSuperficies().background(Marca.lienzo)
+                    }
+                    Divider()
+                    TiraDeEscenas()
                     if proyecto.timeline != nil {
                         Divider()
                         EditorDeTimeline()
@@ -72,7 +77,11 @@ struct PanelDelIPad: View {
                 }
                 Divider()
                 Group {
-                    if proyecto.show.modoShow {
+                    if let c = proyecto.elegida, viendoShaders || viendoEfectos, !proyecto.show.modoShow {
+                        GaleriaDeShaders(efecto: viendoEfectos, elegido: viendoEfectos ? c.efecto : Self.rutaDeShader(c.contenido),
+                                         alElegir: { elegir($0, en: c.id) },
+                                         alCerrar: { viendoShaders = false; viendoEfectos = false })
+                    } else if proyecto.show.modoShow {
                         PanelDelShow()
                     } else {
                         columna
@@ -620,6 +629,7 @@ struct PanelDelIPad: View {
         if let c = proyecto.elegida, c.superficie.forma != .mascara {
             List {
                 contenido(c)
+                color(c)
                 if case .shader(let ruta) = c.contenido {
                     ControlesDeShader(capa: c, efecto: false, ruta: ruta)
                 }
@@ -631,13 +641,6 @@ struct PanelDelIPad: View {
                 }
             }
             .listaDeMapiko()
-            .sheet(isPresented: $viendoShaders) {
-                let actual: String? = if case .shader(let r) = c.contenido { r } else { nil }
-                GaleriaDeShaders(efecto: false, elegido: actual) { elegir($0, en: c.id) }
-            }
-            .sheet(isPresented: $viendoEfectos) {
-                GaleriaDeShaders(efecto: true, elegido: c.efecto) { elegir($0, en: c.id) }
-            }
         } else if proyecto.elegida != nil {
             ContentUnavailableView("A mask has no content", systemImage: "scissors",
                                    description: Text("It blacks out whatever is below it in the list. Adjust its shape in Surfaces."))
@@ -705,6 +708,46 @@ struct PanelDelIPad: View {
                     Opcion("Effect on Top", value: c.efecto.map(nombreDeShader) ?? "none")
                 }
             }
+        }
+    }
+
+    /// El tono de todo lo que muestra la superficie: fijo, o girando con una señal de la música.
+    private func color(_ c: CapaDeMapeo) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 2) {
+                LabeledContent("Hue Shift") {
+                    Text("\(Int((c.matiz * 360).rounded()))°").monospacedDigit()
+                }
+                Deslizador(value: Binding(get: { c.matiz }, set: { v in
+                    proyecto.cambiar(clave: "matiz \(c.id)") { m in
+                        if let i = m.indice(c.id) { m.capas[i].matiz = v }
+                    }
+                }), in: 0...1)
+            }
+            Picker("Changes With", selection: Binding(get: { c.colorConAudio ?? .ninguna }, set: { s in
+                proyecto.cambiar { m in
+                    if let i = m.indice(c.id) { m.capas[i].colorConAudio = s == .ninguna ? nil : s }
+                }
+            })) {
+                Text("Nothing").tag(Senal.ninguna)
+                ForEach(Senal.allCases.filter { $0 != .ninguna }, id: \.self) { s in Text(s.titulo).tag(s) }
+            }
+            if c.colorConAudio != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    LabeledContent("How Far It Turns") {
+                        Text("\(Int((c.giroConAudio * 360).rounded()))°").monospacedDigit()
+                    }
+                    Deslizador(value: Binding(get: { c.giroConAudio }, set: { v in
+                        proyecto.cambiar(clave: "giro \(c.id)") { m in
+                            if let i = m.indice(c.id) { m.capas[i].giroConAudio = v }
+                        }
+                    }), in: 0...1)
+                }
+            }
+        } header: {
+            Text("Color")
+        } footer: {
+            Text("Turns the colors of whatever the surface shows: a shader, a video, a photo. With a sound picked, the colors move with it, from the hue shift up to how far it turns.")
         }
     }
 
@@ -804,6 +847,10 @@ struct PanelDelIPad: View {
         case .imagen, .video, .shader: true
         case .alineacion, .blanco, .generador: false
         }
+    }
+
+    private static func rutaDeShader(_ c: Contenido) -> String? {
+        if case .shader(let r) = c { r } else { nil }
     }
 
     /// Lo que se eligió en la galería de shaders (o de efectos) para la superficie `id`.

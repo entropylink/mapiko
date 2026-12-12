@@ -113,7 +113,14 @@ nonisolated struct Falla: LocalizedError {
 final class Proyecto {
     static let compartido = Proyecto()
 
+    /// El mapeo de la escena que se edita. Las demás escenas viven en `escenas`; la editada se copia ahí al guardar.
     private(set) var mapeo: Mapeo
+    /// Todas las escenas, cuál está al aire y cuál se edita.
+    private(set) var escenas: Escenas
+    /// La transición de escena que está corriendo en el proyector: desde cómo se veía la de antes.
+    @ObservationIgnored private var cambioDeEscena: (desde: EscenaADibujar, inicio: CFTimeInterval, transicion: Transicion)?
+    /// Los shaders guardados en la app (Documentos/Shaders), para cualquier proyecto, hasta que se borran.
+    private(set) var biblioteca: [ShaderIncluido] = []
     var salida = ModoDeSalida.mapeo
     /// La superficie elegida y, si hay, su punto elegido (para las flechas).
     var seleccion: Toque?
@@ -184,7 +191,9 @@ final class Proyecto {
     /// Lo que se escribe en mapeo.json. `formato` sube si algún día cambia de forma incompatible.
     private nonisolated struct Guardado: Codable, Sendable {
         var formato: Int?
+        /// El de la escena editada (un proyecto de antes de las escenas solo tiene este).
         var mapeo: Mapeo
+        var escenas: Escenas?
         var salida: ModoDeSalida
         var fondoOpacidad: Double?
     }
@@ -194,6 +203,8 @@ final class Proyecto {
     static var archivoDelShow: URL { carpeta.appending(path: "show.json") }
     static var carpetaDeMedios: URL { carpeta.appending(path: "medios", directoryHint: .isDirectory) }
     static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
+    /// La biblioteca de shaders: se ve en Archivos > En mi iPad > Mapiko > Shaders.
+    static var carpetaDeBiblioteca: URL { URL.documentsDirectory.appending(path: "Shaders", directoryHint: .isDirectory) }
     /// Los shaders que trae la app. Se leen la primera vez que se piden.
     static var incluidos: [ShaderIncluido] {
         if let l = listaDeIncluidos { return l }
@@ -218,11 +229,28 @@ final class Proyecto {
             guard let fs = ejemplos?.appending(path: n) else { continue }
             r.append(ShaderIncluido(nombre: nombreDeShader(n), fs: fs, carpeta: nil, efecto: efecto(fs)))
         }
-        let madmapper = Bundle.main.url(forResource: "MadMapper", withExtension: nil, subdirectory: "Shaders")
-        for n in lista(madmapper) {
-            guard let carpeta = madmapper?.appending(path: n, directoryHint: .isDirectory),
-                  let fs = lista(carpeta).first(where: { $0.lowercased().hasSuffix(".fs") }) else { continue }
-            r.append(ShaderIncluido(nombre: n, fs: carpeta.appending(path: fs), carpeta: carpeta, efecto: efecto(carpeta.appending(path: fs))))
+        if let madmapper = Bundle.main.url(forResource: "MadMapper", withExtension: nil, subdirectory: "Shaders") {
+            r += carpetasDeShaders(en: madmapper)
+        }
+        return r
+    }
+
+    /// Cada carpeta con un .fs adentro es un shader (un Material de MadMapper, o uno de la biblioteca).
+    private static func carpetasDeShaders(en raiz: URL) -> [ShaderIncluido] {
+        let fm = FileManager.default
+        func lista(_ c: URL) -> [String] {
+            ((try? fm.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? []).sorted()
+        }
+        var r: [ShaderIncluido] = []
+        for n in lista(raiz) where !n.hasPrefix(".") {
+            let carpeta = raiz.appending(path: n, directoryHint: .isDirectory)
+            let dentro = lista(carpeta)
+            // El .fs que se llama como la carpeta, o el primero.
+            guard let fs = dentro.first(where: { $0.lowercased() == n.lowercased() + ".fs" })
+                    ?? dentro.first(where: { $0.lowercased().hasSuffix(".fs") }) else { continue }
+            let url = carpeta.appending(path: fs)
+            let efecto = (try? analizarISF(MotorISF.leer(url)))?.entradaDeEfecto != nil
+            r.append(ShaderIncluido(nombre: n, fs: url, carpeta: carpeta, efecto: efecto))
         }
         return r
     }
@@ -235,8 +263,10 @@ final class Proyecto {
         var m = Mapeo(lienzo: Punto(1920, 1080))
         m.nueva(.cuadro)
         mapeo = m
+        escenas = Escenas(primera: m)
         Self.mudarDeLaVersionAnterior()
         cargar()
+        llenarBiblioteca()
         // Al abrir la app queda una versión de cómo estaba todo, para poder volver a ella.
         guardarVersion(siCambio: true)
         // Los cues con duración pasan solos al siguiente.
@@ -254,6 +284,7 @@ final class Proyecto {
             do {
                 let g = try JSONDecoder().decode(Guardado.self, from: datos)
                 mapeo = g.mapeo
+                escenas = g.escenas ?? Escenas(primera: g.mapeo)
                 salida = g.salida
                 fondoOpacidad = g.fondoOpacidad ?? 0.6
             } catch {
@@ -270,6 +301,7 @@ final class Proyecto {
             }
         }
         transicion = nil
+        cambioDeEscena = nil
         apagon = false
         congelado = false
         entradaAlCue = CACurrentMediaTime()
@@ -343,7 +375,8 @@ final class Proyecto {
         guardadoPendiente?.cancel()
         guardadoPendiente = nil
         do {
-            let g = Guardado(formato: 1, mapeo: mapeo, salida: salida, fondoOpacidad: fondoOpacidad)
+            escenas.guardar(mapeo, en: escenas.editada)
+            let g = Guardado(formato: 1, mapeo: mapeo, escenas: escenas, salida: salida, fondoOpacidad: fondoOpacidad)
             try JSONEncoder().encode(g).write(to: Self.archivo, options: .atomic)
             guardadoFallando = false
         } catch {
@@ -442,8 +475,9 @@ final class Proyecto {
     func ajustarLienzo(_ pixeles: CGSize) {
         pantalla = pixeles
         let nuevo = Punto(Double(pixeles.width), Double(pixeles.height))
-        guard nuevo != mapeo.lienzo else { return }
+        guard nuevo != mapeo.lienzo || escenas.lista.contains(where: { $0.mapeo.lienzo != nuevo }) else { return }
         mapeo.escalar(a: nuevo)
+        escenas.escalar(a: nuevo)
         guardar()
     }
 
@@ -689,6 +723,10 @@ final class Proyecto {
             for a in archivos { try importar(a) }
         }
         guard let primero = nuevos.first else { return }
+        // Lo que llega de Archivos se queda también en la biblioteca, para cualquier show, hasta que se borre.
+        for carpeta in Set(nuevos.map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent }) {
+            guardarEnBiblioteca(carpeta)
+        }
         revision += 1
         leerMedios()
         // De una carpeta con varios .fs se pone el que se llama como ella.
@@ -810,6 +848,158 @@ final class Proyecto {
         entradaAlCue = ahora
     }
 
+    /// Lo que va al proyector: la escena al aire y, si está entrando, la de antes con su transición. Los cues y
+    /// la timeline mueven la escena editada, así que solo se ven si la editada es la que está al aire.
+    func alAire(_ hora: CFTimeInterval) -> (escena: EscenaADibujar, desde: (escena: EscenaADibujar, tipo: TipoDeTransicion, avance: Double)?) {
+        let id = escenas.alAire
+        let escena: EscenaADibujar
+        if id == escenas.editada {
+            escena = EscenaADibujar(mapeo: mapeoEnPantalla(hora), id: id)
+        } else {
+            var m = escenas.escena(id)?.mapeo ?? mapeo
+            if apagon { m.capas = [] }
+            aplicarOsciladores(&m, hora)
+            escena = EscenaADibujar(mapeo: m, id: id)
+        }
+        guard let c = cambioDeEscena else { return (escena, nil) }
+        guard let k = c.transicion.avance(hora - c.inicio) else {
+            cambioDeEscena = nil
+            return (escena, nil)
+        }
+        return (escena, (c.desde, c.transicion.tipo, k))
+    }
+
+    /// Lo que se ve en la vista previa del editor: si se edita la escena al aire, lo mismo que el proyector; si
+    /// no, la escena editada tal cual, sin que llegue al proyector.
+    func enEdicion(_ hora: CFTimeInterval) -> (escena: EscenaADibujar, desde: (escena: EscenaADibujar, tipo: TipoDeTransicion, avance: Double)?) {
+        if escenas.editada == escenas.alAire { return alAire(hora) }
+        var m = mapeo
+        aplicarOsciladores(&m, hora)
+        return (EscenaADibujar(mapeo: m, id: escenas.editada), nil)
+    }
+
+    /// Lo que se ve en la escena editada: en vivo si es la que está al aire.
+    var editandoAlAire: Bool { escenas.editada == escenas.alAire }
+
+    /// Los mapeos que hay que conservar con poca memoria: el que se edita y el que está al aire.
+    var mapeosEnUso: [Mapeo] {
+        [mapeo] + (escenas.escena(escenas.alAire).map { [$0.mapeo] } ?? [])
+    }
+
+    // MARK: Escenas
+
+    /// Abre otra escena en el editor. El proyector no cambia: la escena al aire sigue al aire.
+    func editar(_ id: Int) {
+        guard id != escenas.editada, let e = escenas.escena(id) else { return }
+        escenas.guardar(mapeo, en: escenas.editada)
+        escenas.editada = id
+        abrirEnEditor(e.mapeo)
+        guardar()
+    }
+
+    /// Manda una escena al proyector con su transición.
+    func ponerAlAire(_ id: Int) {
+        guard id != escenas.alAire, let e = escenas.escena(id) else { return }
+        let ahora = CACurrentMediaTime()
+        // La de antes sale como se estaba viendo; si ya iba a la mitad de otra transición, esa se termina de golpe.
+        let antes = alAire(ahora).escena
+        escenas.guardar(mapeo, en: escenas.editada)
+        escenas.alAire = id
+        cambioDeEscena = e.transicion.avance(0) != nil ? (antes, ahora, e.transicion) : nil
+        Bitacora.compartido.anotar("On air: \(e.nombre).")
+        guardar()
+    }
+
+    /// Una escena nueva y vacía, después de la editada, y se abre en el editor.
+    func agregarEscena() {
+        escenas.guardar(mapeo, en: escenas.editada)
+        editar(escenas.agregar(lienzo: mapeo.lienzo, despues: escenas.editada))
+    }
+
+    /// Una copia de la escena, que se abre en el editor para cambiarla sin tocar la original.
+    func clonarEscena(_ id: Int) {
+        escenas.guardar(mapeo, en: escenas.editada)
+        if let nueva = escenas.clonar(id) { editar(nueva) }
+    }
+
+    func borrarEscena(_ id: Int) {
+        escenas.guardar(mapeo, en: escenas.editada)
+        let editada = escenas.editada
+        escenas.borrar(id)
+        if escenas.editada != editada, let e = escenas.escena(escenas.editada) { abrirEnEditor(e.mapeo) }
+        guardar()
+    }
+
+    func renombrarEscena(_ id: Int, _ nombre: String) {
+        escenas.renombrar(id, nombre)
+        guardar()
+    }
+
+    func moverEscena(_ id: Int, _ dir: Int) {
+        escenas.mover(id, dir)
+        guardar()
+    }
+
+    func cambiarTransicion(_ id: Int, _ t: Transicion) {
+        escenas.cambiarTransicion(id, t)
+        guardar()
+    }
+
+    /// Lo que se deshacía era de la otra escena: el historial empieza de nuevo.
+    private func abrirEnEditor(_ m: Mapeo) {
+        mapeo = m
+        historial = Historial()
+        grupo = nil
+        puedeDeshacer = false
+        puedeRehacer = false
+        transicion = nil
+        seleccion = m.capas.last.map { Toque($0.id) }
+    }
+
+    // MARK: Biblioteca de shaders
+
+    /// La primera vez, los shaders que ya estaban en el proyecto pasan a la biblioteca.
+    private func llenarBiblioteca() {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: Self.carpetaDeBiblioteca.path(percentEncoded: false)) {
+            try? fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
+            let enProyecto = (try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.path(percentEncoded: false))) ?? []
+            for n in enProyecto where !n.hasPrefix(".") { guardarEnBiblioteca(n) }
+        }
+        leerBiblioteca()
+    }
+
+    private func leerBiblioteca() {
+        biblioteca = Self.carpetasDeShaders(en: Self.carpetaDeBiblioteca)
+    }
+
+    /// Copia medios/shaders/<carpeta> del proyecto a la biblioteca, reemplazando la que había con ese nombre.
+    private func guardarEnBiblioteca(_ carpeta: String) {
+        let fm = FileManager.default
+        let origen = Self.carpetaDeShaders.appending(path: carpeta, directoryHint: .isDirectory)
+        let destino = Self.carpetaDeBiblioteca.appending(path: carpeta, directoryHint: .isDirectory)
+        do {
+            try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
+            try fm.copyItem(at: origen, to: destino)
+        } catch {
+            registro.error("no se pudo guardar \(carpeta, privacy: .public) en la biblioteca: \(error.localizedDescription, privacy: .public)")
+        }
+        leerBiblioteca()
+    }
+
+    /// Quita un shader de la biblioteca. Los proyectos que ya lo usan conservan su copia.
+    func borrarDeBiblioteca(_ s: ShaderIncluido) {
+        guard let carpeta = s.carpeta else { return }
+        do {
+            try FileManager.default.removeItem(at: carpeta)
+            Bitacora.compartido.anotar("Removed from the shader library: \(s.nombre).")
+        } catch {
+            falla = "Couldn't remove \(s.nombre): \(error.localizedDescription)"
+        }
+        leerBiblioteca()
+    }
+
     /// Lo que va al proyector en este cuadro: negro, a la mitad de un fundido o el mapeo tal cual, y encima
     /// la timeline abierta en su aguja.
     func mapeoEnPantalla(_ hora: CFTimeInterval) -> Mapeo {
@@ -865,7 +1055,7 @@ final class Proyecto {
             cambiarParametro(id, efecto: efecto, nombre, v)
         case .disparo(let id, let efecto, let nombre):
             guard let c = mapeo.capa(id), let ruta = Self.ruta(c, efecto: efecto) else { return }
-            Motor.compartido?.isf.disparar(MotorISF.clave(id, efecto: efecto, ruta: ruta), nombre)
+            Motor.compartido?.isf.disparar(MotorISF.clave(id, escena: escenas.editada, efecto: efecto, ruta: ruta), nombre)
         case .reproducir:
             if timeline != nil { reproduciendo ? pausar() : reproducir() }
         case .alPrincipio:

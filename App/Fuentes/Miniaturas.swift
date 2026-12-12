@@ -160,11 +160,13 @@ final class Miniaturas {
 
 /// Elegir un shader viéndolo: los del proyecto, los ejemplos de Mapiko y los Materials de MadMapper, en
 /// tarjetas con su miniatura. Con `efecto`, los que van encima de otro contenido, más "Sin efecto".
+/// Va en la columna de la derecha, junto a la vista previa: se queda abierta para probar uno tras otro.
 struct GaleriaDeShaders: View {
     let efecto: Bool
     let elegido: String?
     let alElegir: (Eleccion) -> Void
-    @Environment(\.dismiss) private var cerrar
+    let alCerrar: () -> Void
+    @State private var porBorrar: ShaderIncluido?
     private let proyecto = Proyecto.compartido
     private let miniaturas = Miniaturas.compartido
 
@@ -179,6 +181,8 @@ struct GaleriaDeShaders: View {
         let nombre: String
         let eleccion: Eleccion
         let actual: Bool
+        /// Si es de la biblioteca, se puede borrar.
+        var deBiblioteca: ShaderIncluido?
     }
 
     private var secciones: [(titulo: String, tarjetas: [Tarjeta])] {
@@ -190,20 +194,31 @@ struct GaleriaDeShaders: View {
         func tarjetas(_ l: [ShaderIncluido]) -> [Tarjeta] {
             l.map { Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false) }
         }
+        let guardados = proyecto.biblioteca.filter { $0.efecto == efecto }.map {
+            Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, deBiblioteca: $0)
+        }
         return [("In This Project", propios),
+                ("My Shaders", guardados),
                 ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
                 ("MadMapper Materials", tarjetas(incluidos.filter { $0.carpeta != nil }))]
             .filter { !$0.tarjetas.isEmpty }
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack {
+                Text(efecto ? "Effects" : "Shaders").font(.headline)
+                Spacer()
+                Button("Done", action: alCerrar).fontWeight(.semibold)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            Divider()
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 18) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 16) {
                     if efecto {
                         Button {
                             alElegir(.ninguno)
-                            cerrar()
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 RoundedRectangle(cornerRadius: 10).fill(Marca.fila)
@@ -227,22 +242,27 @@ struct GaleriaDeShaders: View {
                     }
                 }
                 .padding(16)
+                Text("Shaders you add from Files stay in My Shaders for every show until you delete them (touch and hold one). They're also in Files > On My iPad > Mapiko > Shaders.")
+                    .font(.footnote)
+                    .foregroundStyle(Marca.tenue)
+                    .padding([.horizontal, .bottom], 16)
             }
-            .background(Marca.fondo)
-            .navigationTitle(efecto ? "Effects" : "Shaders")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { cerrar() }
-                }
+        }
+        .background(Marca.fondo)
+        .confirmationDialog("Delete \(porBorrar?.nombre ?? "")?", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete from My Shaders", role: .destructive) {
+                if let s = porBorrar { proyecto.borrarDeBiblioteca(s) }
+                porBorrar = nil
             }
+        } message: {
+            Text("Shows that already use it keep their own copy.")
         }
     }
 
     private func tarjeta(_ t: Tarjeta) -> some View {
         Button {
             alElegir(t.eleccion)
-            cerrar()
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack {
@@ -268,6 +288,11 @@ struct GaleriaDeShaders: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if let s = t.deBiblioteca {
+                Button("Delete from My Shaders", systemImage: "trash", role: .destructive) { porBorrar = s }
+            }
+        }
         .onAppear { miniaturas.pedir(t.id) }
     }
 }

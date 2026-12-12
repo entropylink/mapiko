@@ -74,7 +74,8 @@ final class ControlDeSalida: UIViewController {
         if lienzo.isHidden != enPatron { lienzo.isHidden = enPatron }
         // Congelado, no se dibuja nada nuevo y el proyector se queda con el último cuadro.
         if !enPatron, !p.congelado, let motor {
-            motor.dibujar(en: lienzo.capa, mapeo: p.mapeoEnPantalla(e.targetTimestamp), revision: p.revision, hora: e.targetTimestamp)
+            let a = p.alAire(e.targetTimestamp)
+            motor.dibujar(en: lienzo.capa, a.escena, desde: a.desde, revision: p.revision, hora: e.targetTimestamp)
         }
         Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
@@ -93,11 +94,13 @@ class VistaMetal: UIView {
 }
 
 /// El mismo dibujo del proyector, en el editor del iPad: así se mapea viendo el contenido, con o sin proyector.
-/// Lleva su propio CADisplayLink, el de la pantalla del iPad, mientras está en una ventana.
+/// Lleva su propio CADisplayLink, el de la pantalla del iPad, mientras está en una ventana. Enseña la escena que
+/// se edita o, con `programa`, lo que está saliendo por el proyector.
 final class VistaPrevia: VistaMetal {
     private var enlace: CADisplayLink?
     /// La parte del lienzo que se ve, en pixeles del proyector (la lupa); `nil` es todo.
     var zona: CGRect?
+    var programa = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -131,10 +134,13 @@ final class VistaPrevia: VistaMetal {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
-        // Con calor, la vista previa se detiene para dejarle la GPU al proyector.
-        guard p.vistaPrevia, !p.congelado, !Vigilante.compartido.vistaPreviaEnPausa,
+        // Con calor, la vista previa se detiene para dejarle la GPU al proyector. Congelado, lo que sale por el
+        // proyector se queda quieto; una escena que se prepara aparte sigue viva.
+        let quieta = p.congelado && (programa || p.editandoAlAire)
+        guard p.vistaPrevia || programa, !quieta, !Vigilante.compartido.vistaPreviaEnPausa,
               let motor = Motor.compartido, bounds.width > 0 else { return }
-        motor.dibujar(en: capa, mapeo: p.mapeoEnPantalla(e.targetTimestamp), revision: p.revision, hora: e.targetTimestamp, zona: zona)
+        let a = programa ? p.alAire(e.targetTimestamp) : p.enEdicion(e.targetTimestamp)
+        motor.dibujar(en: capa, a.escena, desde: a.desde, revision: p.revision, hora: e.targetTimestamp, zona: programa ? nil : zona)
     }
 }
 

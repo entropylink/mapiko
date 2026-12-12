@@ -20,6 +20,7 @@ struct Estilo {
     float tiempo;       // segundos, para los generadores
     float4 recorte;     // qué parte de la imagen se usa: x, y, ancho, alto (0 a 1)
     int generador;      // cuál, en el orden de Generador.allCases
+    float matiz;        // vueltas que se gira el tono (0 no cambia nada)
 };
 
 struct Fragmento {
@@ -54,10 +55,20 @@ static float orilla(float2 uv, constant Estilo &e) {
     return 1.0;
 }
 
+// Gira el tono alrededor del eje de los grises (Rodrigues): el gris no cambia y una vuelta lo deja igual.
+// Es la misma cuenta que girarMatiz en MapikoCore (Pistas.swift), que se prueba en Windows.
+static float3 girarMatiz(float3 c, float vueltas) {
+    if (vueltas == 0.0) return c;
+    float a = vueltas * 6.28318530718;
+    float3 k = float3(0.57735026919);
+    float cs = cos(a), sn = sin(a);
+    return saturate(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs));
+}
+
 // El color listo para el blending: multiplicado por lo que se ve de ese punto y por la opacidad.
 static float4 premultiplicado(float3 color, float2 uv, constant Estilo &e) {
     float a = orilla(uv, e) * e.opacidad;
-    return float4(color * a, a);
+    return float4(girarMatiz(color, e.matiz) * a, a);
 }
 
 fragment float4 conTextura(Fragmento f [[stage_in]],
@@ -68,7 +79,7 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
     // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
     float4 c = textura.sample(muestreo, st);
     float a = orilla(f.uv, e) * e.opacidad * saturate(c.a);
-    return float4(c.rgb * a, a);
+    return float4(girarMatiz(c.rgb, e.matiz) * a, a);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.
@@ -160,4 +171,44 @@ fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(
         break;
     }
     return premultiplicado(color, uv, e);
+}
+
+// MARK: Transiciones entre escenas
+
+// Mismo orden y tamaño que Mezclador en Motor.swift.
+struct Mezclador {
+    int tipo;     // en el orden de TipoDeTransicion.allCases: corte, fundido, negro, destello, izquierda, derecha, arriba, abajo
+    float k;      // de 0 (solo la de antes) a 1 (solo la nueva)
+};
+
+// Las dos escenas ya dibujadas en sus texturas, del tamaño de la salida; aquí solo se juntan.
+fragment float4 transicion(Fragmento f [[stage_in]],
+                           constant Mezclador &m [[buffer(0)]],
+                           texture2d<float> desde [[texture(0)]],
+                           texture2d<float> hacia [[texture(1)]],
+                           sampler muestreo [[sampler(0)]]) {
+    float2 uv = f.uv;
+    float k = saturate(m.k);
+    float e = k * k * (3.0 - 2.0 * k);
+    switch (m.tipo) {
+    case 1:  // fundido
+        return mix(desde.sample(muestreo, uv), hacia.sample(muestreo, uv), k);
+    case 2:  // a negro y de negro
+        return k < 0.5 ? desde.sample(muestreo, uv) * (1.0 - 2.0 * k) : hacia.sample(muestreo, uv) * (2.0 * k - 1.0);
+    case 3: {  // destello blanco a la mitad
+        float4 c = mix(desde.sample(muestreo, uv), hacia.sample(muestreo, uv), smoothstep(0.42, 0.58, k));
+        float luz = saturate(1.0 - abs(k - 0.5) * 4.0);
+        return float4(mix(c.rgb, float3(1.0), luz), 1.0);
+    }
+    case 4:  // la nueva entra por la derecha y empuja hacia la izquierda
+        return uv.x < 1.0 - e ? desde.sample(muestreo, uv + float2(e, 0.0)) : hacia.sample(muestreo, uv - float2(1.0 - e, 0.0));
+    case 5:  // entra por la izquierda y empuja hacia la derecha
+        return uv.x < e ? hacia.sample(muestreo, uv + float2(1.0 - e, 0.0)) : desde.sample(muestreo, uv - float2(e, 0.0));
+    case 6:  // entra por abajo y empuja hacia arriba
+        return uv.y < 1.0 - e ? desde.sample(muestreo, uv + float2(0.0, e)) : hacia.sample(muestreo, uv - float2(0.0, 1.0 - e));
+    case 7:  // entra por arriba y empuja hacia abajo
+        return uv.y < e ? hacia.sample(muestreo, uv + float2(0.0, 1.0 - e)) : desde.sample(muestreo, uv - float2(0.0, e));
+    default:  // corte
+        return k < 0.5 ? desde.sample(muestreo, uv) : hacia.sample(muestreo, uv);
+    }
 }

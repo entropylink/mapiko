@@ -20,6 +20,26 @@ private struct Estilo {
     var tiempo: Float = 0
     var recorte = SIMD4<Float>(0, 0, 1, 1)
     var generador: Int32 = 0
+    var matiz: Float = 0
+}
+
+/// Mismo orden y tamaño que `Mezclador` en Render.metal.
+private struct Mezclador {
+    var tipo: Int32
+    var k: Float
+}
+
+/// Lo que se dibuja: el mapeo de una escena. El id separa lo guardado de cada escena (mallas, máscaras, shaders),
+/// porque una escena y su clon tienen los mismos ids de superficie.
+struct EscenaADibujar {
+    let mapeo: Mapeo
+    let id: Int
+}
+
+/// Las mallas y las máscaras se guardan por escena y superficie.
+private struct Llave: Hashable {
+    let escena: Int
+    let id: Int
 }
 
 final class Motor {
@@ -37,10 +57,16 @@ final class Motor {
     private let muestreo: MTLSamplerState
     /// Los generadores cuentan el tiempo desde que arrancó la app.
     private let inicio = CACurrentMediaTime()
-    private var mallas: [Int: (superficie: Superficie, vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)] = [:]
+    private var mallas: [Llave: (superficie: Superficie, vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)] = [:]
     /// La forma de cada máscara dibujada en una textura, y el cuadro de todo el lienzo donde se pone.
-    private var tapas: [Int: (superficie: Superficie, difuminado: Double, lienzo: Punto, textura: MTLTexture)] = [:]
+    private var tapas: [Llave: (superficie: Superficie, difuminado: Double, lienzo: Punto, textura: MTLTexture)] = [:]
+    /// Cuándo se usó por última vez cada malla y cada máscara: lo que nadie dibuja en dos segundos se suelta.
+    private var usadas: [Llave: CFTimeInterval] = [:]
+    private var ultimaLimpieza: CFTimeInterval = 0
     private var todoElLienzo: (lienzo: Punto, vertices: MTLBuffer, indices: MTLBuffer)?
+    /// Durante una transición, las dos escenas se dibujan aparte en estas texturas (del tamaño de la salida).
+    private var intermedias: [String: [MTLTexture]] = [:]
+    private let juntar: MTLRenderPipelineState
 
     private init?() {
         guard let gpu = MTLCreateSystemDefaultDevice(),
@@ -96,7 +122,14 @@ final class Motor {
                 tuberias[Motor.clave(f, mezcla)] = t
             }
         }
-        guard let m = gpu.makeSamplerState(descriptor: dm), let isf = MotorISF(gpu: gpu) else { return nil }
+        // Para juntar las dos escenas de una transición: sin blending, tapa todo.
+        let dj = MTLRenderPipelineDescriptor()
+        dj.vertexFunction = biblioteca.makeFunction(name: "vertice")
+        dj.fragmentFunction = biblioteca.makeFunction(name: "transicion")
+        dj.colorAttachments[0].pixelFormat = Motor.formato
+        guard let m = gpu.makeSamplerState(descriptor: dm), let isf = MotorISF(gpu: gpu),
+              let juntar = try? gpu.makeRenderPipelineState(descriptor: dj) else { return nil }
+        self.juntar = juntar
         self.isf = isf
         self.gpu = gpu
         self.cola = cola
@@ -105,14 +138,64 @@ final class Motor {
         medios = Medios(gpu: gpu)
     }
 
-    /// Dibuja un cuadro del mapeo completo. `hora` es cuándo se va a ver (targetTimestamp del CADisplayLink),
-    /// para pedirle a cada video justo ese cuadro. `zona` es la parte del lienzo que se ve (la lupa); sin ella, todo.
-    func dibujar(en capa: CAMetalLayer, mapeo: Mapeo, revision: Int, hora: CFTimeInterval, zona: CGRect? = nil) {
+    /// Dibuja un cuadro de una escena. `hora` es cuándo se va a ver (targetTimestamp del CADisplayLink), para
+    /// pedirle a cada video justo ese cuadro. `zona` es la parte del lienzo que se ve (la lupa); sin ella, todo.
+    /// Con `desde`, está a la mitad de una transición: se dibujan las dos escenas y se juntan.
+    func dibujar(en capa: CAMetalLayer, _ escena: EscenaADibujar,
+                 desde: (escena: EscenaADibujar, tipo: TipoDeTransicion, avance: Double)? = nil,
+                 revision: Int, hora: CFTimeInterval, zona: CGRect? = nil) {
         guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
-        var videosEnUso = Set<String>()
-        let texturas = texturasDe(mapeo, revision: revision, hora: hora, comandos: comandos, videos: &videosEnUso)
+        let destino = dibujable.texture
+        let lienzo = escena.mapeo.lienzo
+        if let d = desde, let par = intermediasDe(destino.width, destino.height), let q = cuadroDe(lienzo) {
+            pintar(d.escena, en: par[0], revision: revision, hora: hora, zona: zona, comandos: comandos)
+            pintar(escena, en: par[1], revision: revision, hora: hora, zona: zona, comandos: comandos)
+            let pase = MTLRenderPassDescriptor()
+            pase.colorAttachments[0].texture = destino
+            pase.colorAttachments[0].loadAction = .dontCare
+            pase.colorAttachments[0].storeAction = .store
+            if let cod = comandos.makeRenderCommandEncoder(descriptor: pase) {
+                var vista = SIMD4<Float>(0, 0, Float(lienzo.x), Float(lienzo.y))
+                var m = Mezclador(tipo: Int32(TipoDeTransicion.allCases.firstIndex(of: d.tipo) ?? 1), k: Float(d.avance))
+                cod.setRenderPipelineState(juntar)
+                cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
+                cod.setVertexBytes(&vista, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                cod.setFragmentBytes(&m, length: MemoryLayout<Mezclador>.stride, index: 0)
+                cod.setFragmentTexture(par[0], index: 0)
+                cod.setFragmentTexture(par[1], index: 1)
+                cod.setFragmentSamplerState(muestreo, index: 0)
+                cod.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16,
+                                          indexBuffer: q.indices, indexBufferOffset: 0)
+                cod.endEncoding()
+            }
+        } else {
+            pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos)
+        }
+        comandos.present(dibujable)
+        comandos.commit()
+
+        medios.pausarVideos(hora: hora)
+        isf.conservar(hora: hora)
+        if hora - ultimaLimpieza > 1 {
+            ultimaLimpieza = hora
+            let viejas = Set(usadas.filter { $0.value < hora - 2 }.map(\.key))
+            if !viejas.isEmpty {
+                mallas = mallas.filter { !viejas.contains($0.key) }
+                tapas = tapas.filter { !viejas.contains($0.key) }
+                usadas = usadas.filter { !viejas.contains($0.key) }
+            }
+        }
+    }
+
+    /// Dibuja todas las superficies visibles de una escena en `textura`, sobre negro.
+    private func pintar(_ escena: EscenaADibujar, en textura: MTLTexture, revision: Int, hora: CFTimeInterval,
+                        zona: CGRect?, comandos: any MTLCommandBuffer) {
+        let mapeo = escena.mapeo
+        let texturas = texturasDe(escena, revision: revision, hora: hora, comandos: comandos)
+        let senales: [Senal: Double] = mapeo.capas.contains { $0.colorConAudio.map { $0 != .ninguna } ?? false }
+            ? isf.senalesDeAudio() : [:]
         let pase = MTLRenderPassDescriptor()
-        pase.colorAttachments[0].texture = dibujable.texture
+        pase.colorAttachments[0].texture = textura
         pase.colorAttachments[0].loadAction = .clear
         pase.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         pase.colorAttachments[0].storeAction = .store
@@ -124,8 +207,10 @@ final class Motor {
         cod.setFragmentSamplerState(muestreo, index: 0)
         let tiempo = Float(hora - inicio)
         for c in mapeo.capas where !c.oculta {
+            let llave = Llave(escena: escena.id, id: c.id)
+            usadas[llave] = hora
             if c.superficie.forma == .mascara {
-                guard let t = tapaDe(c, lienzo: mapeo.lienzo), let q = cuadroDe(mapeo.lienzo) else { continue }
+                guard let t = tapaDe(c, llave, lienzo: mapeo.lienzo), let q = cuadroDe(mapeo.lienzo) else { continue }
                 var estilo = Estilo(forma: c.invertida ? 4 : 3, difuminado: 0)
                 cod.setRenderPipelineState(tuberia("tapa", .normal))
                 cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
@@ -135,7 +220,7 @@ final class Motor {
                                           indexBuffer: q.indices, indexBufferOffset: 0)
                 continue
             }
-            guard let m = mallaDe(c) else { continue }
+            guard let m = mallaDe(c, llave) else { continue }
             let forma: Int32 = switch c.superficie.forma {
             case .cuadro, .linea, .mascara: 0
             case .circulo: 1
@@ -143,7 +228,8 @@ final class Motor {
             }
             let r = c.recorte ?? .completo
             var estilo = Estilo(forma: forma, difuminado: Float(c.difuminado), opacidad: Float(c.opacidad), tiempo: tiempo,
-                                recorte: SIMD4<Float>(Float(r.x), Float(r.y), Float(r.ancho), Float(r.alto)))
+                                recorte: SIMD4<Float>(Float(r.x), Float(r.y), Float(r.ancho), Float(r.alto)),
+                                matiz: Float(c.giroDeTono(senales)))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
             // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
             // la pieza a oscuras.
@@ -170,46 +256,45 @@ final class Motor {
                                       indexBuffer: m.indices, indexBufferOffset: 0)
         }
         cod.endEncoding()
-        comandos.present(dibujable)
-        comandos.commit()
+    }
 
-        medios.pausarVideos(menos: videosEnUso)
-        if mallas.count > mapeo.capas.count {
-            let ids = Set(mapeo.capas.map(\.id))
-            mallas = mallas.filter { ids.contains($0.key) }
-        }
-        if !tapas.isEmpty {
-            let ids = Set(mapeo.capas.filter { $0.superficie.forma == .mascara }.map(\.id))
-            tapas = tapas.filter { ids.contains($0.key) }
-        }
+    /// Las dos texturas de una transición, del tamaño de la salida. Se rehacen solo si cambia el tamaño.
+    private func intermediasDe(_ w: Int, _ h: Int) -> [MTLTexture]? {
+        let k = "\(w)x\(h)"
+        if let par = intermedias[k] { return par }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Motor.formato, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        let par = (0..<2).compactMap { _ in gpu.makeTexture(descriptor: d) }
+        guard par.count == 2 else { return nil }
+        // A lo más dos tamaños guardados: el del proyector y el del iPad.
+        if intermedias.count >= 2 { intermedias = [:] }
+        intermedias[k] = par
+        return par
     }
 
     /// La textura de cada superficie con imagen, video o shader, con su efecto encima si tiene. Los shaders y
     /// los efectos se dibujan aquí, antes de empezar a dibujar las superficies.
-    private func texturasDe(_ mapeo: Mapeo, revision: Int, hora: CFTimeInterval, comandos: any MTLCommandBuffer,
-                            videos: inout Set<String>) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
+    private func texturasDe(_ escena: EscenaADibujar, revision: Int, hora: CFTimeInterval,
+                            comandos: any MTLCommandBuffer) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
-        var estados = Set<String>()
-        for c in mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
+        for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
             let tamano = Self.tamanoDeShader(c.superficie)
             var t: (textura: any MTLTexture, deAbajo: Bool)?
             switch c.contenido {
             case .imagen(let nombre):
                 t = medios.textura(imagen: nombre, revision: revision).map { ($0, false) }
             case .video(let nombre):
-                videos.insert(nombre)
                 t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
-                let clave = MotorISF.clave(c.id, efecto: false, ruta: ruta)
-                estados.insert(clave)
+                let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, entrada: nil, tamano: tamano,
                                 revision: revision, hora: hora, comandos: comandos).map { ($0, true) }
             case .alineacion, .blanco, .generador:
                 break
             }
             if let ruta = c.efecto, let base = t {
-                let clave = MotorISF.clave(c.id, efecto: true, ruta: ruta)
-                estados.insert(clave)
+                let clave = MotorISF.clave(c.id, escena: escena.id, efecto: true, ruta: ruta)
                 // Mientras el efecto compila se ve el contenido sin él.
                 if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto,
                                        entrada: (base.textura, !base.deAbajo), tamano: tamano,
@@ -219,7 +304,6 @@ final class Motor {
             }
             r[c.id] = t
         }
-        isf.conservar(estados)
         return r
     }
 
@@ -234,9 +318,9 @@ final class Motor {
     }
 
     /// Con poca memoria: suelta las imágenes y los videos que ninguna superficie usa, y lo que sobra de los shaders.
-    func liberar(dejando mapeo: Mapeo) {
+    func liberar(dejando mapeos: [Mapeo]) {
         var nombres = Set<String>()
-        for c in mapeo.capas {
+        for c in mapeos.flatMap(\.capas) {
             switch c.contenido {
             case .imagen(let n), .video(let n): nombres.insert(n)
             default: break
@@ -269,8 +353,8 @@ final class Motor {
 
     /// La forma de la máscara en una textura del tamaño del lienzo (a lo más 1920 de ancho, para que dibujarla
     /// al arrastrar no tarde): blanco adentro, negro afuera, y la orilla difuminada. Se rehace solo si cambia.
-    private func tapaDe(_ c: CapaDeMapeo, lienzo: Punto) -> MTLTexture? {
-        if let t = tapas[c.id], t.superficie == c.superficie, t.difuminado == c.difuminado, t.lienzo == lienzo {
+    private func tapaDe(_ c: CapaDeMapeo, _ llave: Llave, lienzo: Punto) -> MTLTexture? {
+        if let t = tapas[llave], t.superficie == c.superficie, t.difuminado == c.difuminado, t.lienzo == lienzo {
             return t.textura
         }
         let tramos = tramosBezier(c.superficie.pts, picos: c.superficie.picos, asas: c.superficie.asas)
@@ -302,15 +386,15 @@ final class Motor {
         d.usage = .shaderRead
         guard let datos = ctx.data, let textura = gpu.makeTexture(descriptor: d) else { return nil }
         textura.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: datos, bytesPerRow: ctx.bytesPerRow)
-        tapas[c.id] = (c.superficie, c.difuminado, lienzo, textura)
+        tapas[llave] = (c.superficie, c.difuminado, lienzo, textura)
         return textura
     }
 
     /// La malla se sube a la GPU solo cuando cambia la superficie. Un búfer nuevo en cada cambio,
     /// para no escribir encima del que la GPU puede estar leyendo.
-    private func mallaDe(_ c: CapaDeMapeo) -> (vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)? {
+    private func mallaDe(_ c: CapaDeMapeo, _ llave: Llave) -> (vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)? {
         let s = c.superficie
-        if let m = mallas[c.id], m.superficie == s { return (m.vertices, m.indices, m.cuenta) }
+        if let m = mallas[llave], m.superficie == s { return (m.vertices, m.indices, m.cuenta) }
         // Con perspectiva válida, sin malla de ajuste y sin lados curvos, una celda es exacta (ver Dibujo.swift).
         let exacta = s.malla == nil && !s.tieneCurvas && s.pts.count == 4 && Homografia(s.pts) != nil
         let (v, i) = mallaDeDibujo(s, divisiones: exacta ? 1 : 32)
@@ -318,10 +402,10 @@ final class Motor {
               let bv = gpu.makeBuffer(bytes: v, length: v.count * MemoryLayout<VerticeDeDibujo>.stride, options: []),
               let bi = gpu.makeBuffer(bytes: i, length: i.count * MemoryLayout<UInt16>.stride, options: [])
         else {
-            mallas[c.id] = nil
+            mallas[llave] = nil
             return nil
         }
-        mallas[c.id] = (s, bv, bi, i.count)
+        mallas[llave] = (s, bv, bi, i.count)
         return (bv, bi, i.count)
     }
 }
@@ -347,6 +431,8 @@ final class Medios {
     private var cache: CVMetalTextureCache?
     private var imagenes: [String: MTLTexture?] = [:]
     private var videos: [String: Video] = [:]
+    /// Cuándo pidió un cuadro cada video, para pausar los que ninguna salida dibuja.
+    private var pedidos: [String: CFTimeInterval] = [:]
 
     init(gpu: MTLDevice) {
         self.gpu = gpu
@@ -374,6 +460,7 @@ final class Medios {
         let clave = "\(nombre)#\(revision)"
         if videos[nombre]?.clave != clave { abrirVideo(nombre, clave: clave) }
         guard let v = videos[nombre] else { return nil }
+        pedidos[nombre] = hora
         if v.reproductor.rate == 0 { v.reproductor.play() }
         let t = v.salida.itemTime(forHostTime: hora)
         if v.salida.hasNewPixelBuffer(forItemTime: t),
@@ -402,9 +489,10 @@ final class Medios {
         if let cache { CVMetalTextureCacheFlush(cache, 0) }
     }
 
-    /// Los videos que ninguna superficie visible usa se pausan, para no gastar batería decodificándolos.
-    func pausarVideos(menos usados: Set<String>) {
-        for (nombre, v) in videos where !usados.contains(nombre) && v.reproductor.rate != 0 {
+    /// Los videos que ninguna salida pidió en medio segundo se pausan, para no gastar batería decodificándolos.
+    /// Por tiempo: el proyector y la vista previa pueden estar dibujando escenas distintas.
+    func pausarVideos(hora: CFTimeInterval) {
+        for (nombre, v) in videos where (pedidos[nombre] ?? 0) < hora - 0.5 && v.reproductor.rate != 0 {
             v.reproductor.pause()
         }
     }

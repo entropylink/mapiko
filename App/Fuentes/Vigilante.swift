@@ -54,7 +54,7 @@ final class Vigilante {
 
     private func liberar() {
         avisosDeMemoria += 1
-        Motor.compartido?.liberar(dejando: Proyecto.compartido.mapeo)
+        Motor.compartido?.liberar(dejando: Proyecto.compartido.mapeosEnUso)
         Bitacora.compartido.anotar("iOS warned that memory is low; unused resources were released. \(Bitacora.megas(Int64(os_proc_available_memory()))) left.")
     }
 
