@@ -290,7 +290,7 @@ final class Motor {
                 t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
-                t = isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, entrada: nil, tamano: tamano,
+                t = isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
                                 revision: revision, hora: hora, comandos: comandos).map { ($0, true) }
             case .alineacion, .blanco, .generador:
                 break
@@ -298,7 +298,7 @@ final class Motor {
             if let ruta = c.efecto, let base = t {
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: true, ruta: ruta)
                 // Mientras el efecto compila se ve el contenido sin él.
-                if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto,
+                if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto, respuestas: c.respuestasDelEfecto,
                                        entrada: (base.textura, !base.deAbajo), tamano: tamano,
                                        revision: revision, hora: hora, comandos: comandos) {
                     t = (f, true)

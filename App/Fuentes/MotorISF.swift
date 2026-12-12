@@ -116,6 +116,8 @@ final class MotorISF {
         var envolventes: [String: Envolvente] = [:]
         var audio: [String: (texturas: [any MTLTexture], turno: Int)] = [:]
         var resultado: (any MTLTexture)?
+        /// Por deslizador con respuesta: dónde va, camino a su valor.
+        var suavizados: [String: Double] = [:]
 
         init(clave: String, inicio: CFTimeInterval, generadores: Generadores) {
             (self.clave, self.inicio, self.generadores) = (clave, inicio, generadores)
@@ -169,6 +171,7 @@ final class MotorISF {
     /// compila o si no compila. `entrada` es lo que hay abajo, para los efectos; `voltear`, si llega con la
     /// fila de arriba primero. Con dos pantallas, el segundo pedido del mismo cuadro recibe lo ya dibujado.
     func textura(_ ruta: String, clave: String, parametros: [String: [Double]], enlaces: [String: Senal] = [:],
+                 respuestas: [String: Respuesta] = [:],
                  entrada: (textura: any MTLTexture, voltear: Bool)?,
                  tamano: (Int, Int), revision: Int, hora: CFTimeInterval, comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
         guard case .success(let isf) = encabezado(ruta, revision: revision) else { return nil }
@@ -190,6 +193,13 @@ final class MotorISF {
         if let r = e.resultado, hora < e.ultima + 0.012, hora > e.ultima - 1 { return r }
         let dt = e.ultima < 0 ? 0 : max(0, hora - e.ultima)
         e.ultima = hora
+        // Cada deslizador con respuesta va hacia su valor (mano más audio) a su paso, en vez de saltar.
+        for (n, r) in respuestas {
+            guard let v = valores[n], v.count == 1 else { continue }
+            let x = e.suavizados[n].map { seguir($0, hacia: v[0], dt: dt, r) } ?? v[0]
+            e.suavizados[n] = x
+            valores[n] = [x]
+        }
 
         for ent in isf.entradas where ent.tipo == .event {
             valores[ent.nombre] = [disparos.remove("\(clave) \(ent.nombre)") != nil ? 1 : 0]

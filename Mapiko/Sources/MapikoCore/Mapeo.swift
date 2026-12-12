@@ -58,6 +58,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// Qué señal del audio mueve cada entrada del shader (las que no están siguen su nombre: mat_kick…).
     public var enlacesDeAudio: [String: Senal] = [:]
     public var enlacesDeAudioDelEfecto: [String: Senal] = [:]
+    /// Qué tan rápido sube y baja cada deslizador del shader (los que no están llegan de golpe).
+    public var respuestas: [String: Respuesta] = [:]
+    public var respuestasDelEfecto: [String: Respuesta] = [:]
     /// Cuánto se gira el tono de todo lo que muestra la superficie, en vueltas (0 no cambia nada).
     public var matiz = 0.0
     /// La señal del audio que gira el tono además de `matiz`, y cuántas vueltas con la señal a tope.
@@ -92,6 +95,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         parametrosDelEfecto = try c.decodeIfPresent([String: [Double]].self, forKey: .parametrosDelEfecto) ?? [:]
         enlacesDeAudio = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudio) ?? [:]
         enlacesDeAudioDelEfecto = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudioDelEfecto) ?? [:]
+        respuestas = try c.decodeIfPresent([String: Respuesta].self, forKey: .respuestas) ?? [:]
+        respuestasDelEfecto = try c.decodeIfPresent([String: Respuesta].self, forKey: .respuestasDelEfecto) ?? [:]
         matiz = try c.decodeIfPresent(Double.self, forKey: .matiz) ?? 0
         colorConAudio = try c.decodeIfPresent(Senal.self, forKey: .colorConAudio)
         giroConAudio = try c.decodeIfPresent(Double.self, forKey: .giroConAudio) ?? 0.5

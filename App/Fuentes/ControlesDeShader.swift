@@ -48,9 +48,11 @@ struct ControlesDeShader: View {
                         m.capas[i].efecto = nil
                         m.capas[i].parametrosDelEfecto = [:]
                         m.capas[i].enlacesDeAudioDelEfecto = [:]
+                        m.capas[i].respuestasDelEfecto = [:]
                     } else {
                         m.capas[i].parametros = [:]
                         m.capas[i].enlacesDeAudio = [:]
+                        m.capas[i].respuestas = [:]
                     }
                 }
             }
@@ -176,7 +178,12 @@ struct ControlesDeShader: View {
             HStack {
                 Text(etiqueta)
                 Spacer()
-                if let e = audio { menuDeAudio(e) }
+                if let e = audio {
+                    BotonDeRespuesta(etiqueta: etiqueta, respuesta: (efecto ? capa.respuestasDelEfecto : capa.respuestas)[e.nombre] ?? Respuesta()) {
+                        proyecto.cambiarRespuesta(capa.id, efecto: efecto, e.nombre, $0)
+                    }
+                    menuDeAudio(e)
+                }
                 Text(String(format: "%.2f", x)).foregroundStyle(.secondary).monospacedDigit()
             }
             Deslizador(value: Binding(get: { x }, set: { nuevo in
@@ -239,5 +246,69 @@ private struct MedidoresDeAudio: View {
             .accessibilityLabel("Audio meters")
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Qué tan rápido sube y baja un deslizador: un botón junto a él abre los dos tiempos y unos atajos.
+private struct BotonDeRespuesta: View {
+    let etiqueta: String
+    let respuesta: Respuesta
+    let cambiar: (Respuesta) -> Void
+    @State private var abierto = false
+
+    /// 0…1 en el deslizador son 0…3 s, con más detalle en los tiempos cortos.
+    private static let maximo = 3.0
+    private static func segundos(_ x: Double) -> Double { maximo * x * x }
+    private static func posicion(_ s: Double) -> Double { (min(max(s, 0), maximo) / maximo).squareRoot() }
+
+    private static let atajos: [(String, Respuesta)] = [
+        ("Instant", Respuesta()),
+        ("Fast Up, Slow Down", Respuesta(subida: 0.02, bajada: 0.8)),
+        ("Slow Up, Fast Down", Respuesta(subida: 0.8, bajada: 0.02)),
+        ("Smooth", Respuesta(subida: 0.35, bajada: 0.35)),
+        ("Dreamy", Respuesta(subida: 1.5, bajada: 1.5)),
+    ]
+
+    var body: some View {
+        let activa = respuesta != Respuesta()
+        Button { abierto = true } label: {
+            Image(systemName: activa ? "point.topleft.down.to.point.bottomright.curvepath.fill" : "point.topleft.down.to.point.bottomright.curvepath")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(activa ? Marca.lima : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Motion for \(etiqueta)")
+        .popover(isPresented: $abierto) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(etiqueta).font(.headline)
+                tiempo("Rise", respuesta.subida) { var r = respuesta; r.subida = $0; cambiar(r) }
+                tiempo("Fall", respuesta.bajada) { var r = respuesta; r.bajada = $0; cambiar(r) }
+                Divider()
+                ForEach(Self.atajos, id: \.0) { nombre, r in
+                    Button {
+                        cambiar(r)
+                    } label: {
+                        HStack {
+                            Text(nombre)
+                            Spacer()
+                            if r == respuesta { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+            .padding()
+            .frame(width: 300)
+        }
+    }
+
+    private func tiempo(_ titulo: String, _ s: Double, _ poner: @escaping (Double) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(titulo)
+                Spacer()
+                Text(s < 0.005 ? "Instant" : String(format: "%.2f s", s)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Deslizador(value: Binding(get: { Self.posicion(s) }, set: { poner(Self.segundos($0)) }), in: 0...1)
+        }
     }
 }

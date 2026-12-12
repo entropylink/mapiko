@@ -4,6 +4,7 @@
 // archivos importados, la foto de fondo y versiones/ con el mapeo como estaba antes. Esa misma carpeta es el
 // paquete de show que se copia al SSD o a otro iPad.
 import AVFoundation
+import Compression
 import CoreGraphics
 import Foundation
 import MapikoCore
@@ -149,6 +150,8 @@ final class Proyecto {
     var videoConAvisos: VideoConAvisos?
     /// El video que se está convirtiendo y cuánto lleva (0 a 1).
     private(set) var conversion: (nombre: String, avance: Double)?
+    /// Un .zip que se está abriendo (en segundo plano) y cuánto lleva.
+    private(set) var descomprimiendo: (nombre: String, avance: Double)?
     /// Lo que salió mal en algo que corre por su cuenta (una conversión), para avisarlo en el panel.
     var falla: String?
     /// Las versiones guardadas del mapeo, la más nueva primero.
@@ -757,6 +760,57 @@ final class Proyecto {
 
     /// Importa lo elegido en Archivos. Una carpeta es un shader con todo lo suyo (un Material de MadMapper);
     /// si entre los archivos hay un .fs, todos van juntos a la carpeta de ese shader; si no, cada uno es un medio.
+    /// Un .zip se abre en segundo plano (puede medir cientos de MB) y lo de adentro se importa como si se hubiera
+    /// elegido la carpeta: una carpeta de Materials va a My Shaders. Lo demás se importa en el momento.
+    func importarDeArchivos(_ urls: [URL]) throws {
+        let zips = urls.filter { $0.pathExtension.lowercased() == "zip" }
+        let resto = urls.filter { $0.pathExtension.lowercased() != "zip" }
+        if !resto.isEmpty { try importar(resto) }
+        for z in zips { Task { await abrirZip(z) } }
+    }
+
+    private func abrirZip(_ url: URL) async {
+        let nombre = url.deletingPathExtension().lastPathComponent
+        descomprimiendo = (nombre, 0)
+        defer { descomprimiendo = nil }
+        let fm = FileManager.default
+        let destino = URL.cachesDirectory.appending(path: "Descomprimiendo/\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: destino) }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let acceso = url.startAccessingSecurityScopedResource()
+                defer { if acceso { url.stopAccessingSecurityScopedResource() } }
+                let datos = try Data(contentsOf: url, options: .alwaysMapped)
+                try extraerZip(datos, en: destino, inflar: Proyecto.inflar) { hechos, total in
+                    Task { @MainActor in Proyecto.compartido.descomprimiendo = (nombre, Double(hechos) / Double(max(total, 1))) }
+                }
+            }.value
+            // Un zip de una carpeta trae esa carpeta adentro: se importa ella.
+            let dentro = ((try? fm.contentsOfDirectory(atPath: destino.path(percentEncoded: false))) ?? []).filter { !$0.hasPrefix(".") }
+            // Un zip de un solo archivo (un .fs) se importa como ese archivo.
+            try importar([dentro.count == 1 ? destino.appending(path: dentro[0]) : destino])
+            Bitacora.compartido.anotar("Opened \(url.lastPathComponent).")
+        } catch {
+            falla = "Couldn't open \(url.lastPathComponent): \(error)"
+            Bitacora.compartido.anotar("Couldn't open \(url.lastPathComponent): \(error)")
+        }
+    }
+
+    /// DEFLATE crudo, como viene en un .zip: el COMPRESSION_ZLIB de Apple es justo eso, sin encabezado.
+    private nonisolated static func inflar(_ datos: Data, _ tamano: Int) throws -> Data {
+        guard tamano > 0 else { return Data() }
+        guard !datos.isEmpty else { throw Falla("A file inside the .zip is empty but shouldn't be.") }
+        var salida = Data(count: tamano)
+        let n = salida.withUnsafeMutableBytes { o in
+            datos.withUnsafeBytes { i in
+                compression_decode_buffer(o.bindMemory(to: UInt8.self).baseAddress!, tamano,
+                                          i.bindMemory(to: UInt8.self).baseAddress!, datos.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard n == tamano else { throw Falla("A file inside the .zip didn't decompress: it may be damaged.") }
+        return salida
+    }
+
     func importar(_ urls: [URL]) throws {
         let fm = FileManager.default
         var carpetas: [URL] = []
@@ -826,10 +880,10 @@ final class Proyecto {
         // En todas las superficies elegidas.
         cambiarElegidas { c in
             if efecto {
-                if c.efecto != ruta { (c.parametrosDelEfecto, c.enlacesDeAudioDelEfecto) = ([:], [:]) }
+                if c.efecto != ruta { (c.parametrosDelEfecto, c.enlacesDeAudioDelEfecto, c.respuestasDelEfecto) = ([:], [:], [:]) }
                 c.efecto = ruta
             } else {
-                if c.contenido != .shader(ruta) { (c.parametros, c.enlacesDeAudio) = ([:], [:]) }
+                if c.contenido != .shader(ruta) { (c.parametros, c.enlacesDeAudio, c.respuestas) = ([:], [:], [:]) }
                 c.contenido = .shader(ruta)
             }
         }
@@ -849,6 +903,15 @@ final class Proyecto {
         cambiar { m in
             guard let i = m.indice(id) else { return }
             if efecto { m.capas[i].enlacesDeAudioDelEfecto[nombre] = s } else { m.capas[i].enlacesDeAudio[nombre] = s }
+        }
+    }
+
+    /// Qué tan rápido sube y baja un deslizador del shader. `nil` (o los dos en 0) lo deja llegar de golpe.
+    func cambiarRespuesta(_ id: Int, efecto: Bool, _ nombre: String, _ r: Respuesta?) {
+        let r = r == Respuesta() ? nil : r
+        cambiar { m in
+            guard let i = m.indice(id) else { return }
+            if efecto { m.capas[i].respuestasDelEfecto[nombre] = r } else { m.capas[i].respuestas[nombre] = r }
         }
     }
 

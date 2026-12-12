@@ -49,6 +49,24 @@ public func senal(de ent: EntradaISF, enlaces: [String: Senal]) -> Senal? {
     return s == .ninguna ? nil : s
 }
 
+/// Cómo sigue un deslizador a su valor (lo que pone la mano y lo que suma el audio): cuántos segundos tarda en
+/// subir y cuántos en bajar. En 0 llega de golpe; los dos lentos lo suavizan y le quitan el ataque.
+public struct Respuesta: Codable, Equatable, Sendable {
+    public var subida: Double
+    public var bajada: Double
+    public init(subida: Double = 0, bajada: Double = 0) {
+        (self.subida, self.bajada) = (subida, bajada)
+    }
+}
+
+/// Un paso de `dt` segundos de `actual` hacia `objetivo`, con el tiempo de subida o de bajada según hacia dónde
+/// va. Exponencial: en ese tiempo recorre 63 % del camino, sin importar cuántos cuadros por segundo haya.
+public func seguir(_ actual: Double, hacia objetivo: Double, dt: Double, _ r: Respuesta) -> Double {
+    let tau = objetivo > actual ? r.subida : r.bajada
+    guard tau > 0 else { return objetivo }
+    return actual + (objetivo - actual) * (1 - exp(-max(dt, 0) / tau))
+}
+
 /// Cuánto gira el tono de un color enlazado con la señal a tope: media vuelta, al color opuesto.
 public let giroDeColorConAudio = 0.5
 

@@ -155,7 +155,7 @@ struct PanelDelIPad: View {
                 } else {
                     // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
                     do {
-                        try proyecto.importar(resultado.get())
+                        try proyecto.importarDeArchivos(resultado.get())
                     } catch {
                         avisar("Couldn't Import", error)
                     }
@@ -332,6 +332,15 @@ struct PanelDelIPad: View {
                     .padding(12)
                     .background(Marca.fila, in: .rect(cornerRadius: 10))
                 }
+                if let d = proyecto.descomprimiendo {
+                    ProgressView(value: d.avance) {
+                        Text("Opening \(d.nombre).zip…").font(.subheadline).lineLimit(1)
+                    } currentValueLabel: {
+                        Text("\(Int((d.avance * 100).rounded())) %").monospacedDigit()
+                    }
+                    .padding(12)
+                    .background(Marca.fila, in: .rect(cornerRadius: 10))
+                }
                 if let c = proyecto.conversion {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: c.avance) {
@@ -345,7 +354,7 @@ struct PanelDelIPad: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil || trayendoDeFotos ? 8 : 0)
+            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil || proyecto.descomprimiendo != nil || trayendoDeFotos ? 8 : 0)
             switch pestana {
             case .superficies: pestanaSuperficies
             case .contenido: pestanaContenido

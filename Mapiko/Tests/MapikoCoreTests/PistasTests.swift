@@ -159,3 +159,28 @@ func enlacesGuardados() throws {
     let sinEnlaces = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONSerialization.data(withJSONObject: viejo))
     #expect(sinEnlaces.enlacesDeAudio.isEmpty)
 }
+
+@Test("un deslizador con respuesta sube y baja cada quien a su paso")
+func respuestaDeDeslizador() {
+    let r = Respuesta(subida: 0.05, bajada: 1)
+    #expect(seguir(0, hacia: 1, dt: 0.1, Respuesta()) == 1)
+    // Sube rápido: en 0.1 s ya casi llegó (dos constantes de tiempo, 86 %).
+    let arriba = seguir(0, hacia: 1, dt: 0.1, r)
+    #expect(abs(arriba - (1 - exp(-2))) < 1e-9)
+    // Baja lento: en 0.1 s apenas se movió 10 %.
+    let abajo = seguir(1, hacia: 0, dt: 0.1, r)
+    #expect(abajo > 0.9 && abajo < 0.91)
+    // No importa cuántos cuadros: diez de 0.01 s dan lo mismo que uno de 0.1 s.
+    var x = 1.0
+    for _ in 0..<10 { x = seguir(x, hacia: 0, dt: 0.01, r) }
+    #expect(abs(x - abajo) < 1e-9)
+}
+
+@Test("la respuesta se guarda en la superficie y un show viejo abre sin ella")
+func respuestaSeGuarda() throws {
+    var c = CapaDeMapeo(id: 1, nombre: "a", superficie: Superficie(forma: .cuadro, pts: [Punto(0, 0), Punto(1, 0), Punto(1, 1), Punto(0, 1)]))
+    c.respuestas["scale"] = Respuesta(subida: 0.1, bajada: 2)
+    let vuelta = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c))
+    #expect(vuelta.respuestas["scale"] == Respuesta(subida: 0.1, bajada: 2))
+    #expect(vuelta.respuestasDelEfecto.isEmpty)
+}
