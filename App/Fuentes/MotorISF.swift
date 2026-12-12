@@ -190,7 +190,8 @@ final class MotorISF {
             e = Estado(clave: claveDelShader, inicio: hora, generadores: Generadores(isf.generadores, entradas: isf.entradas))
             estados[clave] = e
         }
-        if let r = e.resultado, hora < e.ultima + 0.012, hora > e.ultima - 1 { return r }
+        // Lo ya dibujado se reusa en el mismo cuadro (otra pantalla) o, si la GPU no alcanza, en uno sí y uno no.
+        if let r = e.resultado, hora < e.ultima + Vigilante.compartido.intervaloDeShaders, hora > e.ultima - 1 { return r }
         let dt = e.ultima < 0 ? 0 : max(0, hora - e.ultima)
         e.ultima = hora
         // Cada deslizador con respuesta va hacia su valor (mano más audio) a su paso, en vez de saltar.

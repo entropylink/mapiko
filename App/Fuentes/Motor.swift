@@ -55,6 +55,8 @@ final class Motor {
     /// Los shaders ISF y de MadMapper: se dibujan cada uno en su textura antes que las superficies.
     let isf: MotorISF
     private let cola: MTLCommandQueue
+    /// Agranda con MetalFX los shaders que se dibujaron más chicos por la carga.
+    private let reescalador: Reescalador
     /// Una tubería por cada shader y cada mezcla: la mezcla es el blending de la GPU, fijo en la tubería.
     private let tuberias: [String: MTLRenderPipelineState]
     private let muestreo: MTLSamplerState
@@ -141,6 +143,7 @@ final class Motor {
         self.tuberias = tuberias
         muestreo = m
         medios = Medios(gpu: gpu)
+        reescalador = Reescalador(gpu: gpu)
     }
 
     /// Dibuja un cuadro de una escena. `hora` es cuándo se va a ver (targetTimestamp del CADisplayLink), para
@@ -153,12 +156,15 @@ final class Motor {
         // la app (se pide en el hilo principal), y el siguiente cuadro ya trae la hora correcta.
         let pantalla = ObjectIdentifier(capa)
         guard enVuelo[pantalla, default: 0] < 2 else { return }
-        guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
+        guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer(),
+              let deShaders = cola.makeCommandBuffer() else { return }
+        // Los shaders van en su propio paquete de trabajo, que se manda antes: así se mide justo lo que cuestan.
+        deShaders.label = "shaders"
         let destino = dibujable.texture
         let lienzo = escena.mapeo.lienzo
         if let d = desde, let par = intermediasDe(destino.width, destino.height), let q = cuadroDe(lienzo) {
-            pintar(d.escena, en: par[0], revision: revision, hora: hora, zona: zona, comandos: comandos)
-            pintar(escena, en: par[1], revision: revision, hora: hora, zona: zona, comandos: comandos)
+            pintar(d.escena, en: par[0], revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
+            pintar(escena, en: par[1], revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
             let pase = MTLRenderPassDescriptor()
             pase.colorAttachments[0].texture = destino
             pase.colorAttachments[0].loadAction = .dontCare
@@ -178,16 +184,17 @@ final class Motor {
                 cod.endEncoding()
             }
         } else {
-            pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos)
+            pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
         }
+        deShaders.addCompletedHandler { hecho in
+            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
+            Task { @MainActor in Vigilante.compartido.medirShaders(gpu) }
+        }
+        deShaders.commit()
         comandos.present(dibujable)
         enVuelo[pantalla, default: 0] += 1
-        comandos.addCompletedHandler { [weak self] hecho in
-            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
-            Task { @MainActor in
-                self?.enVuelo[pantalla, default: 1] -= 1
-                Vigilante.compartido.medirGPU(gpu)
-            }
+        comandos.addCompletedHandler { [weak self] _ in
+            Task { @MainActor in self?.enVuelo[pantalla, default: 1] -= 1 }
         }
         comandos.commit()
 
@@ -206,9 +213,9 @@ final class Motor {
 
     /// Dibuja todas las superficies visibles de una escena en `textura`, sobre negro.
     private func pintar(_ escena: EscenaADibujar, en textura: MTLTexture, revision: Int, hora: CFTimeInterval,
-                        zona: CGRect?, comandos: any MTLCommandBuffer) {
+                        zona: CGRect?, comandos: any MTLCommandBuffer, shaders: any MTLCommandBuffer) {
         let mapeo = escena.mapeo
-        let texturas = texturasDe(escena, revision: revision, hora: hora, comandos: comandos)
+        let texturas = texturasDe(escena, revision: revision, hora: hora, comandos: shaders)
         let senales: [Senal: Double] = mapeo.capas.contains { $0.colorConAudio.map { $0 != .ninguna } ?? false }
             ? isf.senalesDeAudio() : [:]
         let pase = MTLRenderPassDescriptor()
@@ -303,8 +310,11 @@ final class Motor {
     private func texturasDe(_ escena: EscenaADibujar, revision: Int, hora: CFTimeInterval,
                             comandos: any MTLCommandBuffer) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
+        let vigilante = Vigilante.compartido
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
-            let tamano = Self.tamanoDeShader(c.superficie)
+            // Del tamaño completo de la superficie; si la GPU no alcanza, más chico y MetalFX lo agranda.
+            let completo = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica)
+            let tamano = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica * vigilante.escalaPorCarga)
             var t: (textura: any MTLTexture, deAbajo: Bool)?
             switch c.contenido {
             case .imagen(let nombre):
@@ -327,6 +337,11 @@ final class Motor {
                     t = (f, true)
                 }
             }
+            if let u = t, u.deAbajo, tamano != completo,
+               let grande = reescalador.agrandar(u.textura, a: completo.0, completo.1, llave: "\(escena.id) \(c.id)",
+                                                 hora: hora, comandos: comandos) {
+                t = (grande, true)
+            }
             r[c.id] = t
         }
         return r
@@ -334,11 +349,11 @@ final class Motor {
 
     /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así
     /// no se estira), redondeado a múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
-    /// Con calor, más chico.
-    private static func tamanoDeShader(_ s: Superficie) -> (Int, Int) {
+    /// Con calor o con la GPU al tope, `escala` lo hace más chico.
+    private static func tamanoDeShader(_ s: Superficie, escala: Double) -> (Int, Int) {
         let n = s.tamanoNatural
         let (w, h) = (n.x, n.y)
-        let f = min(1, 1920 / max(w, h, 1)) * Vigilante.compartido.escalaDeShaders
+        let f = min(1, 1920 / max(w, h, 1)) * escala
         func lado(_ x: Double) -> Int { min(max(Int((x * f / 32).rounded(.up)) * 32, 32), 1920) }
         return (lado(w), lado(h))
     }

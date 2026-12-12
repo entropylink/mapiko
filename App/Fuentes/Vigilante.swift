@@ -35,30 +35,41 @@ final class Vigilante {
         termico == .serious || termico == .critical
     }
 
-    /// La resolución de los shaders: completa, 3/4 con calor serio y la mitad con calor crítico, por lo que
-    /// pida la carga de la GPU.
-    var escalaDeShaders: Double {
-        let calor = switch termico {
+    /// La resolución de los shaders por el calor: completa, 3/4 con calor serio y la mitad con calor crítico.
+    var escalaTermica: Double {
+        switch termico {
         case .serious: 0.75
         case .critical: 0.5
-        default: 1.0
+        default: 1
         }
-        return calor * Self.escalones[escalon]
     }
 
     // MARK: Carga de la GPU
 
-    /// Los pasos en que baja la resolución de los shaders cuando la GPU no alcanza (en área, cada uno ~70 %).
-    private static let escalones = [1.0, 0.85, 0.71, 0.6, 0.5, 0.42, 0.35]
-    @ObservationIgnored private var escalon = 0
+    /// Del mejor al más ligero: a qué fracción del tamaño se dibujan los shaders (y MetalFX los agranda) y cada
+    /// cuántos cuadros se dibujan de nuevo. El costo es proporcional a los pixeles por segundo: escala² / cuadros.
+    /// Primero se baja un poco la resolución (con MetalFX se sigue viendo nítido); luego se dibujan a la mitad
+    /// de cuadros (30 por segundo, la proyección sigue a 60); y solo al final, resolución más baja.
+    private static let niveles: [(escala: Double, cada: Int)] = [(1, 1), (0.87, 1), (0.75, 1), (0.75, 2), (0.62, 2), (0.5, 2)]
+    private static func costo(_ n: Int) -> Double { niveles[n].escala * niveles[n].escala / Double(niveles[n].cada) }
+    /// Qué fracción del tiempo de la GPU pueden ocupar los shaders: lo demás es para juntar las superficies en
+    /// el proyector y en el iPad, y para que sobre (si la GPU va al 100 %, los cuadros llegan tarde).
+    private static let presupuesto = 0.6
+    @ObservationIgnored private var nivel = 0
     @ObservationIgnored private var ventana = (inicio: 0.0, ocupado: 0.0)
-    @ObservationIgnored private var calma = 0
+    @ObservationIgnored private var holgura = 0
 
-    /// Cada cuadro dibujado dice cuánto tardó la GPU. Cada medio segundo se ve qué fracción del tiempo estuvo
-    /// ocupada: arriba de 85 % los shaders bajan un paso de resolución (dos si ya no alcanza); cuando sobra
-    /// tanto que el paso de arriba también cabría con holgura, y así dos segundos seguidos, suben uno.
-    func medirGPU(_ segundos: Double) {
-        guard segundos > 0, segundos < 1 else { return }
+    /// La fracción del tamaño a la que se dibujan los shaders ahora, por la carga.
+    var escalaPorCarga: Double { Self.niveles[nivel].escala }
+    /// Cuánto puede reusarse el último cuadro de un shader: 12 ms dibuja cada cuadro a 60 Hz; 25 ms, uno sí y uno no.
+    var intervaloDeShaders: Double { Self.niveles[nivel].cada == 1 ? 0.012 : 0.025 }
+
+    /// Cada cuadro dice cuánto tardó la GPU en sus shaders (van en su propio paquete de trabajo, así que no se
+    /// cuenta lo demás). Cada medio segundo se ve qué fracción del tiempo ocuparon. Si pasan del presupuesto,
+    /// se va de inmediato al mejor nivel que sí cabe; si sobra tanto que el de arriba cabría con holgura un
+    /// segundo seguido, se sube uno.
+    func medirShaders(_ segundos: Double) {
+        guard segundos >= 0, segundos < 1 else { return }
         let ahora = CACurrentMediaTime()
         if ventana.inicio == 0 { ventana.inicio = ahora }
         ventana.ocupado += segundos
@@ -66,19 +77,21 @@ final class Vigilante {
         guard largo >= 0.5 else { return }
         let carga = ventana.ocupado / largo
         ventana = (ahora, 0)
-        let antes = escalon
-        let e = Self.escalones
-        if carga > 0.85 {
-            escalon = min(escalon + (carga > 1.2 ? 2 : 1), e.count - 1)
-            calma = 0
-        } else if escalon > 0, carga * pow(e[escalon - 1] / e[escalon], 2) < 0.7 {
-            calma += 1
-            if calma >= 4 { (escalon, calma) = (escalon - 1, 0) }
+        let antes = nivel
+        // Lo que costaría cada nivel, con lo medido en el actual.
+        func prevista(_ n: Int) -> Double { carga * Self.costo(n) / Self.costo(antes) }
+        if carga > Self.presupuesto {
+            nivel = (nivel..<Self.niveles.count).first { prevista($0) <= Self.presupuesto } ?? Self.niveles.count - 1
+            holgura = 0
+        } else if nivel > 0, prevista(nivel - 1) <= Self.presupuesto * 0.85 {
+            holgura += 1
+            if holgura >= 2 { (nivel, holgura) = (nivel - 1, 0) }
         } else {
-            calma = 0
+            holgura = 0
         }
-        if escalon != antes {
-            Bitacora.compartido.anotar("GPU at \(Int((carga * 100).rounded())) %: shaders now at \(Int((e[escalon] * 100).rounded())) % resolution.")
+        if nivel != antes {
+            let n = Self.niveles[nivel]
+            Bitacora.compartido.anotar("Shaders took \(Int((carga * 100).rounded())) % of the GPU: now at \(Int((n.escala * 100).rounded())) % size, \(n.cada == 1 ? "every frame" : "every other frame").")
         }
     }
 
