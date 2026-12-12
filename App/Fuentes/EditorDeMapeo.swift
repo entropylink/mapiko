@@ -36,6 +36,8 @@ struct EditorDeMapeo: View {
         let antes: Mapeo
         let inicio: Punto
         var movido = false
+        /// El toque cayó en un +: ya se agregó un punto, y se guarda para deshacer aunque no se mueva.
+        var agregado = false
     }
 
     /// Dónde cae el lienzo en la vista: cuántos puntos de pantalla mide un pixel del proyector y dónde está su esquina.
@@ -94,6 +96,12 @@ struct EditorDeMapeo: View {
             .overlay(alignment: .topTrailing) {
                 if !proyecto.show.modoShow, !proyecto.mapeo.capas.isEmpty {
                     controlesDeZoom.padding(8)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if !proyecto.show.modoShow, let sel = proyecto.seleccion, let a = sel.punto?.ancla,
+                   let c = proyecto.mapeo.capa(sel.id), c.superficie.posicion(a.punto) != nil {
+                    accionesDePunto(c, a).padding(8)
                 }
             }
             if !proyecto.show.modoShow {
@@ -189,16 +197,10 @@ struct EditorDeMapeo: View {
         return posicion(de: a.arrastre.toque)
     }
 
-    /// Dónde está el punto de un toque (una esquina o un punto de la malla). `nil` si es la superficie entera.
+    /// Dónde está el punto de un toque (esquina, punto agregado, asa o malla). `nil` si es la superficie entera.
     private func posicion(de toque: Toque?) -> Punto? {
         guard let toque, let punto = toque.punto, let s = proyecto.mapeo.capa(toque.id)?.superficie else { return nil }
-        switch punto {
-        case .esquina(let k):
-            return s.pts.indices.contains(k) ? s.pts[k] : nil
-        case .malla(let i, let j):
-            guard let m = s.malla, i < m.nx, j < m.ny else { return nil }
-            return s.posMalla(i, j)
-        }
+        return s.posicion(punto)
     }
 
     /// Lo que señala la mira: el punto que se arrastra, si no el dedo, si no el mouse, si no el punto elegido.
@@ -217,10 +219,21 @@ struct EditorDeMapeo: View {
             inicioDelToque = g.startLocation
             let inicio = e.aLienzo(g.startLocation)
             // 28 puntos de radio para un dedo, convertidos a pixeles del proyector.
-            let toque = proyecto.mapeo.tocar(inicio, radio: 28 / e.escala, elegida: proyecto.seleccion?.id)
+            var toque = proyecto.mapeo.tocar(inicio, radio: 28 / e.escala, elegida: proyecto.seleccion?.id,
+                                             punto: proyecto.seleccion?.punto)
+            let antes = proyecto.mapeo
+            var agregado = false
+            if let t = toque, case .agregar(let l, let k) = t.punto {
+                // Un +: el punto nuevo aparece ahí y el mismo dedo ya lo arrastra.
+                if proyecto.mapeo.capa(t.id)?.bloqueada == true { return }
+                var nuevo: PuntoDeControl?
+                proyecto.mover { m in nuevo = m.agregar(t.id, lado: l, tramo: k) }
+                toque = Toque(t.id, nuevo)
+                agregado = nuevo != nil
+            }
             proyecto.seleccion = toque
             if let toque, let a = Arrastre(proyecto.mapeo, toque) {
-                activo = Activo(arrastre: a, antes: proyecto.mapeo, inicio: inicio)
+                activo = Activo(arrastre: a, antes: antes, inicio: inicio, agregado: agregado)
             } else if toque == nil, zoom > 1 {
                 // Con zoom, arrastrar donde no hay nada recorre el lienzo.
                 paneo = corrimiento
@@ -245,7 +258,7 @@ struct EditorDeMapeo: View {
     }
 
     private func soltar() {
-        if let a = activo, a.movido { proyecto.soltar(antes: a.antes) }
+        if let a = activo, a.movido || a.agregado { proyecto.soltar(antes: a.antes) }
         activo = nil
         tocando = false
         paneo = nil
@@ -255,7 +268,7 @@ struct EditorDeMapeo: View {
 
     /// Cuando entra un segundo dedo, el primero deja lo que movía (vuelve a como estaba) y manda el pellizco.
     private func anularToque() {
-        if let a = activo, a.movido { proyecto.mover { $0 = a.antes } }
+        if let a = activo, a.movido || a.agregado { proyecto.mover { $0 = a.antes } }
         toqueAnulado = tocando ? inicioDelToque : nil
         activo = nil
         tocando = false
@@ -371,6 +384,43 @@ struct EditorDeMapeo: View {
         }
     }
 
+    /// Arriba a la izquierda del lienzo, con un punto elegido: hacerlo curva (le salen asas) o pico, y quitarlo
+    /// si es un punto agregado o de una máscara. Los puntos se agregan con los + entre punto y punto.
+    private func accionesDePunto(_ c: CapaDeMapeo, _ a: Ancla) -> some View {
+        let curva = proyecto.mapeo.esCurva(c.id, a)
+        let quitable = proyecto.mapeo.sePuedeQuitar(c.id, a.punto)
+        return HStack(spacing: 0) {
+            Button {
+                proyecto.cambiar { m in m.alternarCurva(c.id, a) }
+                proyecto.seleccion = Toque(c.id, a.punto)
+            } label: {
+                Label(curva ? "Hacer pico" : "Hacer curva",
+                      systemImage: curva ? "square" : "point.topleft.down.to.point.bottomright.curvepath")
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+            }
+            .help(curva ? "Quitarle las asas: los tramos salen rectos del punto" : "Ponerle asas para doblar los tramos que salen de él")
+            if quitable {
+                Divider().frame(height: 22).overlay(Color.white.opacity(0.2))
+                Button(role: .destructive) {
+                    proyecto.cambiar { m in m.quitar(c.id, a.punto) }
+                    proyecto.seleccion = Toque(c.id)
+                } label: {
+                    Label("Quitar", systemImage: "minus.circle")
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                }
+                .foregroundStyle(.red)
+            }
+        }
+        .buttonStyle(.borderless)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white)
+        .background(Marca.alto.opacity(0.92), in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .disabled(c.bloqueada)
+    }
+
     /// Arriba a la derecha del lienzo: alejar, cuánto zoom hay (tocarlo vuelve a ver todo) y acercar.
     /// También se pellizca con dos dedos o en el trackpad, y se recorre con dos dedos o la rueda del mouse.
     private var controlesDeZoom: some View {
@@ -440,6 +490,13 @@ struct EditorDeMapeo: View {
             return "\(c.nombre) · \(que) \(k + 1) · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
         case .malla(let i, let j):
             return "\(c.nombre) · malla \(i + 1),\(j + 1)"
+        case .nodo(let l, let k):
+            guard let p = c.superficie.posicion(.nodo(l, k)) else { return c.nombre }
+            return "\(c.nombre) · punto agregado · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
+        case .asa:
+            return "\(c.nombre) · asa de la curva"
+        case .agregar:
+            return c.nombre
         case nil:
             return c.bloqueada ? "\(c.nombre) · con candado" : "\(c.nombre) · entera"
         }
@@ -459,24 +516,39 @@ struct EditorDeMapeo: View {
 
     // MARK: Guías
 
-    /// Contornos de todas las superficies visibles; la elegida en lima con sus esquinas y su malla.
-    /// En la lupa van sin puntos, para no tapar el lugar exacto. En una máscara, los picos son cuadrados.
+    /// Contornos de todas las superficies visibles; la elegida en lima con sus esquinas, sus puntos agregados, un +
+    /// a la mitad de cada tramo para agregar otro, las asas del punto elegido y su malla. En la lupa van sin
+    /// puntos, para no tapar el lugar exacto. En una máscara, los picos son cuadrados.
     // nonisolated: Canvas puede llamar a su dibujo fuera del hilo principal.
     fileprivate nonisolated static func dibujarGuias(_ ctx: inout GraphicsContext, mapeo: Mapeo, seleccion: Toque?,
                                                      escala: Double, conPuntos: Bool = true) {
         func v(_ p: Punto) -> CGPoint { CGPoint(x: p.x * escala, y: p.y * escala) }
+        func circulo(_ q: CGPoint, _ r: CGFloat) -> CGRect { CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r) }
         for c in mapeo.capas where !c.oculta {
             let elegida = c.id == seleccion?.id
+            let s = c.superficie
             var contorno = Path()
-            contorno.addLines(c.superficie.contorno().map(v))
+            contorno.addLines(s.contorno().map(v))
             contorno.closeSubpath()
             let estilo = StrokeStyle(lineWidth: elegida ? 2 : 1, dash: c.bloqueada ? [6, 4] : [])
             ctx.stroke(contorno, with: .color(elegida ? lima : Color.white.opacity(0.55)), style: estilo)
             guard elegida, conPuntos else { continue }
-            if let m = c.superficie.malla {
+            if s.forma == .circulo {
+                // El cuadro del círculo: sus esquinas y sus puntos agregados viven en él.
+                var marco = Path()
+                for l in 0..<s.cuantosLados {
+                    for t in s.tramos(lado: l) {
+                        if marco.isEmpty { marco.move(to: v(t.a)) }
+                        marco.addCurve(to: v(t.b), control1: v(t.c1), control2: v(t.c2))
+                    }
+                }
+                marco.closeSubpath()
+                ctx.stroke(marco, with: .color(lima.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            }
+            if let m = s.malla {
                 for j in 0..<m.ny {
                     for i in 0..<m.nx {
-                        let q = v(c.superficie.posMalla(i, j))
+                        let q = v(s.posMalla(i, j))
                         let marcado = seleccion?.punto == .malla(i, j)
                         let r: CGFloat = marcado ? 7 : 5
                         ctx.fill(Path(CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)),
@@ -484,13 +556,49 @@ struct EditorDeMapeo: View {
                     }
                 }
             }
-            let picos = c.superficie.forma == .mascara ? c.superficie.picosCompletos : []
-            for (k, p) in c.superficie.pts.enumerated() {
-                let q = v(p)
+            if !c.bloqueada {
+                // Los mismos + que se pueden tocar (ver Mapeo.tocar: tramos de al menos 2.5 radios de dedo).
+                for marca in s.marcasParaAgregar(minimo: 70 / escala) {
+                    let q = v(marca.p)
+                    ctx.fill(Path(ellipseIn: circulo(q, 10)), with: .color(.black.opacity(0.75)))
+                    ctx.stroke(Path(ellipseIn: circulo(q, 10)), with: .color(lima), lineWidth: 1.5)
+                    var mas = Path()
+                    mas.move(to: CGPoint(x: q.x - 5, y: q.y))
+                    mas.addLine(to: CGPoint(x: q.x + 5, y: q.y))
+                    mas.move(to: CGPoint(x: q.x, y: q.y - 5))
+                    mas.addLine(to: CGPoint(x: q.x, y: q.y + 5))
+                    ctx.stroke(mas, with: .color(.white), lineWidth: 2)
+                }
+            }
+            if let a = seleccion?.punto?.ancla, let p = s.posicion(a.punto) {
+                let asa = s.asaEfectiva(a)
+                for salida in s.asasVisibles(a) {
+                    let fin = v(salida ? p + asa : p - asa)
+                    var linea = Path()
+                    linea.move(to: v(p))
+                    linea.addLine(to: fin)
+                    ctx.stroke(linea, with: .color(cian), lineWidth: 1.5)
+                    let marcado = seleccion?.punto == .asa(a, salida: salida)
+                    let caja = circulo(fin, marcado ? 8 : 6)
+                    ctx.fill(Path(ellipseIn: caja), with: .color(marcado ? .white : cian))
+                    ctx.stroke(Path(ellipseIn: caja), with: .color(.black), lineWidth: 1)
+                }
+            }
+            for l in 0..<s.cuantosLados {
+                for (k, n) in s.nodos(lado: l).enumerated() {
+                    let marcado = seleccion?.punto == .nodo(l, k)
+                    let caja = circulo(v(n.p), marcado ? 10 : 7)
+                    let figura = n.asa == nil ? Path(caja) : Path(ellipseIn: caja)
+                    ctx.fill(figura, with: .color(marcado ? lima : Color.white))
+                    ctx.stroke(figura, with: .color(.black), lineWidth: 1)
+                }
+            }
+            for (k, p) in s.pts.enumerated() {
                 let marcado = seleccion?.punto == .esquina(k)
-                let r: CGFloat = marcado ? 12 : 9
-                let caja = CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)
-                let figura = picos.indices.contains(k) && picos[k] ? Path(caja) : Path(ellipseIn: caja)
+                let caja = circulo(v(p), marcado ? 12 : 9)
+                let asa = s.asaEfectiva(.esquina(k))
+                let pico = s.forma == .mascara && (asa * asa).sum() < 1e-12
+                let figura = pico ? Path(caja) : Path(ellipseIn: caja)
                 ctx.fill(figura, with: .color(marcado ? lima : Color.white))
                 ctx.stroke(figura, with: .color(.black), lineWidth: 1)
             }

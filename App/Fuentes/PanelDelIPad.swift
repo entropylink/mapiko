@@ -560,7 +560,7 @@ struct PanelDelIPad: View {
             Opcion("Tapa", value: c.invertida ? "lo de afuera" : "lo de adentro")
         }
         if case .esquina(let k) = proyecto.seleccion?.punto, c.superficie.pts.indices.contains(k) {
-            let pico = c.superficie.picosCompletos[k]
+            let pico = !proyecto.mapeo.esCurva(c.id, .esquina(k))
             HStack(spacing: 8) {
                 accion("Agregar punto", "plus.circle") {
                     var nuevo: Int?
@@ -568,7 +568,7 @@ struct PanelDelIPad: View {
                     if let nuevo { proyecto.seleccion = Toque(c.id, .esquina(nuevo)) }
                 }
                 accion(pico ? "Hacer curva" : "Hacer pico", pico ? "point.topleft.down.to.point.bottomright.curvepath" : "square") {
-                    proyecto.cambiar { m in m.alternarPico(c.id, k) }
+                    proyecto.cambiar { m in m.alternarCurva(c.id, .esquina(k)) }
                 }
                 accion("Quitar", "minus.circle", rol: .destructive) {
                     proyecto.cambiar { m in m.quitarPunto(c.id, k) }
@@ -578,7 +578,7 @@ struct PanelDelIPad: View {
             }
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         } else {
-            Text("Toca un punto de la máscara en el lienzo para agregar otro junto a él, quitarlo o hacerlo pico.")
+            Text("Toca un + entre dos puntos en el lienzo para agregar otro. Toca un punto para quitarlo, hacerlo pico o moverle las asas.")
                 .foregroundStyle(Marca.tenue)
         }
     }

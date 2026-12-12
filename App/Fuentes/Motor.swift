@@ -273,7 +273,7 @@ final class Motor {
         if let t = tapas[c.id], t.superficie == c.superficie, t.difuminado == c.difuminado, t.lienzo == lienzo {
             return t.textura
         }
-        let tramos = tramosBezier(c.superficie.pts, picos: c.superficie.picos)
+        let tramos = tramosBezier(c.superficie.pts, picos: c.superficie.picos, asas: c.superficie.asas)
         let f = min(1, 1920 / lienzo.x)
         let (w, h) = (max(Int(lienzo.x * f), 1), max(Int(lienzo.y * f), 1))
         guard let primero = tramos.first,
@@ -311,8 +311,8 @@ final class Motor {
     private func mallaDe(_ c: CapaDeMapeo) -> (vertices: MTLBuffer, indices: MTLBuffer, cuenta: Int)? {
         let s = c.superficie
         if let m = mallas[c.id], m.superficie == s { return (m.vertices, m.indices, m.cuenta) }
-        // Con perspectiva válida y sin malla de ajuste, una celda es exacta (ver Dibujo.swift).
-        let exacta = s.malla == nil && s.pts.count == 4 && Homografia(s.pts) != nil
+        // Con perspectiva válida, sin malla de ajuste y sin lados curvos, una celda es exacta (ver Dibujo.swift).
+        let exacta = s.malla == nil && !s.tieneCurvas && s.pts.count == 4 && Homografia(s.pts) != nil
         let (v, i) = mallaDeDibujo(s, divisiones: exacta ? 1 : 32)
         guard !i.isEmpty,
               let bv = gpu.makeBuffer(bytes: v, length: v.count * MemoryLayout<VerticeDeDibujo>.stride, options: []),

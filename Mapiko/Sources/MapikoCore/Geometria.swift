@@ -101,9 +101,15 @@ public struct Superficie: Equatable, Sendable, Codable {
     public var grosor: Double?
     /// Solo las máscaras: qué puntos son picos (esquina dura). Los demás hacen curva.
     public var picos: [Bool]?
+    /// Los puntos agregados en cada lado, entre una esquina y la siguiente (ver Curvas.swift). Las máscaras no llevan.
+    public var nodos: [[Nodo]]?
+    /// El asa de cada punto de `pts`, relativa a él; `nil` en uno es sin asa (o, en una máscara, la automática).
+    public var asas: [Punto?]?
 
-    public init(forma: Forma, pts: [Punto], malla: Malla? = nil, grosor: Double? = nil, picos: [Bool]? = nil) {
+    public init(forma: Forma, pts: [Punto], malla: Malla? = nil, grosor: Double? = nil, picos: [Bool]? = nil,
+                nodos: [[Nodo]]? = nil, asas: [Punto?]? = nil) {
         (self.forma, self.pts, self.malla, self.grosor, self.picos) = (forma, pts, malla, grosor, picos)
+        (self.nodos, self.asas) = (nodos, asas)
     }
 
     /// Los picos de la máscara, uno por punto (si no cuadran con los puntos, todos hacen curva).
@@ -118,25 +124,37 @@ public struct Superficie: Equatable, Sendable, Codable {
         return p + malla.desplazamiento(u, v)
     }
 
+    /// Punto de la superficie en (u, v) de su contenido, con sus lados curvos si los tiene.
     public func punto(_ u: Double, _ v: Double) -> Punto {
-        punto(u, v, con: Homografia(pts))
+        tieneCurvas ? colocacion().punto(u, v) : punto(u, v, con: Homografia(pts))
     }
 
     public func posMalla(_ i: Int, _ j: Int) -> Punto {
         guard let malla else { preconditionFailure("la superficie no tiene malla") }
-        let p = mapear(pts, Double(i) / Double(malla.nx - 1), Double(j) / Double(malla.ny - 1))
-        return p + malla.off[j * malla.nx + i]
+        let (u, v) = (Double(i) / Double(malla.nx - 1), Double(j) / Double(malla.ny - 1))
+        if tieneCurvas { return colocacion().punto(u, v) }
+        return mapear(pts, u, v) + malla.off[j * malla.nx + i]
     }
 
     /// Contorno como polígono, para dibujar el borde y saber si un toque cae dentro.
     public func contorno(porLado: Int = 16) -> [Punto] {
+        let curvo = tieneCurvas
         switch forma {
+        case .triangulo where curvo:
+            return (0..<3).flatMap { muestras(lado: $0).dropLast() }
         case .triangulo: return pts
+        case .linea where curvo:
+            let c = cinta()
+            return c.map { $0.c - $0.n } + c.reversed().map { $0.c + $0.n }
         case .linea: return rectanguloDeLinea(pts[0], pts[1], grosor: grosor ?? 10)
-        case .mascara: return curvaCerrada(pts, picos: picos)
+        case .mascara: return curvaCerrada(pts, picos: picos, asas: asas)
         case .cuadro, .circulo: break
         }
         let h = Homografia(pts)
+        let col = curvo ? colocacion() : nil
+        func punto(_ u: Double, _ v: Double, con h: Homografia?) -> Punto {
+            col?.punto(u, v) ?? self.punto(u, v, con: h)
+        }
         if forma == .circulo {
             // La elipse inscrita en el cuadro del contenido, en 64 pasos. Se rota un vector unitario
             // por π/32 en cada paso para no depender de sin/cos de Foundation.
@@ -151,9 +169,10 @@ public struct Superficie: Equatable, Sendable, Codable {
         }
         let lados: [(Double, Double, Double, Double)] = [(0, 0, 1, 0), (1, 0, 1, 1), (1, 1, 0, 1), (0, 1, 0, 0)]
         var out: [Punto] = []
-        for (u0, v0, u1, v1) in lados {
-            for k in 0..<porLado {
-                let t = Double(k) / Double(porLado)
+        for (l, (u0, v0, u1, v1)) in lados.enumerated() {
+            let pasos = porLado * (nodos(lado: l).count + 1)
+            for k in 0..<pasos {
+                let t = Double(k) / Double(pasos)
                 out.append(punto(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t, con: h))
             }
         }
@@ -164,6 +183,8 @@ public struct Superficie: Equatable, Sendable, Codable {
     public mutating func escalar(_ fx: Double, _ fy: Double) {
         let f = Punto(fx, fy)
         pts = pts.map { $0 * f }
+        nodos = nodos?.map { lado in lado.map { Nodo($0.p * f, asa: $0.asa.map { $0 * f }) } }
+        asas = asas?.map { $0.map { $0 * f } }
         grosor = grosor.map { $0 * (fx + fy) / 2 }
         if var m = malla {
             m.off = m.off.map { $0 * f }
@@ -174,7 +195,9 @@ public struct Superficie: Equatable, Sendable, Codable {
     /// Si un toque en `p` cae sobre la superficie. Una línea fina se toca también a `holgura` de su eje.
     public func contiene(_ p: Punto, holgura: Double = 0) -> Bool {
         if forma == .linea, pts.count == 2 {
-            return distancia(p, aSegmento: pts[0], pts[1]) <= (grosor ?? 0) / 2 + holgura
+            let eje = tieneCurvas ? muestras(lado: 0) : pts
+            let d = zip(eje, eje.dropFirst()).map { distancia(p, aSegmento: $0, $1) }.min() ?? .infinity
+            return d <= (grosor ?? 0) / 2 + holgura
         }
         return dentro(p, contorno())
     }
@@ -208,22 +231,26 @@ public struct Tramo: Equatable, Sendable {
 
 /// La curva cerrada de una máscara: pasa por todos los puntos, en tramos de bezier. En un punto que hace curva,
 /// las asas siguen la dirección de sus vecinos (Catmull-Rom); en un pico, caen sobre el punto y la esquina queda dura.
-public func tramosBezier(_ pts: [Punto], picos: [Bool]?) -> [Tramo] {
+/// Un asa que se movió a mano (`asas`) manda sobre las dos.
+public func tramosBezier(_ pts: [Punto], picos: [Bool]?, asas: [Punto?]? = nil) -> [Tramo] {
     let n = pts.count
     guard n >= 2 else { return [] }
     let duro = picos?.count == n ? picos! : Array(repeating: false, count: n)
+    let manual = asas?.count == n ? asas! : Array(repeating: nil, count: n)
     func p(_ i: Int) -> Punto { pts[(i % n + n) % n] }
+    func salida(_ i: Int) -> Punto {
+        let k = (i % n + n) % n
+        return manual[k] ?? (duro[k] ? .zero : (p(k + 1) - p(k - 1)) / 6)
+    }
     return (0..<n).map { i in
         let (a, b) = (p(i), p(i + 1))
-        let c1 = duro[i] ? a : a + (b - p(i - 1)) / 6
-        let c2 = duro[(i + 1) % n] ? b : b - (p(i + 2) - a) / 6
-        return Tramo(a: a, c1: c1, c2: c2, b: b)
+        return Tramo(a: a, c1: a + salida(i), c2: b - salida(i + 1), b: b)
     }
 }
 
 /// La curva de la máscara como polígono, `pasos` puntos por tramo.
-public func curvaCerrada(_ pts: [Punto], picos: [Bool]?, pasos: Int = 12) -> [Punto] {
-    tramosBezier(pts, picos: picos).flatMap { t in (0..<pasos).map { t.punto(Double($0) / Double(pasos)) } }
+public func curvaCerrada(_ pts: [Punto], picos: [Bool]?, asas: [Punto?]? = nil, pasos: Int = 12) -> [Punto] {
+    tramosBezier(pts, picos: picos, asas: asas).flatMap { t in (0..<pasos).map { t.punto(Double($0) / Double(pasos)) } }
 }
 
 public func dentro(_ p: Punto, _ poly: [Punto]) -> Bool {

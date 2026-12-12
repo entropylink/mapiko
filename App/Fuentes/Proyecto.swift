@@ -410,13 +410,8 @@ final class Proyecto {
         // La selección no debe apuntar a algo que ya no existe (por ejemplo, después de deshacer).
         if let s = seleccion {
             if let c = mapeo.capa(s.id) {
-                switch s.punto {
-                case .esquina(let k) where !c.superficie.pts.indices.contains(k):
+                if let p = s.punto, c.superficie.posicion(p) == nil {
                     seleccion = Toque(s.id)
-                case .malla(let i, let j) where !(c.superficie.malla.map { i < $0.nx && j < $0.ny } ?? false):
-                    seleccion = Toque(s.id)
-                default:
-                    break
                 }
             } else {
                 seleccion = nil

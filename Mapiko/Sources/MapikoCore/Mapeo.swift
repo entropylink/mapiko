@@ -98,10 +98,15 @@ public struct Recorte: Equatable, Hashable, Sendable, Codable {
     }
 }
 
-/// Un punto que se puede arrastrar: una esquina, o un punto (i, j) de la malla de ajuste.
+/// Un punto que se puede arrastrar: una esquina, un punto (i, j) de la malla de ajuste, un punto agregado en un
+/// lado (lado, índice) o un asa (la de salida o la de entrada). `agregar` es el + a la mitad de un tramo (lado,
+/// tramo): no se arrastra, el editor pone ahí un punto nuevo y arrastra ese.
 public enum PuntoDeControl: Equatable, Hashable, Sendable, Codable {
     case esquina(Int)
     case malla(Int, Int)
+    case nodo(Int, Int)
+    case asa(Ancla, salida: Bool)
+    case agregar(Int, Int)
 }
 
 /// Lo que tocó el dedo: una superficie y, si cayó sobre uno, un punto suyo. Sin punto, se mueve entera.
@@ -186,7 +191,7 @@ public struct Mapeo: Equatable, Sendable, Codable {
         siguiente += 1
         c.nombre += " copia"
         c.bloqueada = false
-        c.superficie.pts = c.superficie.pts.map { $0 + Punto(40, 40) }
+        c.superficie = c.superficie.desplazada(Punto(40, 40))
         capas.insert(c, at: i + 1)
         return c.id
     }
@@ -214,12 +219,16 @@ public struct Mapeo: Equatable, Sendable, Codable {
     public mutating func agregarPunto(_ id: Int, despuesDe k: Int) -> Int? {
         guard let i = indice(id), capas[i].superficie.forma == .mascara else { return nil }
         var s = capas[i].superficie
-        let tramos = tramosBezier(s.pts, picos: s.picos)
+        let tramos = tramosBezier(s.pts, picos: s.picos, asas: s.asas)
         guard tramos.indices.contains(k) else { return nil }
         var picos = s.picosCompletos
         s.pts.insert(tramos[k].punto(0.5), at: k + 1)
         picos.insert(false, at: k + 1)
         s.picos = picos
+        if var asas = s.asas, asas.count == s.pts.count - 1 {
+            asas.insert(nil, at: k + 1)
+            s.asas = asas
+        }
         capas[i].superficie = s
         return k + 1
     }
@@ -230,6 +239,9 @@ public struct Mapeo: Equatable, Sendable, Codable {
               capas[i].superficie.pts.count > 3, capas[i].superficie.pts.indices.contains(k) else { return }
         var picos = capas[i].superficie.picosCompletos
         picos.remove(at: k)
+        if capas[i].superficie.asas?.count == capas[i].superficie.pts.count {
+            capas[i].superficie.asas!.remove(at: k)
+        }
         capas[i].superficie.pts.remove(at: k)
         capas[i].superficie.picos = picos
     }
@@ -267,22 +279,14 @@ public struct Mapeo: Equatable, Sendable, Codable {
         lienzo = nuevo
     }
 
-    /// Qué toca un dedo en `p`. Primero los puntos de la superficie elegida (esquinas y malla), luego las
-    /// esquinas de las demás de arriba hacia abajo, y al final el interior de la de más arriba.
-    public func tocar(_ p: Punto, radio: Double, elegida: Int? = nil) -> Toque? {
+    /// Qué toca un dedo en `p`. Primero lo que se agarra de la superficie elegida (esquinas, puntos agregados,
+    /// las asas del punto elegido, los + y la malla: el más cercano), luego las esquinas de las demás de arriba
+    /// hacia abajo, y al final el interior de la de más arriba. Los + salen en tramos de al menos 2.5 radios.
+    public func tocar(_ p: Punto, radio: Double, elegida: Int? = nil, punto: PuntoDeControl? = nil) -> Toque? {
         let visibles = capas.reversed().filter { !$0.oculta }
         if let id = elegida, let c = visibles.first(where: { $0.id == id }) {
-            if let k = masCercano(p, c.superficie.pts, radio) { return Toque(id, .esquina(k)) }
-            if let m = c.superficie.malla {
-                var puntos: [Punto] = [], ij: [(Int, Int)] = []
-                for j in 0..<m.ny {
-                    for i in 0..<m.nx {
-                        puntos.append(c.superficie.posMalla(i, j))
-                        ij.append((i, j))
-                    }
-                }
-                if let n = masCercano(p, puntos, radio) { return Toque(id, .malla(ij[n].0, ij[n].1)) }
-            }
+            let candidatos = c.superficie.agarraderas(elegido: punto, minimo: radio * 2.5)
+            if let n = masCercano(p, candidatos.map(\.1), radio) { return Toque(id, candidatos[n].0) }
         }
         for c in visibles {
             if let k = masCercano(p, c.superficie.pts, radio) { return Toque(c.id, .esquina(k)) }
@@ -335,7 +339,7 @@ public struct Arrastre: Sendable {
     public let toque: Toque
     private let original: Superficie
     private let socios: [Esquina]
-    private let grupo: [(id: Int, pts: [Punto])]
+    private let grupo: [(id: Int, superficie: Superficie)]
 
     /// `nil` si la superficie no existe o tiene candado.
     public init?(_ mapeo: Mapeo, _ toque: Toque) {
@@ -349,7 +353,7 @@ public struct Arrastre: Sendable {
         }
         grupo = toque.punto != nil ? [] : mapeo.miembros(toque.id).compactMap { id in
             guard let c = mapeo.capa(id), !c.bloqueada else { return nil }
-            return (id, c.superficie.pts)
+            return (id, c.superficie)
         }
     }
 
@@ -357,8 +361,8 @@ public struct Arrastre: Sendable {
         guard let i = m.indice(toque.id) else { return }
         switch toque.punto {
         case nil:
-            for (id, pts) in grupo {
-                if let j = m.indice(id) { m.capas[j].superficie.pts = pts.map { $0 + d } }
+            for (id, s) in grupo {
+                if let j = m.indice(id) { m.capas[j].superficie = s.desplazada(d) }
             }
         case .esquina(let k):
             guard original.pts.indices.contains(k) else { return }
@@ -374,6 +378,23 @@ public struct Arrastre: Sendable {
             guard var malla = original.malla, a < malla.nx, b < malla.ny else { return }
             malla.off[b * malla.nx + a] += d
             m.capas[i].superficie.malla = malla
+        case .nodo(let l, let k):
+            guard original.nodos(lado: l).indices.contains(k) else { return }
+            m.capas[i].superficie.nodos![l][k].p = original.nodos![l][k].p + d
+        case .asa(let a, let salida):
+            // El asa arrastrada sigue al dedo; la otra queda en la dirección opuesta, para que la curva pase suave.
+            guard original.posicion(a.punto) != nil else { return }
+            let asa = original.asaEfectiva(a) + (salida ? d : -d)
+            switch a {
+            case .esquina(let k):
+                var asas = original.asas?.count == original.pts.count ? original.asas! : Array(repeating: nil, count: original.pts.count)
+                asas[k] = asa
+                m.capas[i].superficie.asas = asas
+            case .nodo(let l, let k):
+                m.capas[i].superficie.nodos![l][k].asa = asa
+            }
+        case .agregar:
+            break
         }
     }
 }
