@@ -741,6 +741,8 @@ struct PanelDelIPad: View {
     }
 
     private func avisar(_ titulo: String, _ e: any Error) {
+        // También a la bitácora: así se puede saber desde la PC por qué no entró un video o un shader.
+        Bitacora.compartido.anotar("\(titulo): \(e.localizedDescription)")
         queFallo = titulo
         error = e.localizedDescription
         hayError = true

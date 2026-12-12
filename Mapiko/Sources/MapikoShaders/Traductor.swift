@@ -145,7 +145,7 @@ private func aMSL(_ palabras: [UInt32], etapa: String, modelo: SpvExecutionModel
         var tam = 0
         spvc_compiler_get_declared_struct_size(comp, tipo, &tam)
         resultado.tamanoDeUniformes = tam
-        resultado.buferDeUniformes = Int(spvc_compiler_msl_get_automatic_resource_binding(comp, ub.id))
+        resultado.buferDeUniformes = lugar(spvc_compiler_msl_get_automatic_resource_binding(comp, ub.id))
         for i in 0..<spvc_type_get_num_member_types(tipo) {
             var desp: UInt32 = 0
             spvc_compiler_type_struct_member_offset(comp, tipo, i, &desp)
@@ -153,7 +153,15 @@ private func aMSL(_ palabras: [UInt32], etapa: String, modelo: SpvExecutionModel
         }
     }
     for t in lista(SPVC_RESOURCE_TYPE_SAMPLED_IMAGE) {
-        resultado.texturas[String(cString: t.name)] = Int(spvc_compiler_msl_get_automatic_resource_binding(comp, t.id))
+        if let l = lugar(spvc_compiler_msl_get_automatic_resource_binding(comp, t.id)) {
+            resultado.texturas[String(cString: t.name)] = l
+        }
     }
     return resultado
+}
+
+/// Lo que esta etapa no usa no recibe lugar en Metal: SPIRV-Cross lo dice con 0xFFFFFFFF. Mandarle ese número a la
+/// GPU como índice tronaba la app en el iPad; aquí se vuelve "no hay".
+private func lugar(_ n: UInt32) -> Int? {
+    n == UInt32.max ? nil : Int(n)
 }

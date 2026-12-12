@@ -32,6 +32,17 @@ func ejemplos(_ archivo: String) throws {
     }
 }
 
+// Metal tiene 31 lugares para búferes y texturas. Si una etapa no usa los uniforms, SPIRV-Cross no les da lugar
+// y avisa con 0xFFFFFFFF; mandarle eso a la GPU tronaba la app en el iPad (diciembre de 2026, con eco.fs).
+@Test("cada búfer y textura cae en un lugar que Metal acepta", arguments: ["rayas.fs", "ondas.fs", "eco.fs", "caleidoscopio.fs"])
+func lugaresValidos(_ archivo: String) throws {
+    let (_, s) = try aMetal(try leer(archivo))
+    for etapa in [s.vertice, s.fragmento] {
+        if let b = etapa.buferDeUniformes { #expect(b < 31, "\(archivo): búfer en \(b)") }
+        for (nombre, t) in etapa.texturas { #expect(t < 31, "\(archivo): \(nombre) en \(t)") }
+    }
+}
+
 @Test("un Material con las tres librerías de MadMapper, un .vs y el cuadro anterior llega a Metal")
 func materialCompleto() throws {
     let incluidos = try Dictionary(uniqueKeysWithValues: ["MadCommon.glsl", "MadNoise.glsl", "MadSDF.glsl"].map { ($0, try leer("madmapper/\($0)")) })
