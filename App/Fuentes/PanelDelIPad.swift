@@ -33,6 +33,8 @@ struct PanelDelIPad: View {
     @State private var nombreNuevo = ""
     @State private var creandoGrupo = false
     @State private var deFotos: PhotosPickerItem?
+    /// Un video de Fotos puede tardar (si está en iCloud, primero se baja): mientras, se dice que viene.
+    @State private var trayendoDeFotos = false
     @State private var avisandoVideo = false
     @State private var exportando = false
     @State private var abriendoShow = false
@@ -293,6 +295,15 @@ struct PanelDelIPad: View {
                 if proyecto.aprendiendoMIDI {
                     Aviso(icono: "pianokeys", texto: textoDeAprender, color: Marca.cian)
                 }
+                if trayendoDeFotos {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Trayendo de Fotos… un video en iCloud tarda en bajar").font(.subheadline)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(Marca.fila, in: .rect(cornerRadius: 10))
+                }
                 if let c = proyecto.conversion {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: c.avance) {
@@ -306,7 +317,7 @@ struct PanelDelIPad: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil ? 8 : 0)
+            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil || trayendoDeFotos ? 8 : 0)
             switch pestana {
             case .superficies: pestanaSuperficies
             case .contenido: pestanaContenido
@@ -727,15 +738,20 @@ struct PanelDelIPad: View {
     /// Imagen o video de la app Fotos, importado igual que uno de Archivos.
     private func importarDeFotos() {
         guard let item = deFotos else { return }
+        trayendoDeFotos = true
         Task {
             do {
-                if let a = try await item.loadTransferable(type: ArchivoDeFotos.self) {
-                    defer { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
-                    try proyecto.importar(a.url)
+                guard let a = try await item.loadTransferable(type: ArchivoDeFotos.self) else {
+                    let tipos = item.supportedContentTypes.map(\.identifier).joined(separator: ", ")
+                    throw Falla("Fotos no entregó el archivo (\(tipos)). Guárdalo en Archivos e impórtalo desde ahí.")
                 }
+                defer { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
+                try proyecto.importar(a.url)
+                Bitacora.compartido.anotar("Importado de Fotos: \(a.url.lastPathComponent).")
             } catch {
                 avisar("No se pudo importar", error)
             }
+            trayendoDeFotos = false
             deFotos = nil
         }
     }

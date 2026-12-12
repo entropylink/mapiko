@@ -61,7 +61,7 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
   - El estado del proyector, en el centro. Al tocarlo se abre lo del sistema: qué sale (Mapeo o Patrón de prueba), los datos del proyector, el medidor de cuadros, el iPad y la bitácora.
   - A la derecha van deshacer y rehacer, "Aprender MIDI" (se pone cian mientras está encendido), el menú Proyecto y el botón Show.
   - El menú Proyecto tiene las versiones, "Guardar copia del show…" y "Abrir un show…".
-- **Lienzo:** a la izquierda. Abajo tiene lo elegido, las flechas, "×10", "Soldar", "Previa" (ver el contenido en el iPad) y "Foto" (la foto de fondo).
+- **Lienzo:** a la izquierda. Abajo tiene lo elegido, las flechas, "×10", "Soldar", "Previa" (ver el contenido en el iPad), "Mira" y "Foto" (la foto de fondo). Arriba a la derecha va el zoom; arriba a la izquierda, con un punto elegido, "Hacer curva" o "Hacer pico" y "Quitar".
 - **Columna de la derecha:** tiene tres pestañas.
   - **Superficies:** agregar, la lista y la forma de la elegida.
   - **Contenido:** lo que lleva la elegida, la opacidad, la mezcla, el efecto, los controles del shader y el recorte.
@@ -83,9 +83,18 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 - **Medios:** cada archivo importado queda en la lista de contenidos y se puede poner en varias superficies. Los videos que ninguna superficie visible usa se pausan solos.
 - **Vista previa:** "Ver el contenido en el iPad" se puede apagar para ahorrar batería durante un show.
 - **Lupa:** mientras arrastras un punto, arriba del dedo aparece lo que tapa, cuatro veces más grande, con una cruz en el lugar exacto.
+- **Zoom:** pellizca con dos dedos (o en el trackpad) para acercar hasta 24×. Recorre con dos dedos, con la rueda del mouse o, con zoom puesto, arrastrando un dedo donde no hay superficie. Los botones de arriba a la derecha también acercan y alejan; con un punto elegido, acercar lo trae al centro. Tocar el porcentaje vuelve a ver todo.
+- **Mira:** "Mira" pone una cruz cian que atraviesa el lienzo, con las coordenadas en pixeles del proyector. Sigue al punto que arrastras, al dedo, al mouse o, si no, al punto elegido.
+- **Puntos y curvas (todas las formas):**
+  - Con una superficie elegida, cada tramo tiene un + a la mitad. Tócalo y aparece un punto nuevo ahí; si arrastras sin soltar, ya lo vas moviendo.
+  - En un cuadro, un triángulo o un círculo, las esquinas siguen dando la perspectiva. Los puntos nuevos van sobre sus lados y el contenido se dobla con ellos. Un lado recto sigue siendo perspectiva exacta. En el círculo, los puntos viven en su cuadro, que se ve punteado.
+  - En una línea, los puntos la vuelven una cinta que sigue la curva.
+  - Elige un punto y, arriba a la izquierda del lienzo, "Hacer curva" le pone asas (sigue a sus vecinos). Las asas son cian y se arrastran; la del otro lado queda opuesta para que la curva pase suave. "Hacer pico" se las quita.
+  - "Quitar" borra un punto agregado o un punto de máscara. Las esquinas de un cuadro, un triángulo o un círculo no se quitan.
+  - Un punto agregado sin asas se dibuja como cuadro, y con asas, redondo.
 - **Línea:** se mueve por sus dos extremos; el grosor se cambia de pixel en pixel en "Superficie elegida". El contenido corre a lo largo.
 - **Máscara:** tapa de negro lo que tiene abajo en la lista (lo de arriba no). Sus puntos se arrastran como esquinas y la curva pasa por todos.
-  - Toca un punto para agregar otro junto a él, quitarlo o volverlo pico (esquina dura, dibujado como cuadro).
+  - Toca un + para agregar un punto. Toca un punto para quitarlo, volverlo pico (esquina dura, dibujado como cuadro) o moverle las asas.
   - "Tapa" elige entre lo de adentro y lo de afuera.
   - "Borde" difumina la orilla.
 - **Grupos:** en "Grupo", junta superficies con un nombre. Al arrastrar una desde adentro, se mueve todo el grupo, menos las que tienen candado.
