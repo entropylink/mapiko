@@ -20,7 +20,10 @@ struct Aplicacion: App {
                 .tint(Marca.lima)
         }
         .onChange(of: fase) { _, f in
-            if f == .background { Bitacora.compartido.alFrente(false) }
+            if f == .background {
+                Proyecto.compartido.guardar()
+                Bitacora.compartido.alFrente(false)
+            }
             if f == .active { Bitacora.compartido.alFrente(true) }
         }
     }

@@ -570,7 +570,7 @@ struct EditorDeTimeline: View {
             Text(rango.lowerBound < 0 ? "\(nombre) \(Int(valor.rounded())) dB" : "\(nombre) \(Int((valor * 100).rounded())) %")
                 .font(.caption2)
                 .monospacedDigit()
-            Slider(value: Binding(get: { valor }, set: cambiar), in: rango)
+            Deslizador(value: Binding(get: { valor }, set: cambiar), in: rango)
         }
         .frame(width: 100)
     }

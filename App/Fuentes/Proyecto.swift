@@ -140,6 +140,7 @@ final class Proyecto {
     private(set) var versiones: [URL] = []
     /// La resolución del proyector conectado, para escalar un show que llega de otro lado.
     @ObservationIgnored private var pantalla: CGSize?
+    @ObservationIgnored private var guardadoPendiente: Task<Void, Never>?
 
     /// Los cues, el MIDI y en qué cue va el show (show.json).
     private(set) var show = Show()
@@ -339,6 +340,8 @@ final class Proyecto {
     }
 
     func guardar() {
+        guardadoPendiente?.cancel()
+        guardadoPendiente = nil
         do {
             let g = Guardado(formato: 1, mapeo: mapeo, salida: salida, fondoOpacidad: fondoOpacidad)
             try JSONEncoder().encode(g).write(to: Self.archivo, options: .atomic)
@@ -417,7 +420,19 @@ final class Proyecto {
                 seleccion = nil
             }
         }
-        guardar()
+        guardarPronto()
+    }
+
+    /// Varios cambios seguidos (un deslizador que se arrastra) se guardan una sola vez, un tercio de segundo
+    /// después del último: escribir el proyecto en cada movimiento trababa los deslizadores. Al irse la app
+    /// al fondo se guarda en ese momento (ver Aplicacion.swift).
+    private func guardarPronto() {
+        guardadoPendiente?.cancel()
+        guardadoPendiente = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            self?.guardar()
+        }
     }
 
     // MARK: Proyector y medios
@@ -701,10 +716,10 @@ final class Proyecto {
         cambiar { m in
             guard let i = m.indice(id) else { return }
             if efecto {
-                if m.capas[i].efecto != ruta { m.capas[i].parametrosDelEfecto = [:] }
+                if m.capas[i].efecto != ruta { (m.capas[i].parametrosDelEfecto, m.capas[i].enlacesDeAudioDelEfecto) = ([:], [:]) }
                 m.capas[i].efecto = ruta
             } else {
-                if m.capas[i].contenido != .shader(ruta) { m.capas[i].parametros = [:] }
+                if m.capas[i].contenido != .shader(ruta) { (m.capas[i].parametros, m.capas[i].enlacesDeAudio) = ([:], [:]) }
                 m.capas[i].contenido = .shader(ruta)
             }
         }
@@ -716,6 +731,14 @@ final class Proyecto {
         cambiar(clave: "parametro \(id) \(efecto) \(nombre)") { m in
             guard let i = m.indice(id) else { return }
             if efecto { m.capas[i].parametrosDelEfecto[nombre] = valor } else { m.capas[i].parametros[nombre] = valor }
+        }
+    }
+
+    /// Qué señal del audio mueve una entrada del shader (o del efecto). `nil` vuelve a lo que diga su nombre.
+    func enlazarAudio(_ id: Int, efecto: Bool, _ nombre: String, _ s: Senal?) {
+        cambiar { m in
+            guard let i = m.indice(id) else { return }
+            if efecto { m.capas[i].enlacesDeAudioDelEfecto[nombre] = s } else { m.capas[i].enlacesDeAudio[nombre] = s }
         }
     }
 

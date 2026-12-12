@@ -772,7 +772,7 @@ private struct FotoDeFondo: View {
                 if proyecto.fondo != nil {
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent("Opacidad", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")
-                        Slider(value: $proyecto.fondoOpacidad, in: 0...1, onEditingChanged: { editando in
+                        Deslizador(value: $proyecto.fondoOpacidad, in: 0...1, onEditingChanged: { editando in
                             if !editando { proyecto.guardar() }
                         })
                     }

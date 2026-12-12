@@ -29,6 +29,9 @@ struct ControlesDeShader: View {
                             .textSelection(.enabled)
                     }
                     let valores = valoresPorDefecto(isf.entradas).merging(efecto ? capa.parametrosDelEfecto : capa.parametros) { _, b in b }
+                    if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
+                        MedidoresDeAudio(motor: motor)
+                    }
                     ForEach(isf.entradas.filter { !$0.oculta && $0.nombre != isf.entradaDeEfecto }, id: \.nombre) { e in
                         control(e, valores[e.nombre] ?? [0], motor: motor)
                     }
@@ -44,12 +47,40 @@ struct ControlesDeShader: View {
                     if efecto {
                         m.capas[i].efecto = nil
                         m.capas[i].parametrosDelEfecto = [:]
+                        m.capas[i].enlacesDeAudioDelEfecto = [:]
                     } else {
                         m.capas[i].parametros = [:]
+                        m.capas[i].enlacesDeAudio = [:]
                     }
                 }
             }
         }
+    }
+
+    private var enlaces: [String: Senal] { efecto ? capa.enlacesDeAudioDelEfecto : capa.enlacesDeAudio }
+
+    /// Un menú para que el audio mueva la entrada: kick, snare, hats, bass, melody o level. Las que se llaman
+    /// como una señal (mat_kick…) ya la siguen solas.
+    private func menuDeAudio(_ e: EntradaISF) -> some View {
+        let actual = senal(de: e, enlaces: enlaces)
+        let automatica = senalAutomatica(paraEntrada: e.nombre)
+        return Menu {
+            Picker("Audio", selection: Binding(get: { actual ?? .ninguna }, set: { nueva in
+                // Volver a la señal de su nombre no se guarda: así sigue el nombre si cambia.
+                let guardada: Senal? = nueva == (automatica ?? .ninguna) ? nil : nueva
+                proyecto.enlazarAudio(capa.id, efecto: efecto, e.nombre, guardada)
+            })) {
+                Text("Off").tag(Senal.ninguna)
+                ForEach(Senal.allCases.filter { $0 != .ninguna }, id: \.self) { s in
+                    Text(s.titulo + (s == automatica ? " (auto)" : "")).tag(s)
+                }
+            }
+        } label: {
+            Label(actual?.titulo ?? "Audio", systemImage: actual == nil ? "waveform.slash" : "waveform")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(actual == nil ? Color.secondary : Marca.lima)
+        }
+        .accessibilityLabel("Audio for \(e.etiqueta ?? e.nombre)")
     }
 
     private func poner(_ nombre: String, _ v: [Double]) {
@@ -89,7 +120,7 @@ struct ControlesDeShader: View {
         let etiqueta = e.etiqueta ?? e.nombre
         switch e.tipo {
         case .float:
-            deslizador(etiqueta, v, 0, e.minimo?.first ?? 0, e.maximo?.first ?? 1) { poner(e.nombre, $0) }
+            deslizador(etiqueta, v, 0, e.minimo?.first ?? 0, e.maximo?.first ?? 1, audio: e) { poner(e.nombre, $0) }
         case .bool:
             Toggle(etiqueta, isOn: Binding(get: { (v.first ?? 0) != 0 }, set: { poner(e.nombre, [$0 ? 1 : 0]) }))
         case .event:
@@ -135,12 +166,17 @@ struct ControlesDeShader: View {
 
     /// Un deslizador para el componente `k` de un valor.
     private func deslizador(_ etiqueta: String, _ v: [Double], _ k: Int, _ minimo: Double, _ maximo: Double,
-                            _ cambiar: @escaping ([Double]) -> Void) -> some View {
+                            audio: EntradaISF? = nil, _ cambiar: @escaping ([Double]) -> Void) -> some View {
         let (lo, hi) = minimo < maximo ? (minimo, maximo) : (0, 1)
         let x = min(max(Self.at(v, k), lo), hi)
         return VStack(alignment: .leading, spacing: 2) {
-            LabeledContent(etiqueta, value: String(format: "%.2f", x))
-            Slider(value: Binding(get: { x }, set: { nuevo in
+            HStack {
+                Text(etiqueta)
+                Spacer()
+                if let e = audio { menuDeAudio(e) }
+                Text(String(format: "%.2f", x)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Deslizador(value: Binding(get: { x }, set: { nuevo in
                 var w = v
                 while w.count <= k { w.append(0) }
                 w[k] = nuevo
@@ -156,5 +192,49 @@ struct ControlesDeShader: View {
     private static func texto(_ e: EntradaISF, _ k: Int, _ x: Int) -> String {
         if let t = e.etiquetas, k < t.count { return t[k] }
         return "\(x)"
+    }
+}
+
+extension Senal {
+    var titulo: String {
+        switch self {
+        case .kick: "Kick"
+        case .snare: "Snare"
+        case .hats: "Hats"
+        case .bajo: "Bass"
+        case .melodia: "Melody"
+        case .nivel: "Level"
+        case .ninguna: "Off"
+        }
+    }
+}
+
+/// Lo que se oye ahora, una barra por señal, para ver qué está detectando antes de enlazarla.
+private struct MedidoresDeAudio: View {
+    let motor: MotorISF
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+            let v = motor.senalesDeAudio()
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(Senal.allCases.filter { $0 != .ninguna }, id: \.self) { s in
+                    VStack(spacing: 4) {
+                        GeometryReader { g in
+                            ZStack(alignment: .bottom) {
+                                RoundedRectangle(cornerRadius: 3).fill(.quaternary)
+                                RoundedRectangle(cornerRadius: 3).fill(Marca.lima)
+                                    .frame(height: g.size.height * min(max(v[s] ?? 0, 0), 1))
+                            }
+                        }
+                        .frame(height: 36)
+                        Text(s.titulo).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Audio meters")
+        }
+        .padding(.vertical, 4)
     }
 }

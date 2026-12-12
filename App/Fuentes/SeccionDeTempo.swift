@@ -103,7 +103,7 @@ private struct RenglonDeOscilador: View {
         HStack {
             Text(nombre).frame(width: 60, alignment: .leading)
             // Al arrastrar no se escribe show.json en cada paso; se escribe al soltar.
-            Slider(value: campo(k, guardar: false), in: 0...1) { arrastrando in
+            Deslizador(value: campo(k, guardar: false), in: 0...1) { arrastrando in
                 if !arrastrando { proyecto.cambiarShow { _ in } }
             }
             Text(oscilador[keyPath: k].formatted(.percent.precision(.fractionLength(0))))

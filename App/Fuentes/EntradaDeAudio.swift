@@ -8,11 +8,13 @@ import os
 
 private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "audio")
 
-/// Las últimas muestras, en mono. Lo escribe el hilo del audio y lo lee el del dibujo.
+/// Las últimas muestras, en mono, y las señales por instrumento (kick, snare…). Lo escribe el hilo del audio y
+/// lo lee el del dibujo.
 nonisolated final class AnilloDeAudio: @unchecked Sendable {
     private let cerrojo = NSLock()
     private var muestras: [Float] = []
     private var frecuencia = 48000.0
+    private var pistas = AnalizadorDePistas()
 
     func escribir(_ b: AVAudioPCMBuffer) {
         guard let canales = b.floatChannelData else { return }
@@ -27,7 +29,14 @@ nonisolated final class AnilloDeAudio: @unchecked Sendable {
         muestras += mono
         if muestras.count > 4096 { muestras.removeFirst(muestras.count - 4096) }
         frecuencia = b.format.sampleRate
+        pistas.procesar(mono, frecuencia: frecuencia)
         cerrojo.unlock()
+    }
+
+    func senales() -> [Senal: Double] {
+        cerrojo.lock()
+        defer { cerrojo.unlock() }
+        return pistas.valores
     }
 
     func leer() -> (muestras: [Float], frecuencia: Double) {
@@ -59,6 +68,9 @@ final class EntradaDeAudio {
         let (m, f) = anillo.leer()
         return CuadroDeAudio(muestras: m, frecuencia: f, ganancia: ganancia)
     }
+
+    /// Kick, snare, hats, bajo, melodía y nivel de lo que se oye, de 0 a 1.
+    func senales() -> [Senal: Double] { anillo.senales() }
 
     func encender() {
         guard !encendida else { return }

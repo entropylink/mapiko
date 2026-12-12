@@ -55,6 +55,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// Un Surface FX o un filtro ISF encima del contenido: la ruta de su .fs dentro de la carpeta de medios.
     public var efecto: String?
     public var parametrosDelEfecto: [String: [Double]] = [:]
+    /// Qué señal del audio mueve cada entrada del shader (las que no están siguen su nombre: mat_kick…).
+    public var enlacesDeAudio: [String: Senal] = [:]
+    public var enlacesDeAudioDelEfecto: [String: Senal] = [:]
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -78,6 +81,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         parametros = try c.decodeIfPresent([String: [Double]].self, forKey: .parametros) ?? [:]
         efecto = try c.decodeIfPresent(String.self, forKey: .efecto)
         parametrosDelEfecto = try c.decodeIfPresent([String: [Double]].self, forKey: .parametrosDelEfecto) ?? [:]
+        enlacesDeAudio = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudio) ?? [:]
+        enlacesDeAudioDelEfecto = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudioDelEfecto) ?? [:]
     }
 }
 

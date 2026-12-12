@@ -121,9 +121,12 @@ struct SeccionDeAudio: View {
             let db = 20 * log10(ganancia)
             VStack(alignment: .leading, spacing: 2) {
                 LabeledContent("Ganancia", value: "\(Int(db.rounded())) dB")
-                Slider(value: Binding(get: { db }, set: { v in
-                    proyecto.cambiarShow { $0.gananciaDeAudio = pow(10, v / 20) }
-                }), in: -20...40)
+                // Al arrastrar no se escribe show.json en cada paso; se escribe al soltar.
+                Deslizador(value: Binding(get: { db }, set: { v in
+                    proyecto.cambiarShow(guardar: false) { $0.gananciaDeAudio = pow(10, v / 20) }
+                }), in: -20...40) { arrastrando in
+                    if !arrastrando { proyecto.cambiarShow { _ in } }
+                }
             }
             Text("Con una interfaz USB conectada, iPadOS la usa en lugar del micrófono.")
                 .foregroundStyle(.secondary)

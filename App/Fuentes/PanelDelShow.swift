@@ -214,7 +214,7 @@ struct PanelDelShow: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 LabeledContent(c.nombre, value: midiDe(accion, proyecto.show) ?? "\(Int((c.opacidad * 100).rounded())) %")
-                Slider(value: Binding(get: { c.opacidad }, set: { proyecto.hacer(accion, $0) }), in: 0...1)
+                Deslizador(value: Binding(get: { c.opacidad }, set: { proyecto.hacer(accion, $0) }), in: 0...1)
             }
         }
     }

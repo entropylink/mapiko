@@ -54,6 +54,9 @@ final class ReproductorDeAudio {
         return CuadroDeAudio(muestras: m, frecuencia: f)
     }
 
+    /// Kick, snare, hats, bajo, melodía y nivel de lo que suena, de 0 a 1.
+    func senales() -> [Senal: Double] { anillo.senales() }
+
     /// Lo que dura un archivo de audio, en segundos.
     static func duracion(_ url: URL) -> Double? {
         guard let f = try? AVAudioFile(forReading: url), f.processingFormat.sampleRate > 0 else { return nil }

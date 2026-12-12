@@ -94,6 +94,8 @@ final class MotorISF {
     @ObservationIgnored private let negro: any MTLTexture
     /// Lo que se oyó en este cuadro: se analiza una vez aunque varios shaders lo usen.
     @ObservationIgnored private var audio: (hora: CFTimeInterval, cuadro: CuadroDeAudio)?
+    /// Mientras se dibuja una miniatura: sus entradas de audio llegan en silencio y no encienden el micrófono.
+    @ObservationIgnored private var sinMicrofono = false
 
     /// Lo que cada superficie lleva de un cuadro al siguiente.
     private final class Estado {
@@ -154,7 +156,7 @@ final class MotorISF {
         if let r = analisis[k] { return r }
         let r: Result<ShaderISF, Falla>
         do {
-            r = .success(try analizarISF(Self.leer(Proyecto.carpetaDeMedios.appending(path: ruta))))
+            r = .success(try analizarISF(Self.leer(Self.archivo(ruta))))
         } catch {
             r = .failure(Falla("\(error)"))
         }
@@ -165,10 +167,14 @@ final class MotorISF {
     /// Dibuja el shader de `ruta` en su textura y la devuelve, con la fila de abajo primero. `nil` mientras
     /// compila o si no compila. `entrada` es lo que hay abajo, para los efectos; `voltear`, si llega con la
     /// fila de arriba primero. Con dos pantallas, el segundo pedido del mismo cuadro recibe lo ya dibujado.
-    func textura(_ ruta: String, clave: String, parametros: [String: [Double]], entrada: (textura: any MTLTexture, voltear: Bool)?,
+    func textura(_ ruta: String, clave: String, parametros: [String: [Double]], enlaces: [String: Senal] = [:],
+                 entrada: (textura: any MTLTexture, voltear: Bool)?,
                  tamano: (Int, Int), revision: Int, hora: CFTimeInterval, comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
         guard case .success(let isf) = encabezado(ruta, revision: revision) else { return nil }
         var valores = valoresPorDefecto(isf.entradas).merging(parametros) { _, nuevo in nuevo }
+        if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
+            aplicarAudio(&valores, entradas: isf.entradas, enlaces: enlaces, senales: senalesDeAudio())
+        }
         let defines = definesDe(isf, valores: valores)
         let claveDelShader = "\(ruta)#\(revision)#\(defines)"
         guard let s = compilado(ruta, clave: claveDelShader, defines: defines) else { return nil }
@@ -195,7 +201,7 @@ final class MotorISF {
             if let t = texturaDeAudio(e, ent, dt: dt, hora: hora) { deAudio[ent.nombre] = t }
         }
         let entradaDeEfecto = isf.entradaDeEfecto
-        let carpeta = Proyecto.carpetaDeMedios.appending(path: ruta).deletingLastPathComponent()
+        let carpeta = Self.archivo(ruta).deletingLastPathComponent()
 
         // Dónde está cada imagen que el shader puede leer, y si hay que voltearla.
         func imagen(_ n: String) -> (any MTLTexture, Bool)? {
@@ -285,6 +291,31 @@ final class MotorISF {
         return e.resultado
     }
 
+    /// La miniatura de un shader para la galería: lo dibuja 12 cuadros seguidos (del segundo 0 al 2.2) en una
+    /// textura chica, sin micrófono, y devuelve el último, con la fila de abajo primero. Un efecto recibe
+    /// `entrada` como lo de abajo. `nil` mientras compila o si no compila (ver `errores`).
+    func miniatura(_ ruta: String, tamano: (Int, Int), entrada: (any MTLTexture)?, comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
+        let clave = "miniatura \(ruta)"
+        let base = CACurrentMediaTime()
+        sinMicrofono = true
+        defer {
+            sinMicrofono = false
+            estados[clave] = nil
+        }
+        var r: (any MTLTexture)?
+        for k in 0..<12 {
+            r = textura(ruta, clave: clave, parametros: [:], entrada: entrada.map { ($0, false) }, tamano: tamano,
+                        revision: 0, hora: base + Double(k) * 0.2, comandos: comandos)
+            if r == nil { return nil }
+        }
+        return r
+    }
+
+    /// Suelta lo compilado de un shader que ya no se usa (el de una miniatura ya hecha).
+    func olvidar(_ ruta: String) {
+        compilados = compilados.filter { !$0.key.hasPrefix("\(ruta)#") }
+    }
+
     /// Cuando iOS avisa que falta memoria: las imágenes de los shaders se vuelven a leer cuando hagan falta, y
     /// de lo compilado se queda solo lo que se está dibujando.
     func liberar() {
@@ -338,7 +369,7 @@ final class MotorISF {
     /// El .fs, su .vs si hay, y los archivos que puede incluir: las librerías de MadMapper que trae la app y
     /// los .glsl de su carpeta (que mandan si se llaman igual).
     private static func fuentes(_ ruta: String) throws -> FuentesDeShader {
-        let fs = Proyecto.carpetaDeMedios.appending(path: ruta)
+        let fs = archivo(ruta)
         let carpeta = fs.deletingLastPathComponent()
         let fm = FileManager.default
         var incluidos: [String: String] = [:]
@@ -354,6 +385,12 @@ final class MotorISF {
         return FuentesDeShader(fs: try leer(fs),
                                vs: fm.fileExists(atPath: vs.path(percentEncoded: false)) ? try leer(vs) : nil,
                                incluidos: incluidos)
+    }
+
+    /// Dónde está un shader: su ruta dentro de la carpeta de medios, o una ruta completa (empieza con /), como
+    /// los que trae la app cuando se dibuja su miniatura.
+    static func archivo(_ ruta: String) -> URL {
+        ruta.hasPrefix("/") ? URL(filePath: ruta) : Proyecto.carpetaDeMedios.appending(path: ruta)
     }
 
     /// Casi todos vienen en UTF-8; algunos viejos, en Latin-1.
@@ -420,10 +457,21 @@ final class MotorISF {
         }
     }
 
+    /// Kick, snare, hats, bajo, melodía y nivel: de la timeline mientras suena; si no, del micrófono, que se
+    /// enciende la primera vez que un shader tiene una entrada enlazada.
+    func senalesDeAudio() -> [Senal: Double] {
+        if sinMicrofono { return [:] }
+        let timeline = ReproductorDeAudio.compartido
+        if timeline.sonando { return timeline.senales() }
+        EntradaDeAudio.compartido.encender()
+        return EntradaDeAudio.compartido.senales()
+    }
+
     /// Una entrada de audio es una textura de una fila: la onda (de -1 a 1) o el espectro con su envolvente
     /// (de 0 a 1). Mientras suena el audio de la timeline, los shaders oyen ese; si no, el micrófono, que se
     /// enciende la primera vez que se pide.
     private func texturaDeAudio(_ e: Estado, _ ent: EntradaISF, dt: Double, hora: CFTimeInterval) -> (any MTLTexture)? {
+        if sinMicrofono { return nil }
         let timeline = ReproductorDeAudio.compartido
         let fuente = EntradaDeAudio.compartido
         if !timeline.sonando { fuente.encender() }

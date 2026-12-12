@@ -35,8 +35,12 @@ struct PanelDelIPad: View {
     @State private var deFotos: PhotosPickerItem?
     /// Un video de Fotos puede tardar (si está en iCloud, primero se baja): mientras, se dice que viene.
     @State private var trayendoDeFotos = false
+    @State private var viendoShaders = false
+    @State private var viendoEfectos = false
     @State private var avisandoVideo = false
     @State private var exportando = false
+    /// Un solo selector de Archivos para todo: SwiftUI ignora un segundo .fileImporter en la misma vista
+    /// (por eso "De Archivos" no hacía nada). `abriendoShow` dice para qué se abrió.
     @State private var abriendoShow = false
     @State private var showPorAbrir: URL?
     @State private var confirmandoShow = false
@@ -127,13 +131,25 @@ struct PanelDelIPad: View {
     /// Abrir un show (desde Archivos o tocando un .mapiko) y los nombres que se escriben.
     private func conArchivos(_ v: some View) -> some View {
         v
-            .fileImporter(isPresented: $abriendoShow, allowedContentTypes: [.showDeMapiko, .folder]) { resultado in
-                switch resultado {
-                case .success(let url):
-                    showPorAbrir = url
-                    confirmandoShow = true
-                case .failure(let error):
-                    avisar("No se pudo abrir el show", error)
+            .fileImporter(isPresented: $importando,
+                          allowedContentTypes: abriendoShow ? [.showDeMapiko, .folder] : [.data, .folder],
+                          allowsMultipleSelection: !abriendoShow) { resultado in
+                if abriendoShow {
+                    switch resultado {
+                    case .success(let urls):
+                        guard let url = urls.first else { return }
+                        showPorAbrir = url
+                        confirmandoShow = true
+                    case .failure(let error):
+                        avisar("No se pudo abrir el show", error)
+                    }
+                } else {
+                    // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
+                    do {
+                        try proyecto.importar(resultado.get())
+                    } catch {
+                        avisar("No se pudo importar", error)
+                    }
                 }
             }
             .confirmationDialog("¿Abrir este show?", isPresented: $confirmandoShow, titleVisibility: .visible,
@@ -271,7 +287,10 @@ struct PanelDelIPad: View {
             }
             Section("El show en un archivo .mapiko (mapeo, medios y foto)") {
                 Button("Guardar copia del show…", systemImage: "square.and.arrow.up") { exportando = true }
-                Button("Abrir un show…", systemImage: "folder") { abriendoShow = true }
+                Button("Abrir un show…", systemImage: "folder") {
+                    abriendoShow = true
+                    importando = true
+                }
             }
         } label: {
             Label("Proyecto", systemImage: "folder")
@@ -612,13 +631,12 @@ struct PanelDelIPad: View {
                 }
             }
             .listaDeMapiko()
-            // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
-            .fileImporter(isPresented: $importando, allowedContentTypes: [.data, .folder], allowsMultipleSelection: true) { resultado in
-                do {
-                    try proyecto.importar(resultado.get())
-                } catch {
-                    avisar("No se pudo importar", error)
-                }
+            .sheet(isPresented: $viendoShaders) {
+                let actual: String? = if case .shader(let r) = c.contenido { r } else { nil }
+                GaleriaDeShaders(efecto: false, elegido: actual) { elegir($0, en: c.id) }
+            }
+            .sheet(isPresented: $viendoEfectos) {
+                GaleriaDeShaders(efecto: true, elegido: c.efecto) { elegir($0, en: c.id) }
             }
         } else if proyecto.elegida != nil {
             ContentUnavailableView("Una máscara no lleva contenido", systemImage: "scissors",
@@ -641,12 +659,7 @@ struct PanelDelIPad: View {
                         Button(g.nombre) { asignar(.generador(g), a: c.id) }
                     }
                 }
-                Menu("Shaders") {
-                    ForEach(proyecto.shaders.filter { !$0.efecto }, id: \.self) { sh in
-                        Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
-                    }
-                    incluidos(efecto: false)
-                }
+                Button("Shaders…", systemImage: "sparkles") { viendoShaders = true }
                 if !proyecto.medios.isEmpty {
                     Section("Importados") {
                         ForEach(proyecto.medios, id: \.self) { m in
@@ -657,8 +670,14 @@ struct PanelDelIPad: View {
             } label: {
                 Opcion("Contenido", value: c.contenido.nombre)
             }
+            Button { viendoShaders = true } label: {
+                Opcion("Shader", value: { if case .shader(let r) = c.contenido { return nombreDeShader(r) } else { return "elegir viéndolos" } }())
+            }
             HStack(spacing: 8) {
-                Button { importando = true } label: {
+                Button {
+                    abriendoShow = false
+                    importando = true
+                } label: {
                     Label("De Archivos", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 36)
                 }
                 PhotosPicker(selection: $deFotos, matching: .any(of: [.images, .videos])) {
@@ -682,17 +701,7 @@ struct PanelDelIPad: View {
                 Opcion("Mezcla", value: c.mezcla.nombre)
             }
             if Self.llevaEfecto(c.contenido) {
-                Menu {
-                    Button("Sin efecto") {
-                        proyecto.cambiar { m in
-                            if let i = m.indice(c.id) { m.capas[i].efecto = nil }
-                        }
-                    }
-                    ForEach(proyecto.shaders.filter(\.efecto), id: \.self) { sh in
-                        Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
-                    }
-                    incluidos(efecto: true)
-                } label: {
+                Button { viendoEfectos = true } label: {
                     Opcion("Efecto encima", value: c.efecto.map(nombreDeShader) ?? "ninguno")
                 }
             }
@@ -716,7 +725,7 @@ struct PanelDelIPad: View {
             LabeledContent(nombre) {
                 Text("\(Int((valor.wrappedValue * 100).rounded())) %").monospacedDigit()
             }
-            Slider(value: valor, in: 0...1)
+            Deslizador(value: valor, in: 0...1)
         }
     }
 
@@ -799,17 +808,14 @@ struct PanelDelIPad: View {
 
     /// Los shaders que trae la app, en dos menús: los ejemplos de Mapiko y los Materials de fábrica de MadMapper.
     @ViewBuilder
-    private func incluidos(efecto: Bool) -> some View {
-        let todos = Proyecto.incluidos.filter { $0.efecto == efecto }
-        let propios = todos.filter { $0.carpeta == nil }, deMadMapper = todos.filter { $0.carpeta != nil }
-        if !propios.isEmpty {
-            Menu("Ejemplos de Mapiko") {
-                ForEach(propios, id: \.self) { s in Button(s.nombre) { ponerIncluido(s) } }
-            }
-        }
-        if !deMadMapper.isEmpty {
-            Menu("Materials de MadMapper") {
-                ForEach(deMadMapper, id: \.self) { s in Button(s.nombre) { ponerIncluido(s) } }
+    /// Lo que se eligió en la galería de shaders (o de efectos) para la superficie `id`.
+    private func elegir(_ e: GaleriaDeShaders.Eleccion, en id: Int) {
+        switch e {
+        case .delProyecto(let ruta): proyecto.ponerShader(ruta)
+        case .incluido(let s): ponerIncluido(s)
+        case .ninguno:
+            proyecto.cambiar { m in
+                if let i = m.indice(id) { m.capas[i].efecto = nil }
             }
         }
     }
