@@ -140,6 +140,10 @@ struct EditorDeMapeo: View {
                 PreviaMetal(zona: zona)
                 if !proyecto.vistaPrevia {
                     Color.black
+                    Label("Preview Off", systemImage: "eye.slash")
+                        .font(.subheadline)
+                        .foregroundStyle(Marca.tenue)
+                        .padding(8)
                 } else if Vigilante.compartido.vistaPreviaEnPausa {
                     Text("Preview paused due to heat. The projector keeps running.")
                         .padding(8)
@@ -525,7 +529,6 @@ struct EditorDeMapeo: View {
     private func interruptores(conNombre: Bool) -> some View {
         HStack(spacing: 6) {
             interruptor("Weld", "link", $proyecto.soldar, ayuda: "Two corners in the same place move together")
-            interruptor("Preview", "eye", $proyecto.vistaPrevia, ayuda: "Show the content on the iPad. Turn it off to save battery during a show")
             interruptor("Crosshair", "scope", $mira, ayuda: "Two lines across the canvas through the exact point you're moving, with its coordinates")
             FotoDeFondo()
         }

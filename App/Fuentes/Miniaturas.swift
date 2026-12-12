@@ -277,6 +277,7 @@ struct GaleriaDeShaders: View {
                     }
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay(alignment: .topTrailing) { EtiquetaDePeso(ruta: t.id.lastPathComponent) }
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(t.actual ? Marca.lima : Color.white.opacity(0.1),
                                                                     lineWidth: t.actual ? 3 : 1))

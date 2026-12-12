@@ -30,6 +30,7 @@ struct ControlesDeShader: View {
                             .foregroundStyle(.red)
                             .textSelection(.enabled)
                     }
+                    AvisoDeShaderPesado(ruta: ruta)
                     let valores = valoresPorDefecto(isf.entradas).merging(efecto ? capa.parametrosDelEfecto : capa.parametros) { _, b in b }
                     if isf.entradas.contains(where: { $0.tipo == .float && !$0.oculta }) {
                         menuDePresets(isf, valores)
@@ -429,6 +430,46 @@ private struct BotonDeLoop: View {
             }
             .padding()
             .frame(width: 340)
+        }
+    }
+}
+
+/// Si el shader es pesado, cuánto le pide a la GPU y qué hacer. Se mide mientras se dibuja (ver Vigilante).
+struct AvisoDeShaderPesado: View {
+    let ruta: String
+
+    var body: some View {
+        let v = Vigilante.compartido
+        let peso = v.peso(ruta)
+        if peso != .ligero {
+            let porcentaje = Int(((v.costoDeShader(ruta) ?? 0) * 100).rounded())
+            Label {
+                Text(peso == .muyPesado
+                     ? "Very heavy shader: at full quality it would need \(porcentaje) % of the GPU. Mapiko lowers its resolution, and it will still heat up the iPad in a long show. A lighter (2D) shader is better for hours."
+                     : "Heavy shader: at full quality it would need \(porcentaje) % of the GPU, so Mapiko lowers its resolution a little. Fine for a while; for hours, try Cool Mode.")
+                    .font(.footnote)
+            } icon: {
+                Image(systemName: "flame.fill")
+            }
+            .foregroundStyle(peso == .muyPesado ? Color.red : Color.orange)
+        }
+    }
+}
+
+/// La etiqueta de las tarjetas de la galería, para escoger shaders ligeros sin abrirlos.
+struct EtiquetaDePeso: View {
+    let ruta: String
+
+    var body: some View {
+        let peso = Vigilante.compartido.peso(ruta)
+        if peso != .ligero {
+            Label(peso == .muyPesado ? "Very Heavy" : "Heavy", systemImage: "flame.fill")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(peso == .muyPesado ? Color.red : Color.orange, in: Capsule())
+                .foregroundStyle(.white)
+                .padding(5)
         }
     }
 }

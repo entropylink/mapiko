@@ -261,6 +261,17 @@ struct PanelDelIPad: View {
                     .disabled(!proyecto.puedeRehacer)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
+            Toggle(isOn: Binding(get: { Vigilante.compartido.modoFrio }, set: { Vigilante.compartido.modoFrio = $0 })) {
+                Label("Cool Mode", systemImage: "snowflake")
+            }
+            .toggleStyle(.button)
+            .tint(Marca.cian)
+            .help("Cool Mode for long shows: everything at 30 fps and less GPU for shaders, so the iPad heats up more slowly")
+            Toggle(isOn: $proyecto.vistaPrevia) {
+                Label("Preview", systemImage: proyecto.vistaPrevia ? "eye" : "eye.slash")
+            }
+            .toggleStyle(.button)
+            .help("Show the content on the iPad. Turn it off during a show to keep the iPad cooler: the controls keep working and the projector keeps running")
             Toggle(isOn: $proyecto.aprendiendoMIDI) {
                 Label("MIDI Learn", systemImage: "pianokeys")
             }

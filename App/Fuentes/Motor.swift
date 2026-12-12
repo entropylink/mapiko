@@ -158,7 +158,8 @@ final class Motor {
         guard enVuelo[pantalla, default: 0] < 2 else { return }
         guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer(),
               let deShaders = cola.makeCommandBuffer() else { return }
-        // Los shaders van en su propio paquete de trabajo, que se manda antes: así se mide justo lo que cuestan.
+        // Cada shader va en su propio paquete de trabajo (ver medido); en este, que se manda antes que el de las
+        // superficies, va lo que MetalFX agranda. Todo se le cuenta al Vigilante.
         deShaders.label = "shaders"
         let destino = dibujable.texture
         let lienzo = escena.mapeo.lienzo
@@ -323,17 +324,21 @@ final class Motor {
                 t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
-                t = isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
-                                revision: revision, hora: hora, comandos: comandos).map { ($0, true) }
+                t = medido(ruta, tamano: tamano) {
+                    isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
+                                revision: revision, hora: hora, comandos: $0)
+                }.map { ($0, true) }
             case .alineacion, .blanco, .generador:
                 break
             }
             if let ruta = c.efecto, let base = t {
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: true, ruta: ruta)
                 // Mientras el efecto compila se ve el contenido sin él.
-                if let f = isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto, respuestas: c.respuestasDelEfecto,
-                                       entrada: (base.textura, !base.deAbajo), tamano: tamano,
-                                       revision: revision, hora: hora, comandos: comandos) {
+                if let f = medido(ruta, tamano: tamano, {
+                    isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto, respuestas: c.respuestasDelEfecto,
+                                entrada: (base.textura, !base.deAbajo), tamano: tamano,
+                                revision: revision, hora: hora, comandos: $0)
+                }) {
                     t = (f, true)
                 }
             }
@@ -345,6 +350,27 @@ final class Motor {
             r[c.id] = t
         }
         return r
+    }
+
+    /// Un shader o un efecto en su propio paquete de trabajo, que se manda en seguida (antes que el de las
+    /// superficies, que lo usa): así se mide lo que cuesta él solo, para el Vigilante y para avisar si es pesado.
+    /// Si el shader reusó su último cuadro, el paquete va vacío y no se mide.
+    private func medido(_ ruta: String, tamano: (Int, Int),
+                        _ dibujar: (any MTLCommandBuffer) -> (any MTLTexture)?) -> (any MTLTexture)? {
+        guard let propio = cola.makeCommandBuffer() else { return nil }
+        propio.label = ruta
+        let t = dibujar(propio)
+        let pixeles = tamano.0 * tamano.1
+        propio.addCompletedHandler { hecho in
+            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
+            guard gpu > 0 else { return }
+            Task { @MainActor in
+                Vigilante.compartido.medirShaders(gpu)
+                Vigilante.compartido.medirShader(ruta, segundos: gpu, pixeles: pixeles)
+            }
+        }
+        propio.commit()
+        return t
     }
 
     /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así

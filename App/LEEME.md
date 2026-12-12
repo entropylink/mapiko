@@ -393,3 +393,16 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   ni los que cambian de figura. "Save Current Setup as Preset…" guarda los tuyos en Documents/Motion Presets.json;
   sirven en cualquier shader con sliders del mismo nombre.
 - **Music Amount** (en el botón de curva de cada slider): cuánto del camino hasta el máximo lo lleva la música.
+
+## Calor en shows largos: Modo Frío, Preview y shaders pesados
+
+- **Cool Mode** (copo de nieve, arriba a la derecha): todo sale a 30 cuadros por segundo y los shaders pueden
+  ocupar 35 % de la GPU en vez de 60 %. Se queda prendido entre sesiones. Ver `Vigilante.modoFrio`.
+- **Preview** (ojo, arriba a la derecha, también en modo Show): apaga el contenido en la pantalla del iPad,
+  incluido el monitor ON AIR. Los controles siguen funcionando y el proyector sigue igual.
+- **Límites por calor, siempre:** desde que el iPad está tibio, los shaders reciben menos GPU (80 % del
+  presupuesto tibio, 60 % con calor serio, 45 % crítico), así se calienta más lento.
+- **Shaders pesados:** cada shader va en su propio paquete de GPU (`Motor.medido`), así se mide lo que cuesta
+  él solo, normalizado a 1920×1080 y 60 cps. Más de 40 % es *Heavy* y más de 130 % *Very Heavy*. Sale en la
+  galería (etiqueta en la miniatura), en los controles del shader y en la Bitácora. Se guarda por nombre de
+  archivo; un shader se mide la primera vez que se usa.

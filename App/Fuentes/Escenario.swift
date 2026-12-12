@@ -307,6 +307,14 @@ struct TiraDeEscenas: View {
     private var monitor: some View {
         VStack(alignment: .leading, spacing: 4) {
             MonitorDePrograma()
+                .overlay {
+                    if !proyecto.vistaPrevia {
+                        ZStack {
+                            Color.black
+                            Label("Preview Off", systemImage: "eye.slash").font(.caption).foregroundStyle(Marca.tenue)
+                        }
+                    }
+                }
                 .frame(width: 171, height: 96)
                 .clipShape(.rect(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red, lineWidth: 2))

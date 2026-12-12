@@ -80,6 +80,12 @@ final class ControlDeSalida: UIViewController {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let inicio = CACurrentMediaTime()
+        // En Modo Frío va a 30.
+        let objetivo = Vigilante.compartido.cuadrosPorSegundo(pantalla.maximumFramesPerSecond)
+        if Int(e.preferredFrameRateRange.preferred ?? 0) != objetivo {
+            let hz = Float(objetivo)
+            e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        }
         let p = Proyecto.compartido
         let motor = Motor.compartido
         let enPatron = p.salida == .patron || motor == nil
@@ -92,7 +98,7 @@ final class ControlDeSalida: UIViewController {
         }
         // Solo si se edita la escena que está al aire: preparar la siguiente no debe enseñar nada en la pared.
         ponerMira(!enPatron && !p.show.modoShow && p.editandoAlAire ? p.miraEnProyector : nil, lienzo: p.mapeo.lienzo)
-        Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
+        Medidor.compartido.cuadro(e.timestamp, duracion: max(e.targetTimestamp - e.timestamp, 1 / Double(max(objetivo, 1))),
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
         if let c = conectadoEn {
             conectadoEn = nil
@@ -173,10 +179,16 @@ final class VistaPrevia: VistaMetal {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
-        // Con calor, la vista previa se detiene para dejarle la GPU al proyector. Congelado, lo que sale por el
-        // proyector se queda quieto; una escena que se prepara aparte sigue viva.
+        let objetivo = Vigilante.compartido.cuadrosPorSegundo(window?.screen.maximumFramesPerSecond ?? 60)
+        if Int(e.preferredFrameRateRange.preferred ?? 0) != objetivo {
+            let hz = Float(objetivo)
+            e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        }
+        // Sin Preview o con calor, la vista previa se detiene (también el monitor del modo Show) para dejarle la
+        // GPU al proyector. Congelado, lo que sale por el proyector se queda quieto; una escena que se prepara
+        // aparte sigue viva.
         let quieta = p.congelado && (programa || p.editandoAlAire)
-        guard p.vistaPrevia || programa, !quieta, !Vigilante.compartido.vistaPreviaEnPausa,
+        guard p.vistaPrevia, !quieta, !Vigilante.compartido.vistaPreviaEnPausa,
               let motor = Motor.compartido, bounds.width > 0 else { return }
         let a = programa ? p.alAire(e.targetTimestamp) : p.enEdicion(e.targetTimestamp)
         motor.dibujar(en: capa, a.escena, desde: a.desde, revision: p.revision, hora: e.targetTimestamp, zona: programa ? nil : zona)
