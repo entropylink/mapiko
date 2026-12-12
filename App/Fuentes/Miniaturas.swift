@@ -190,9 +190,9 @@ struct GaleriaDeShaders: View {
         func tarjetas(_ l: [ShaderIncluido]) -> [Tarjeta] {
             l.map { Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false) }
         }
-        return [("En este proyecto", propios),
-                ("Ejemplos de Mapiko", tarjetas(incluidos.filter { $0.carpeta == nil })),
-                ("Materials de MadMapper", tarjetas(incluidos.filter { $0.carpeta != nil }))]
+        return [("In This Project", propios),
+                ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
+                ("MadMapper Materials", tarjetas(incluidos.filter { $0.carpeta != nil }))]
             .filter { !$0.tarjetas.isEmpty }
     }
 
@@ -209,7 +209,7 @@ struct GaleriaDeShaders: View {
                                 RoundedRectangle(cornerRadius: 10).fill(Marca.fila)
                                     .aspectRatio(16 / 9, contentMode: .fit)
                                     .overlay(Image(systemName: "nosign").font(.title).foregroundStyle(Marca.tenue))
-                                Text("Sin efecto").font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                                Text("No Effect").font(.subheadline.weight(.medium)).foregroundStyle(.white)
                             }
                         }
                         .buttonStyle(.plain)
@@ -229,11 +229,11 @@ struct GaleriaDeShaders: View {
                 .padding(16)
             }
             .background(Marca.fondo)
-            .navigationTitle(efecto ? "Efectos" : "Shaders")
+            .navigationTitle(efecto ? "Effects" : "Shaders")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") { cerrar() }
+                    Button("Close") { cerrar() }
                 }
             }
         }
@@ -250,7 +250,7 @@ struct GaleriaDeShaders: View {
                     if let img = miniaturas.imagenes[t.id] {
                         Image(uiImage: img).resizable().scaledToFill()
                     } else if miniaturas.fallidas.contains(t.id) {
-                        Label("No compila", systemImage: "exclamationmark.triangle")
+                        Label("Doesn't Compile", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.orange)
                     } else {
                         ProgressView()

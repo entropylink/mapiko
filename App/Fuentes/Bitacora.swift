@@ -41,9 +41,9 @@ final class Bitacora {
     func abrir() {
         try? FileManager.default.createDirectory(at: Self.carpeta, withIntermediateDirectories: true)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        anotar("Se abrió Mapiko \(version) en iPadOS \(UIDevice.current.systemVersion).")
+        anotar("Opened Mapiko \(version) on iPadOS \(UIDevice.current.systemVersion).")
         if FileManager.default.fileExists(atPath: Self.marca.path(percentEncoded: false)) {
-            anotar("La vez anterior la app se cerró sola estando al frente: tronó, o iOS la cerró por falta de memoria.")
+            anotar("Last time, the app quit on its own while in the foreground: it crashed, or iOS closed it for lack of memory.")
         }
         alFrente(true)
         // El resumen de salud, cada 10 minutos.
@@ -61,7 +61,7 @@ final class Bitacora {
             FileManager.default.createFile(atPath: Self.marca.path(percentEncoded: false), contents: nil)
         } else {
             try? FileManager.default.removeItem(at: Self.marca)
-            anotar("La app pasó a segundo plano.")
+            anotar("The app went to the background.")
         }
     }
 
@@ -89,9 +89,9 @@ final class Bitacora {
     func salud() -> String {
         let m = Medidor.compartido
         let p = Proyecto.compartido
-        let cue = p.show.actual.flatMap { a in p.show.cues.first { $0.id == a }?.nombre } ?? "ninguno"
-        let proyector = EstadoSalida.compartido.info == nil ? "sin proyector" : "\(m.fps) fps, \(m.perdidos) perdidos y \(m.pausas) pausas desde \(Self.hora.string(from: m.desde))"
-        return "Salud: \(proyector); calor \(Vigilante.nombre(Vigilante.compartido.termico)); memoria libre \(Self.megas(Int64(os_proc_available_memory()))); espacio libre \(Self.espacioLibre().map(Self.megas) ?? "?"); cue \(cue)."
+        let cue = p.show.actual.flatMap { a in p.show.cues.first { $0.id == a }?.nombre } ?? "none"
+        let proyector = EstadoSalida.compartido.info == nil ? "no projector" : "\(m.fps) fps, \(m.perdidos) dropped and \(m.pausas) stalls since \(Self.hora.string(from: m.desde))"
+        return "Health: \(proyector); heat \(Vigilante.nombre(Vigilante.compartido.termico)); free memory \(Self.megas(Int64(os_proc_available_memory()))); free space \(Self.espacioLibre().map(Self.megas) ?? "?"); cue \(cue)."
     }
 
     /// Bytes libres en el iPad para lo importante (lo que la app puede guardar).

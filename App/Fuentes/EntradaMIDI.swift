@@ -49,7 +49,7 @@ final class EntradaMIDI {
             nombres[fuente] = Self.nombre(fuente) ?? "Controlador \(i + 1)"
         }
         let lista = (0..<n).compactMap { nombres[MIDIGetSource($0)] }
-        if lista != aparatos { Bitacora.compartido.anotar("Controladores MIDI: \(lista.isEmpty ? "ninguno" : lista.joined(separator: ", ")).") }
+        if lista != aparatos { Bitacora.compartido.anotar("MIDI controllers: \(lista.isEmpty ? "none" : lista.joined(separator: ", ")).") }
         aparatos = lista
         fuentes = n
     }

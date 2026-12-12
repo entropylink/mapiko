@@ -45,12 +45,12 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).EscenaDelProyector
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: mx.entropy.mapiko.show
-            UTTypeDescription: Show de Mapiko
+            UTTypeDescription: Mapiko Show
             UTTypeConformsTo: [com.apple.package, public.composite-content]
             UTTypeTagSpecification:
               public.filename-extension: [mapiko]
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Show de Mapiko
+          - CFBundleTypeName: Mapiko Show
             LSItemContentTypes: [mx.entropy.mapiko.show]
             LSHandlerRank: Owner
             LSTypeIsPackage: true
@@ -69,7 +69,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: "YES"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: >-
-          Mapiko escucha el micrófono o la interfaz de audio para que los shaders reaccionen a la música.
+          Mapiko listens to the microphone or audio interface so shaders can react to the music.
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

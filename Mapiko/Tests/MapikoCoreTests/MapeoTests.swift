@@ -25,7 +25,7 @@ func listaDeSuperficies() throws {
     let copia = m.duplicar(a)
     let c = try #require(copia)
     #expect(m.capas.map(\.id) == [a, c, b])
-    #expect(m.capas[1].nombre == "Cuadro 1 copia")
+    #expect(m.capas[1].nombre == "Quad 1 copy")
     #expect(m.capas[1].superficie.pts[0] == m.capas[0].superficie.pts[0] + Punto(40, 40))
     #expect(m.capas[2].superficie.pts.count == 3)
     m.mover(a, 1)

@@ -8,7 +8,7 @@ import UIKit
 
 /// "Corte", "1 s", "0.5 s".
 private func segundos(_ s: Double) -> String {
-    s == 0 ? "Corte" : "\(s.formatted()) s"
+    s == 0 ? "Cut" : "\(s.formatted()) s"
 }
 
 private func midiDe(_ accion: AccionMIDI, _ show: Show) -> String? {
@@ -31,17 +31,17 @@ struct SeccionDeCues: View {
                     HStack {
                         Text(cue.nombre)
                         Spacer()
-                        Text(segundos(cue.fundido) + (cue.duracion.map { " · pasa en \(segundos($0))" } ?? ""))
+                        Text(segundos(cue.fundido) + (cue.duracion.map { " · advances in \(segundos($0))" } ?? ""))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .listRowBackground(show.actual == cue.id ? Marca.elegido : nil)
                 .contextMenu { menu(cue) }
             }
-            Button("Guardar cue nuevo con lo de ahora", systemImage: "plus") { proyecto.guardarCue() }
-            Button("Entrar a modo show…", systemImage: "play.rectangle") { antesDelShow = true }
+            Button("Save Current Look as New Cue", systemImage: "plus") { proyecto.guardarCue() }
+            Button("Enter Show Mode…", systemImage: "play.rectangle") { antesDelShow = true }
                 .disabled(show.cues.isEmpty)
-            Text("Un cue guarda qué lleva cada superficie y cómo se ve, no dónde está: si se mueve el proyector, reajusta las esquinas una vez y todos los cues siguen alineados. Toca un cue para ir a él; déjalo apretado para cambiarlo.")
+            Text("A cue stores what each surface shows and how it looks, not where it is: if the projector moves, readjust the corners once and every cue stays aligned. Tap a cue to go to it; touch and hold to change it.")
                 .foregroundStyle(.secondary)
         }
         .sheet(isPresented: $antesDelShow) {
@@ -52,10 +52,10 @@ struct SeccionDeCues: View {
                 proyecto.cambiarShow { $0.modoShow = true }
             }
         }
-        .alert("Nombre del cue", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
-            TextField("Nombre", text: $nombre)
-            Button("Cancelar", role: .cancel) {}
-            Button("Listo") {
+        .alert("Cue Name", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+            TextField("Name", text: $nombre)
+            Button("Cancel", role: .cancel) {}
+            Button("Done") {
                 let n = nombre.trimmingCharacters(in: .whitespaces)
                 if let id = renombrando, !n.isEmpty {
                     proyecto.cambiarShow { s in
@@ -68,27 +68,27 @@ struct SeccionDeCues: View {
 
     @ViewBuilder
     private func menu(_ cue: Cue) -> some View {
-        Button("Actualizar con lo de ahora", systemImage: "arrow.triangle.2.circlepath") {
+        Button("Update with Current Look", systemImage: "arrow.triangle.2.circlepath") {
             proyecto.cambiarShow { $0.actualizar(cue.id, con: proyecto.mapeo) }
         }
-        Button("Renombrar…", systemImage: "pencil") {
+        Button("Rename…", systemImage: "pencil") {
             nombre = cue.nombre
             renombrando = cue.id
         }
-        Menu("Fundido al entrar: \(segundos(cue.fundido))") {
+        Menu("Fade In: \(segundos(cue.fundido))") {
             ForEach([0, 0.5, 1, 2, 3, 5, 10], id: \.self) { s in
                 Button(segundos(s)) { cambiar(cue.id) { $0.fundido = s } }
             }
         }
-        Menu("Pasa solo al siguiente: \(cue.duracion.map(segundos) ?? "no")") {
-            Button("No") { cambiar(cue.id) { $0.duracion = nil } }
+        Menu("Auto-Advance: \(cue.duracion.map(segundos) ?? "off")") {
+            Button("Off") { cambiar(cue.id) { $0.duracion = nil } }
             ForEach([5.0, 10, 15, 30, 60, 120], id: \.self) { s in
-                Button("A los \(segundos(s))") { cambiar(cue.id) { $0.duracion = s } }
+                Button("After \(segundos(s))") { cambiar(cue.id) { $0.duracion = s } }
             }
         }
-        Button("Subir", systemImage: "arrow.up") { proyecto.cambiarShow { $0.mover(cue.id, -1) } }
-        Button("Bajar", systemImage: "arrow.down") { proyecto.cambiarShow { $0.mover(cue.id, 1) } }
-        Button("Borrar", systemImage: "trash", role: .destructive) { proyecto.cambiarShow { $0.borrar(cue.id) } }
+        Button("Move Up", systemImage: "arrow.up") { proyecto.cambiarShow { $0.mover(cue.id, -1) } }
+        Button("Move Down", systemImage: "arrow.down") { proyecto.cambiarShow { $0.mover(cue.id, 1) } }
+        Button("Delete", systemImage: "trash", role: .destructive) { proyecto.cambiarShow { $0.borrar(cue.id) } }
     }
 
     private func cambiar(_ id: Int, _ cambio: @escaping (inout Cue) -> Void) {
@@ -121,28 +121,28 @@ struct PanelDelShow: View {
                 .disabled(!goSirve && !proyecto.aprendiendoMIDI)
                 if let tl = proyecto.timeline {
                     TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                        LabeledContent(tl.nombre, value: "\(Proyecto.tiempo(proyecto.posicion())) de \(Proyecto.tiempo(tl.duracion))")
+                        LabeledContent(tl.nombre, value: "\(Proyecto.tiempo(proyecto.posicion())) of \(Proyecto.tiempo(tl.duracion))")
                             .monospacedDigit()
                     }
                     if proyecto.reproduciendo {
-                        Button("Pausa", systemImage: "pause.fill") { proyecto.pausar() }
+                        Button("Pause", systemImage: "pause.fill") { proyecto.pausar() }
                     }
                     ForEach(tl.marcadores.sorted { $0.t < $1.t }) { m in
-                        Button("Ir a \(m.nombre)", systemImage: "flag") { proyecto.buscar(m.t) }
+                        Button("Go to \(m.nombre)", systemImage: "flag") { proyecto.buscar(m.t) }
                     }
                 }
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     if let r = proyecto.restante(CACurrentMediaTime()) {
-                        LabeledContent("Pasa solo en", value: proyecto.congelado ? "en pausa" : "\(Int(r.rounded(.up))) s")
+                        LabeledContent("Auto-advance in", value: proyecto.congelado ? "paused" : "\(Int(r.rounded(.up))) s")
                     }
                 }
-                control(.anterior) { Label("Atrás", systemImage: "backward.fill") }
+                control(.anterior) { Label("Back", systemImage: "backward.fill") }
                     .disabled(show.cueAnterior == nil && !proyecto.aprendiendoMIDI)
                 control(.apagon, activo: proyecto.apagon) {
-                    Label(proyecto.apagon ? "Apagón (quitar)" : "Apagón", systemImage: "moon.fill")
+                    Label(proyecto.apagon ? "Blackout (Release)" : "Blackout", systemImage: "moon.fill")
                 }
                 control(.congelar, activo: proyecto.congelado) {
-                    Label(proyecto.congelado ? "Congelado (soltar)" : "Congelar", systemImage: "snowflake")
+                    Label(proyecto.congelado ? "Frozen (Release)" : "Freeze", systemImage: "snowflake")
                 }
             }
             Section("Cues") {
@@ -150,7 +150,7 @@ struct PanelDelShow: View {
                     control(.cue(cue.id), activo: show.actual == cue.id) { Text(cue.nombre) }
                 }
             }
-            Section("Opacidad") {
+            Section("Opacity") {
                 ForEach(proyecto.mapeo.capas.reversed().filter { $0.superficie.forma != .mascara }) { c in
                     opacidad(c)
                 }
@@ -160,7 +160,7 @@ struct PanelDelShow: View {
             SeccionDeAudio()
             SeccionDeBitacora()
             Section {
-                Label("Mantén apretado aquí para salir del modo show", systemImage: "lock.open")
+                Label("Touch and hold here to exit show mode", systemImage: "lock.open")
                     .foregroundStyle(Marca.tenue)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
@@ -179,9 +179,9 @@ struct PanelDelShow: View {
     /// Con una timeline abierta, GO la reproduce; si no, pasa al siguiente cue.
     private var queSigue: String {
         if let tl = proyecto.timeline {
-            return proyecto.reproduciendo ? "Va \(tl.nombre)" : "Sigue \(tl.nombre)"
+            return proyecto.reproduciendo ? "Playing \(tl.nombre)" : "Next: \(tl.nombre)"
         }
-        return proyecto.show.siguienteCue.map { "Sigue: \($0.nombre)" } ?? "Es el último cue"
+        return proyecto.show.siguienteCue.map { "Next: \($0.nombre)" } ?? "Last cue"
     }
 
     private var goSirve: Bool {
@@ -210,7 +210,7 @@ struct PanelDelShow: View {
     private func opacidad(_ c: CapaDeMapeo) -> some View {
         let accion = AccionMIDI.opacidad(c.id)
         if proyecto.aprendiendoMIDI {
-            control(accion) { Text("Opacidad de \(c.nombre)") }
+            control(accion) { Text("\(c.nombre) Opacity") }
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 LabeledContent(c.nombre, value: midiDe(accion, proyecto.show) ?? "\(Int((c.opacidad * 100).rounded())) %")
@@ -227,26 +227,26 @@ struct SeccionDeBitacora: View {
     @State private var texto = ""
 
     var body: some View {
-        Section("Bitácora") {
-            Button("Anotar algo…", systemImage: "square.and.pencil") {
+        Section("Log") {
+            Button("Add a Note…", systemImage: "square.and.pencil") {
                 texto = ""
                 anotando = true
             }
             ForEach(Array(bitacora.ultimas.reversed().enumerated()), id: \.offset) { _, l in
                 Text(l).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
-            Text("Mapiko anota solo el proyector, los cuadros perdidos, el calor, la memoria y cada cue. Está en Archivos > En mi iPad > Mapiko > Bitácora, un archivo por día.")
+            Text("Mapiko automatically logs the projector, dropped frames, heat, memory and every cue. It's in Files > On My iPad > Mapiko > Bitácora, one file per day.")
                 .foregroundStyle(.secondary)
         }
-        .alert("Anotar en la bitácora", isPresented: $anotando) {
-            TextField("Qué pasó", text: $texto)
-            Button("Cancelar", role: .cancel) {}
-            Button("Anotar") {
+        .alert("Add to Log", isPresented: $anotando) {
+            TextField("What happened", text: $texto)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") {
                 let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !t.isEmpty { bitacora.anotar("Nota: \(t)") }
+                if !t.isEmpty { bitacora.anotar("Note: \(t)") }
             }
         } message: {
-            Text("Se guarda con la hora y con cómo iba todo en ese momento.")
+            Text("Saved with the time and the state of everything at that moment.")
         }
     }
 }

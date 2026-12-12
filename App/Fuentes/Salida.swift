@@ -81,7 +81,7 @@ final class ControlDeSalida: UIViewController {
         if let c = conectadoEn {
             conectadoEn = nil
             let b = Bitacora.compartido
-            b.anotar(String(format: "Primer cuadro en el proyector: %.1f s después de conectarlo, %.1f s después de abrir la app.",
+            b.anotar(String(format: "First frame on the projector: %.1f s after connecting it, %.1f s after opening the app.",
                             inicio - c, inicio - b.inicio))
         }
     }
@@ -179,10 +179,10 @@ final class Medidor {
             if duracion > 0 { hz = Int((1 / duracion).rounded()) }
             msPorCuadro = msDelSegundo / Double(cuadrosDelSegundo)
             if perdidosVivos > perdidos {
-                Bitacora.compartido.anotar("Se perdieron \(perdidosVivos - perdidos) cuadros (\(fps) fps, \(String(format: "%.1f", msPorCuadro)) ms por cuadro).")
+                Bitacora.compartido.anotar("Dropped \(perdidosVivos - perdidos) frames (\(fps) fps, \(String(format: "%.1f", msPorCuadro)) ms per frame).")
             }
             if pausasVivas > pausas {
-                Bitacora.compartido.anotar("La salida se detuvo más de medio segundo (iPad bloqueado, otra app o la app trabada).")
+                Bitacora.compartido.anotar("Output stopped for more than half a second (iPad locked, another app, or the app froze).")
             }
             perdidos = perdidosVivos
             pausas = pausasVivas

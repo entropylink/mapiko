@@ -150,7 +150,7 @@ public struct Show: Equatable, Sendable, Codable {
     public mutating func nuevoOscilador() -> Int {
         let id = siguiente
         siguiente += 1
-        osciladores.append(Oscilador(id: id, nombre: "Oscilador \(osciladores.count + 1)"))
+        osciladores.append(Oscilador(id: id, nombre: "Oscillator \(osciladores.count + 1)"))
         return id
     }
 
@@ -267,7 +267,7 @@ public struct MensajeMIDI: Hashable, Sendable, Codable {
 
     /// Para enseñarlo: "Nota 36 · canal 1", "CC 7 · canal 10".
     public var texto: String {
-        "\(tipo == .nota ? "Nota" : "CC") \(numero) · canal \(canal + 1)"
+        "\(tipo == .nota ? "Note" : "CC") \(numero) · channel \(canal + 1)"
     }
 }
 

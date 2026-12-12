@@ -119,16 +119,16 @@ public func analizarISF(_ fuente: String) throws -> ShaderISF {
     let fuente = soloLF(fuente)
     // El encabezado es el primer comentario /* ... */ que empieza con "{"; algunos archivos traen otros antes.
     guard let m = primera(#"/\*(\s*\{[\s\S]*?)\*/"#, en: fuente) else {
-        throw ErrorISF("No tiene el encabezado JSON de ISF ( /* { ... } */ al inicio)")
+        throw ErrorISF("It doesn't have the ISF JSON header ( /* { ... } */ at the top)")
     }
     let ns = fuente as NSString
     let objeto: Any
     do {
         objeto = try jsonTolerante(ns.substring(with: m.range(at: 1)))
     } catch {
-        throw ErrorISF("El encabezado JSON no es válido: \(error)")
+        throw ErrorISF("The JSON header isn't valid: \(error)")
     }
-    guard let crudo = objeto as? [String: Any] else { throw ErrorISF("El encabezado no es un objeto JSON") }
+    guard let crudo = objeto as? [String: Any] else { throw ErrorISF("The header isn't a JSON object") }
     let meta = mayus(crudo)
     let fin = m.range.location + m.range.length
     let glsl = ns.substring(from: fin)
@@ -138,7 +138,7 @@ public func analizarISF(_ fuente: String) throws -> ShaderISF {
     let tieneMain = primera(#"\bvoid\s+main\s*\("#, en: sinComentarios) != nil
     if texto(meta["RESOURCE_TYPE"])?.lowercased().contains("laser") == true
         || primera(#"\blaserMaterialFunc\s*\("#, en: sinComentarios) != nil {
-        throw ErrorISF("Es un Material de láser de MadMapper: dibuja trazos para un láser, no pixeles. Mapiko todavía no tiene salida de láser.")
+        throw ErrorISF("It's a MadMapper laser Material: it draws strokes for a laser, not pixels. Mapiko doesn't have laser output yet.")
     }
     let clase: ClaseDeShader = if !tieneMain, primera(#"\bmaterialColorForPixel\s*\("#, en: sinComentarios) != nil {
         .material
@@ -149,11 +149,11 @@ public func analizarISF(_ fuente: String) throws -> ShaderISF {
     }
 
     var entradas = try ((meta["INPUTS"] as? [Any]) ?? []).map { o -> EntradaISF in
-        guard let d = o as? [String: Any] else { throw ErrorISF("Una entrada no es un objeto") }
+        guard let d = o as? [String: Any] else { throw ErrorISF("An input isn't an object") }
         return try normalizarEntrada(mayus(d))
     }
     if clase == .fx {
-        entradas.insert(EntradaISF(nombre: entradaDelFX, tipo: .image, etiqueta: "Medio de entrada"), at: 0)
+        entradas.insert(EntradaISF(nombre: entradaDelFX, tipo: .image, etiqueta: "Input media"), at: 0)
     }
 
     // Los Materials y FX de MadMapper no tienen varios pases; los ISF sí.
@@ -177,14 +177,14 @@ public func analizarISF(_ fuente: String) throws -> ShaderISF {
     for i in crudos {
         let t = (texto(i["TYPE"]) ?? "2d").lowercased()
         guard t == "2d" else {
-            throw ErrorISF("La imagen importada \(texto(i["NAME"]) ?? "?") es una textura \(t): Mapiko todavía no carga texturas cúbicas ni 3D.")
+            throw ErrorISF("The imported image \(texto(i["NAME"]) ?? "?") is a \(t) texture: Mapiko doesn't load cube or 3D textures yet.")
         }
         guard let n = texto(i["NAME"]), let r = texto(i["PATH"]) else { continue }
         importados.append(ImportadoISF(nombre: n, ruta: r))
     }
 
     let generadores = try ((meta["GENERATORS"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }.map(mayus).map { d in
-        guard let n = texto(d["NAME"]), esNombre(n) else { throw ErrorISF("Un generador no tiene un NAME válido") }
+        guard let n = texto(d["NAME"]), esNombre(n) else { throw ErrorISF("A generator doesn't have a valid NAME") }
         var params: [String: ParametroDeGenerador] = [:]
         for (k, v) in (d["PARAMS"] ?? d["FILTERS"]) as? [String: Any] ?? [:] {
             if let x = numero(v) { params[k.lowercased()] = .numero(x) } else if let s = texto(v) { params[k.lowercased()] = .texto(s) }
@@ -210,10 +210,10 @@ public func analizarISF(_ fuente: String) throws -> ShaderISF {
 }
 
 private func normalizarEntrada(_ e: [String: Any]) throws -> EntradaISF {
-    guard let nombre = texto(e["NAME"]), esNombre(nombre) else { throw ErrorISF("Una entrada no tiene un NAME válido") }
+    guard let nombre = texto(e["NAME"]), esNombre(nombre) else { throw ErrorISF("An input doesn't have a valid NAME") }
     let crudo = (texto(e["TYPE"]) ?? "").lowercased()
     guard var tipo = TipoDeEntrada(rawValue: crudo) else {
-        throw ErrorISF("Tipo de entrada desconocido: \(texto(e["TYPE"]) ?? "") (\(nombre))")
+        throw ErrorISF("Unknown input type: \(texto(e["TYPE"]) ?? "") (\(nombre))")
     }
     let banderas = Set((texto(e["FLAGS"]) ?? "").lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
     var r = EntradaISF(nombre: nombre, tipo: tipo)
@@ -349,11 +349,11 @@ public func traducirISF(_ isf: ShaderISF, vs: String? = nil, incluidos: [String:
         let cuerpo = traducirMacros(modernizar(src, etapa))
         let fin = envoltura(isf, etapa, fuente)
         let cola = fin.isEmpty ? "\n" : "\n#line 1 \(archivos.count)\n\(fin)\n"
-        return ("\(cabecera(etapa))#line \(inicio) 0\n\(cuerpo)\(cola)", archivos + ["el código que agrega Mapiko"])
+        return ("\(cabecera(etapa))#line \(inicio) 0\n\(cuerpo)\(cola)", archivos + ["the code Mapiko adds"])
     }
     let vertFuente = vs.map(soloLF) ?? (isf.clase == .isf ? "void main() { isf_vertShaderInit(); }" : "")
-    let (f, af) = try armar(.fragmento, isf.glsl, inicio: isf.lineaGLSL, nombre: "el .fs")
-    let (v, av) = try armar(.vertice, vertFuente, inicio: 1, nombre: vs == nil ? "el vértice por defecto" : "el .vs")
+    let (f, af) = try armar(.fragmento, isf.glsl, inicio: isf.lineaGLSL, nombre: "the .fs")
+    let (v, av) = try armar(.vertice, vertFuente, inicio: 1, nombre: vs == nil ? "the default vertex shader" : "the .vs")
     return GLSLDeISF(vertice: v, fragmento: f, archivosVertice: av, archivosFragmento: af)
 }
 
@@ -495,7 +495,7 @@ private func reemplazarLlamadas(_ src: String, _ nombre: String, _ f: ([String])
 
 /// Resuelve `#include "archivo.glsl"`. Cada archivo incluido recibe su número de fuente en `#line`, para que
 /// los errores digan de qué archivo son. Un mismo archivo se incluye una sola vez.
-public func expandirIncludes(_ src: String, incluidos: [String: String], archivos: [String] = ["el archivo"],
+public func expandirIncludes(_ src: String, incluidos: [String: String], archivos: [String] = ["the file"],
                              lineaInicial: Int = 1) throws -> (src: String, archivos: [String]) {
     var mapa: [String: String] = [:]
     for (k, v) in incluidos { mapa[nombreIncluido(k)] = soloLF(v) }
@@ -507,7 +507,7 @@ public func expandirIncludes(_ src: String, incluidos: [String: String], archivo
             let ruta = (linea as NSString).substring(with: m.range(at: 1))
             let clave = nombreIncluido(ruta)
             guard let contenido = mapa[clave] else {
-                throw ErrorISF("Falta el archivo incluido \(ultimoTramo(ruta)): elígelo junto con el .fs")
+                throw ErrorISF("The included file \(ultimoTramo(ruta)) is missing: pick it along with the .fs")
             }
             if !vistos.insert(clave).inserted { return "" }
             archivos.append(ultimoTramo(ruta))
@@ -527,7 +527,7 @@ private func ultimoTramo(_ ruta: String) -> String {
 }
 
 /// Lleva los errores de glslang ("ERROR: fuente:línea:") a la línea y el archivo originales.
-public func explicarError(_ registro: String, archivos: [String] = ["el archivo"]) -> String {
+public func explicarError(_ registro: String, archivos: [String] = ["the file"]) -> String {
     guard let re = try? NSRegularExpression(pattern: #"ERROR:\s*(\d+):(\d+):"#) else { return registro }
     let ns = registro as NSString
     var out = ""
@@ -536,7 +536,7 @@ public func explicarError(_ registro: String, archivos: [String] = ["el archivo"
         out += ns.substring(with: NSRange(location: i, length: m.range.location - i))
         let f = Int(ns.substring(with: m.range(at: 1))) ?? 0
         let n = ns.substring(with: m.range(at: 2))
-        out += f == 0 ? "línea \(n):" : "\(f < archivos.count ? archivos[f] : "archivo \(f)"), línea \(n):"
+        out += f == 0 ? "line \(n):" : "\(f < archivos.count ? archivos[f] : "file \(f)"), line \(n):"
         i = m.range.location + m.range.length
     }
     out += ns.substring(from: i)
@@ -551,8 +551,8 @@ public func evaluarTamano(_ expr: String, variables: [String: Double]) throws ->
     var p = Evaluador(Array(expr.unicodeScalars), variables)
     let r = try p.suma()
     p.espacios()
-    guard p.i == p.c.count else { throw ErrorISF("Expresión no permitida: \(expr)") }
-    guard r.isFinite else { throw ErrorISF("El tamaño no es un número: \(expr)") }
+    guard p.i == p.c.count else { throw ErrorISF("Expression not allowed: \(expr)") }
+    guard r.isFinite else { throw ErrorISF("The size isn't a number: \(expr)") }
     return r
 }
 
@@ -609,16 +609,16 @@ private struct Evaluador {
 
     mutating func atomo() throws -> Double {
         espacios()
-        guard i < c.count else { throw ErrorISF("Expresión incompleta") }
+        guard i < c.count else { throw ErrorISF("Incomplete expression") }
         if toma("(") {
             let r = try suma()
-            guard toma(")") else { throw ErrorISF("Falta un paréntesis") }
+            guard toma(")") else { throw ErrorISF("Missing a parenthesis") }
             return r
         }
         if c[i] == "$" {
             i += 1
             let n = palabra()
-            guard let v = variables[n] else { throw ErrorISF("Variable desconocida en el tamaño de un pase: $\(n)") }
+            guard let v = variables[n] else { throw ErrorISF("Unknown variable in a pass size: $\(n)") }
             return v
         }
         if ("0"..."9").contains(c[i]) || c[i] == "." {
@@ -627,14 +627,14 @@ private struct Evaluador {
                 s.unicodeScalars.append(c[i])
                 i += 1
             }
-            guard let v = Double(s) else { throw ErrorISF("Número inválido: \(s)") }
+            guard let v = Double(s) else { throw ErrorISF("Invalid number: \(s)") }
             return v
         }
         let f = palabra()
-        guard !f.isEmpty, toma("(") else { throw ErrorISF("Expresión no permitida") }
+        guard !f.isEmpty, toma("(") else { throw ErrorISF("Expression not allowed") }
         var args = [try suma()]
         while toma(",") { args.append(try suma()) }
-        guard toma(")") else { throw ErrorISF("Falta un paréntesis") }
+        guard toma(")") else { throw ErrorISF("Missing a parenthesis") }
         let a = args[0], b = args.count > 1 ? args[1] : 0
         switch f {
         case "floor": return a.rounded(.down)
@@ -645,7 +645,7 @@ private struct Evaluador {
         case "max": return Swift.max(a, b)
         case "min": return Swift.min(a, b)
         case "pow": return Foundation.pow(a, b)
-        default: throw ErrorISF("Función no permitida en un tamaño: \(f)")
+        default: throw ErrorISF("Function not allowed in a size: \(f)")
         }
     }
 }

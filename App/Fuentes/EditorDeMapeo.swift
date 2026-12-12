@@ -88,8 +88,8 @@ struct EditorDeMapeo: View {
             .clipped()
             .overlay {
                 if proyecto.mapeo.capas.isEmpty {
-                    ContentUnavailableView("La pared está vacía", systemImage: "square.dashed",
-                                           description: Text("Agrega un cuadro, un triángulo o un círculo en la pestaña Superficies."))
+                    ContentUnavailableView("The Wall Is Empty", systemImage: "square.dashed",
+                                           description: Text("Add a quad, a triangle or a circle in the Surfaces tab."))
                         .allowsHitTesting(false)
                 }
             }
@@ -128,7 +128,7 @@ struct EditorDeMapeo: View {
                 if !proyecto.vistaPrevia {
                     Color.black
                 } else if Vigilante.compartido.vistaPreviaEnPausa {
-                    Text("Vista previa en pausa por calor. El proyector sigue.")
+                    Text("Preview paused due to heat. The projector keeps running.")
                         .padding(8)
                         .background(.black.opacity(0.7), in: .rect(cornerRadius: 6))
                         .foregroundStyle(.orange)
@@ -368,10 +368,10 @@ struct EditorDeMapeo: View {
     private var flechas: some View {
         HStack(spacing: 4) {
             HStack(spacing: 4) {
-                flecha("arrow.left", "Izquierda", -1, 0)
-                flecha("arrow.up", "Arriba", 0, -1)
-                flecha("arrow.down", "Abajo", 0, 1)
-                flecha("arrow.right", "Derecha", 1, 0)
+                flecha("arrow.left", "Left", -1, 0)
+                flecha("arrow.up", "Up", 0, -1)
+                flecha("arrow.down", "Down", 0, 1)
+                flecha("arrow.right", "Right", 1, 0)
             }
             .disabled(proyecto.seleccion == nil)
             .opacity(proyecto.seleccion == nil ? 0.4 : 1)
@@ -380,7 +380,7 @@ struct EditorDeMapeo: View {
             }
             .toggleStyle(.button)
             .fixedSize()
-            .help("Cada flecha mueve 10 pixeles en vez de 1")
+            .help("Each arrow moves 10 pixels instead of 1")
         }
     }
 
@@ -394,19 +394,19 @@ struct EditorDeMapeo: View {
                 proyecto.cambiar { m in m.alternarCurva(c.id, a) }
                 proyecto.seleccion = Toque(c.id, a.punto)
             } label: {
-                Label(curva ? "Hacer pico" : "Hacer curva",
+                Label(curva ? "Make Corner" : "Make Curve",
                       systemImage: curva ? "square" : "point.topleft.down.to.point.bottomright.curvepath")
                     .padding(.horizontal, 12)
                     .frame(minHeight: 36)
             }
-            .help(curva ? "Quitarle las asas: los tramos salen rectos del punto" : "Ponerle asas para doblar los tramos que salen de él")
+            .help(curva ? "Remove its handles: segments leave the point straight" : "Add handles to bend the segments that leave it")
             if quitable {
                 Divider().frame(height: 22).overlay(Color.white.opacity(0.2))
                 Button(role: .destructive) {
                     proyecto.cambiar { m in m.quitar(c.id, a.punto) }
                     proyecto.seleccion = Toque(c.id)
                 } label: {
-                    Label("Quitar", systemImage: "minus.circle")
+                    Label("Remove", systemImage: "minus.circle")
                         .padding(.horizontal, 12)
                         .frame(minHeight: 36)
                 }
@@ -429,7 +429,7 @@ struct EditorDeMapeo: View {
                 Image(systemName: "minus.magnifyingglass").frame(width: 40, height: 36)
             }
             .disabled(zoom <= 1)
-            .accessibilityLabel("Alejar")
+            .accessibilityLabel("Zoom Out")
             Button {
                 zoom = 1
                 corrimiento = .zero
@@ -438,13 +438,13 @@ struct EditorDeMapeo: View {
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .frame(minWidth: 56, minHeight: 36)
             }
-            .help("Ver todo el lienzo")
+            .help("Show the whole canvas")
             Button { acercar(1.5) } label: {
                 Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 36)
             }
             .disabled(zoom >= Self.zoomMaximo)
-            .accessibilityLabel("Acercar")
-            .help("Acercar. Con un punto elegido, lo trae al centro")
+            .accessibilityLabel("Zoom In")
+            .help("Zoom in. With a point selected, centers it")
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.white)
@@ -459,9 +459,9 @@ struct EditorDeMapeo: View {
     @ViewBuilder
     private func interruptores(conNombre: Bool) -> some View {
         HStack(spacing: 6) {
-            interruptor("Soldar", "link", $proyecto.soldar, ayuda: "Dos esquinas en el mismo lugar se mueven juntas")
-            interruptor("Previa", "eye", $proyecto.vistaPrevia, ayuda: "Ver el contenido en el iPad. Apágala para ahorrar batería en un show")
-            interruptor("Mira", "scope", $mira, ayuda: "Dos líneas que cruzan el lienzo en el punto exacto que mueves, con sus coordenadas")
+            interruptor("Weld", "link", $proyecto.soldar, ayuda: "Two corners in the same place move together")
+            interruptor("Preview", "eye", $proyecto.vistaPrevia, ayuda: "Show the content on the iPad. Turn it off to save battery during a show")
+            interruptor("Crosshair", "scope", $mira, ayuda: "Two lines across the canvas through the exact point you're moving, with its coordinates")
             FotoDeFondo()
         }
         .labelStyle(ConNombre(visible: conNombre))
@@ -477,28 +477,28 @@ struct EditorDeMapeo: View {
     }
 
     private var descripcion: String {
-        guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Toca una superficie para elegirla" }
+        guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Tap a surface to select it" }
         switch sel.punto {
         case .esquina(let k):
             guard c.superficie.pts.indices.contains(k) else { return c.nombre }
             let p = c.superficie.pts[k]
             let que = switch c.superficie.forma {
-            case .linea: "extremo"
-            case .mascara: "punto"
-            default: "esquina"
+            case .linea: "end"
+            case .mascara: "point"
+            default: "corner"
             }
             return "\(c.nombre) · \(que) \(k + 1) · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
         case .malla(let i, let j):
-            return "\(c.nombre) · malla \(i + 1),\(j + 1)"
+            return "\(c.nombre) · mesh \(i + 1),\(j + 1)"
         case .nodo(let l, let k):
             guard let p = c.superficie.posicion(.nodo(l, k)) else { return c.nombre }
-            return "\(c.nombre) · punto agregado · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
+            return "\(c.nombre) · added point · \(Int(p.x.rounded())), \(Int(p.y.rounded())) px"
         case .asa:
-            return "\(c.nombre) · asa de la curva"
+            return "\(c.nombre) · curve handle"
         case .agregar:
             return c.nombre
         case nil:
-            return c.bloqueada ? "\(c.nombre) · con candado" : "\(c.nombre) · entera"
+            return c.bloqueada ? "\(c.nombre) · locked" : "\(c.nombre) · whole"
         }
     }
 
@@ -511,7 +511,7 @@ struct EditorDeMapeo: View {
                 .foregroundStyle(.white)
         }
         .accessibilityLabel(nombre)
-        .help("\(nombre). Déjala apretada para seguir moviendo")
+        .help("\(nombre). Touch and hold to keep moving")
     }
 
     // MARK: Guías
@@ -753,30 +753,30 @@ private struct FotoDeFondo: View {
 
     var body: some View {
         Toggle(isOn: $abierta) {
-            Label("Foto", systemImage: "photo").font(.subheadline).frame(minHeight: 30)
+            Label("Photo", systemImage: "photo").font(.subheadline).frame(minHeight: 30)
         }
         .toggleStyle(.button)
-        .help("Foto de la pared para trazar encima")
+        .help("Photo of the wall to trace over")
         .popover(isPresented: $abierta) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Foto de fondo").font(.headline)
-                Text("Tómala parado junto al proyector, apuntando a la pared, y traza encima. Solo se ve en el iPad.")
+                Text("Background Photo").font(.headline)
+                Text("Take it standing next to the projector, pointing at the wall, and trace over it. It only shows on the iPad.")
                     .font(.subheadline)
                     .foregroundStyle(Marca.tenue)
                     .fixedSize(horizontal: false, vertical: true)
                 PhotosPicker(selection: $foto, matching: .images) {
-                    Label(proyecto.fondo == nil ? "Elegir foto…" : "Cambiar foto…", systemImage: "photo.on.rectangle")
+                    Label(proyecto.fondo == nil ? "Choose Photo…" : "Change Photo…", systemImage: "photo.on.rectangle")
                 }
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Marca.fondo)
                 if proyecto.fondo != nil {
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("Opacidad", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")
+                        LabeledContent("Opacity", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")
                         Deslizador(value: $proyecto.fondoOpacidad, in: 0...1, onEditingChanged: { editando in
                             if !editando { proyecto.guardar() }
                         })
                     }
-                    Button("Quitar foto", systemImage: "trash", role: .destructive) { proyecto.quitarFondo() }
+                    Button("Remove Photo", systemImage: "trash", role: .destructive) { proyecto.quitarFondo() }
                 }
             }
             .padding(20)
@@ -793,7 +793,7 @@ private struct FotoDeFondo: View {
                     try proyecto.ponerFondo(datos)
                 }
             } catch {
-                proyecto.falla = "No se pudo poner la foto: \(error.localizedDescription)"
+                proyecto.falla = "Couldn't set the photo: \(error.localizedDescription)"
             }
             foto = nil
         }

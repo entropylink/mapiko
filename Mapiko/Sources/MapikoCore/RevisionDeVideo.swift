@@ -19,17 +19,17 @@ public enum AvisoDeVideo: Equatable, Sendable {
     public var texto: String {
         switch self {
         case .noSeAbre:
-            "El iPad no puede leer este archivo."
+            "The iPad can't read this file."
         case .hap:
-            "Es HAP, el formato de MadMapper en la computadora. El iPad no lo reproduce: conviértelo allá a H.264 o HEVC."
+            "It's HAP, MadMapper's desktop format. The iPad can't play it: convert it to H.264 or HEVC on the computer."
         case .prores:
-            "Es ProRes: se ve bien, pero pesa mucho para el iPad y gasta batería."
+            "It's ProRes: it looks good, but it's heavy for the iPad and drains the battery."
         case .codecRaro(let c):
-            "Su códec (\(c)) el iPad no lo decodifica con el chip, así que puede ir trabado."
+            "The iPad can't hardware-decode its codec (\(c)), so playback may stutter."
         case .muyGrande(let w, let h):
-            "Mide \(w)×\(h), más que un 4K."
+            "It's \(w)×\(h), bigger than 4K."
         case .muchosCuadros(let f):
-            "Va a \(Int(f.rounded())) cuadros por segundo y el proyector enseña 60 a lo más. Para bajarlos, conviértelo en la computadora."
+            "It runs at \(Int(f.rounded())) frames per second and the projector shows 60 at most. To lower it, convert it on the computer."
         }
     }
 

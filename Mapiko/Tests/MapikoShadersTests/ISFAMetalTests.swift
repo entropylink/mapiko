@@ -109,6 +109,6 @@ func errorEnLibreria() throws {
     vec4 materialColorForPixel(vec2 uv) { return vec4(f(uv)); }
     """
     #expect { try aMetal(fs, incluidos: ["Rota.glsl": "float f(vec2 p) {\n  return p.x + noExiste;\n}"]) } throws: {
-        "\($0)".contains("Rota.glsl, línea 2")
+        "\($0)".contains("Rota.glsl, line 2")
     }
 }

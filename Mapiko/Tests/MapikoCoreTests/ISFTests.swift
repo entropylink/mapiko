@@ -85,10 +85,10 @@ func importados() throws {
 
 @Test("rechaza archivos que no son ISF con un mensaje claro")
 func rechazos() {
-    #expect { try analizarISF("void main(){}") } throws: { "\($0)".contains("encabezado JSON") }
-    #expect { try analizarISF(#"/*{ "INPUTS": [ { "NAME": "x", "TYPE": "rara" } ] }*/"#) } throws: { "\($0)".contains("Tipo de entrada desconocido") }
-    #expect { try analizarISF(#"/*{ "RESOURCE_TYPE": "Laser Material for MadMapper" }*/ void laserMaterialFunc(int a){}"#) } throws: { "\($0)".contains("láser") }
-    #expect { try analizarISF(#"/*{ "IMPORTED": [ { "NAME": "c", "TYPE": "cube", "PATH": "x" } ] }*/ vec4 materialColorForPixel(vec2 t){return vec4(1);}"#) } throws: { "\($0)".contains("cúbicas") }
+    #expect { try analizarISF("void main(){}") } throws: { "\($0)".contains("JSON header") }
+    #expect { try analizarISF(#"/*{ "INPUTS": [ { "NAME": "x", "TYPE": "rara" } ] }*/"#) } throws: { "\($0)".contains("Unknown input type") }
+    #expect { try analizarISF(#"/*{ "RESOURCE_TYPE": "Laser Material for MadMapper" }*/ void laserMaterialFunc(int a){}"#) } throws: { "\($0)".contains("laser") }
+    #expect { try analizarISF(#"/*{ "IMPORTED": [ { "NAME": "c", "TYPE": "cube", "PATH": "x" } ] }*/ vec4 materialColorForPixel(vec2 t){return vec4(1);}"#) } throws: { "\($0)".contains("cube") }
 }
 
 @Test("los tamaños de pase se evalúan sin ejecutar código arbitrario")
@@ -97,15 +97,15 @@ func tamanos() throws {
     #expect(try evaluarTamano("floor($HEIGHT*0.33)", variables: ["HEIGHT": 1080]) == 356)
     #expect(try evaluarTamano("64", variables: [:]) == 64)
     #expect(try evaluarTamano("max($WIDTH, 2) - -1", variables: ["WIDTH": 1]) == 3)
-    #expect { try evaluarTamano("alert(1)", variables: [:]) } throws: { "\($0)".contains("no permitida") }
-    #expect { try evaluarTamano("$NADA", variables: [:]) } throws: { "\($0)".contains("desconocida") }
+    #expect { try evaluarTamano("alert(1)", variables: [:]) } throws: { "\($0)".contains("not allowed") }
+    #expect { try evaluarTamano("$NADA", variables: [:]) } throws: { "\($0)".contains("Unknown variable") }
     #expect { try evaluarTamano("1 2", variables: [:]) } throws: { _ in true }
 }
 
 @Test("los errores del compilador apuntan al archivo y la línea originales")
 func errores() {
-    #expect(explicarError("ERROR: 0:20: x undeclared") == "línea 20: x undeclared")
-    #expect(explicarError("ERROR: 1:7: y undeclared", archivos: ["el .fs", "MadNoise.glsl"]) == "MadNoise.glsl, línea 7: y undeclared")
+    #expect(explicarError("ERROR: 0:20: x undeclared") == "line 20: x undeclared")
+    #expect(explicarError("ERROR: 1:7: y undeclared", archivos: ["the .fs", "MadNoise.glsl"]) == "MadNoise.glsl, line 7: y undeclared")
 }
 
 @Test("lee el encabezado de un Material de MadMapper")
@@ -165,7 +165,7 @@ func traduccionDeMaterial() throws {
     #expect(!f.contains("#include") && !f.contains("IMG_NORM_PIXEL"))
     #expect(t.archivosFragmento[1] == "Comun.glsl")
     #expect(t.vertice.contains("void main() { isf_vertShaderInit(); }"))
-    #expect { try traducirISF(m) } throws: { "\($0)".contains("Falta el archivo incluido Comun.glsl") }
+    #expect { try traducirISF(m) } throws: { "\($0)".contains("The included file Comun.glsl is missing") }
 }
 
 @Test("un Surface FX recibe el medio como entrada y FX_NORM_PIXEL lo lee")

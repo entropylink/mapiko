@@ -28,7 +28,7 @@ final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
         // Que el iPad no se bloquee solo mientras hay salida.
         UIApplication.shared.isIdleTimerDisabled = true
         EstadoSalida.compartido.conectar(pantalla)
-        Bitacora.compartido.anotar("Proyector conectado: \(Int(pantalla.nativeBounds.width))×\(Int(pantalla.nativeBounds.height)).")
+        Bitacora.compartido.anotar("Projector connected: \(Int(pantalla.nativeBounds.width))×\(Int(pantalla.nativeBounds.height)).")
         registro.info("proyector conectado: \(Int(pantalla.nativeBounds.width), privacy: .public)x\(Int(pantalla.nativeBounds.height), privacy: .public)")
     }
 
@@ -39,7 +39,7 @@ final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
         window = nil
         UIApplication.shared.isIdleTimerDisabled = false
         EstadoSalida.compartido.desconectar()
-        Bitacora.compartido.anotar("Proyector desconectado.")
+        Bitacora.compartido.anotar("Projector disconnected.")
         registro.info("proyector desconectado")
     }
 }
@@ -71,7 +71,7 @@ final class EstadoSalida {
             modoActual: Self.texto(p.currentMode),
             modoPreferido: Self.texto(p.preferredMode),
             modos: p.availableModes.map { Self.texto($0) },
-            overscan: p.overscanCompensation == UIScreen.OverscanCompensation.none ? "apagada" : "encendida"
+            overscan: p.overscanCompensation == UIScreen.OverscanCompensation.none ? "off" : "on"
         )
     }
 

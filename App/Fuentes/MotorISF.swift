@@ -50,7 +50,7 @@ private actor Compilador {
             } catch let e as ErrorDeShader {
                 let vertice = e.etapa == "vértice"
                 let archivos = vertice ? glsl.archivosVertice : glsl.archivosFragmento
-                throw Falla((vertice ? "En el vértice: " : "") + explicarError(e.registro, archivos: archivos))
+                throw Falla((vertice ? "In the vertex shader: " : "") + explicarError(e.registro, archivos: archivos))
             }
             let v = try gpu.valor.makeLibrary(source: s.vertice.codigo, options: nil)
             let fr = try gpu.valor.makeLibrary(source: s.fragmento.codigo, options: nil)
@@ -342,7 +342,7 @@ final class MotorISF {
         do {
             fuentes = try Self.fuentes(ruta)
         } catch {
-            errores[ruta] = "No se pudo leer: \(error.localizedDescription)"
+            errores[ruta] = "Couldn't read: \(error.localizedDescription)"
             fallidos[ruta] = clave
             return nil
         }

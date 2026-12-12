@@ -127,7 +127,7 @@ final class ReproductorDeAudio {
             return true
         } catch {
             registro.error("no arrancó la salida de audio: \(error.localizedDescription, privacy: .public)")
-            Bitacora.compartido.anotar("No se pudo reproducir el audio de la timeline: \(error.localizedDescription)")
+            Bitacora.compartido.anotar("Couldn't play the timeline audio: \(error.localizedDescription)")
             return false
         }
     }

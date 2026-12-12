@@ -8,8 +8,8 @@ struct SeccionDeTempo: View {
 
     var body: some View {
         let show = proyecto.show
-        Section("Tempo y osciladores") {
-            Aprendible(.tempo, "Tempo (con una perilla, de 40 a 200)") {
+        Section("Tempo & Oscillators") {
+            Aprendible(.tempo, "Tempo (knob, 40 to 200)") {
                 Stepper(value: Binding(get: { show.tempo }, set: { proyecto.ponerTempo($0) }), in: 20...300, step: 1) {
                     LabeledContent("Tempo", value: "\(show.tempo.formatted(.number.precision(.fractionLength(0...1)))) BPM")
                 }
@@ -22,15 +22,15 @@ struct SeccionDeTempo: View {
                 }
             }
             if let r = proyecto.relojDe {
-                Text("Siguiendo el reloj MIDI de \(r).").foregroundStyle(.secondary)
+                Text("Following MIDI clock from \(r).").foregroundStyle(.secondary)
             }
             ForEach(show.osciladores) { o in
                 RenglonDeOscilador(oscilador: o)
                     .swipeActions {
-                        Button("Borrar", role: .destructive) { proyecto.borrarOscilador(o.id) }
+                        Button("Delete", role: .destructive) { proyecto.borrarOscilador(o.id) }
                     }
             }
-            Button("Nuevo oscilador", systemImage: "waveform.path") {
+            Button("New Oscillator", systemImage: "waveform.path") {
                 proyecto.cambiarShow { $0.nuevoOscilador() }
             }
         }
@@ -56,45 +56,45 @@ private struct RenglonDeOscilador: View {
     private let proyecto = Proyecto.compartido
     private static let vueltas: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
     private static let formas: [(FormaDeOnda, String)] = [
-        (.seno, "Seno"), (.triangulo, "Triángulo"), (.sierra, "Sierra"), (.cuadrada, "Cuadrada"), (.azar, "Azar"),
+        (.seno, "Sine"), (.triangulo, "Triangle"), (.sierra, "Saw"), (.cuadrada, "Square"), (.azar, "Random"),
     ]
 
     var body: some View {
         let o = oscilador
         VStack(alignment: .leading, spacing: 8) {
-            Aprendible(.oscilador(o.id), "Prender o apagar \(o.nombre)") {
+            Aprendible(.oscilador(o.id), "Turn \(o.nombre) On/Off") {
                 Toggle(o.nombre, isOn: campo(\.encendido))
             }
             HStack {
-                Text(o.destino.map(nombreDeAccion) ?? "Sin destino")
+                Text(o.destino.map(nombreDeAccion) ?? "No Target")
                     .foregroundStyle(o.destino == nil ? .secondary : .primary)
                 Spacer()
-                Button(proyecto.destinoDe == o.id ? "Toca la opacidad o un control…" : "Elegir destino") {
+                Button(proyecto.destinoDe == o.id ? "Tap an opacity or a control…" : "Choose Target") {
                     proyecto.aprendiendoMIDI = false
                     proyecto.destinoDe = proyecto.destinoDe == o.id ? nil : o.id
                 }
                 .buttonStyle(.bordered)
                 .tint(proyecto.destinoDe == o.id ? Marca.cian : nil)
             }
-            Picker("Forma", selection: campo(\.forma)) {
+            Picker("Shape", selection: campo(\.forma)) {
                 ForEach(Self.formas, id: \.0) { Text($0.1).tag($0.0) }
             }
             .pickerStyle(.segmented)
-            Toggle("Al tempo", isOn: campo(\.alTempo))
+            Toggle("Sync to Tempo", isOn: campo(\.alTempo))
             if o.alTempo {
-                Picker("Una vuelta cada", selection: campo(\.periodo)) {
+                Picker("One cycle every", selection: campo(\.periodo)) {
                     ForEach(Self.vueltas, id: \.self) { v in
-                        Text(v == 1 ? "1 tiempo" : "\(v.formatted()) tiempos").tag(v)
+                        Text(v == 1 ? "1 beat" : "\(v.formatted()) beats").tag(v)
                     }
                 }
             } else {
                 Stepper(value: campo(\.periodo), in: 0.5...600, step: 0.5) {
-                    LabeledContent("Una vuelta cada", value: "\(o.periodo.formatted()) s")
+                    LabeledContent("One cycle every", value: "\(o.periodo.formatted()) s")
                 }
             }
-            deslizador("Fase", \.fase)
-            deslizador("Desde", \.desde)
-            deslizador("Hasta", \.hasta)
+            deslizador("Phase", \.fase)
+            deslizador("From", \.desde)
+            deslizador("To", \.hasta)
         }
         .padding(.vertical, 4)
     }

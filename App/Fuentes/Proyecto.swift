@@ -20,8 +20,8 @@ nonisolated enum ModoDeSalida: String, Codable, CaseIterable, Sendable {
 
     var nombre: String {
         switch self {
-        case .patron: "Patrón de prueba"
-        case .mapeo: "Mapeo"
+        case .patron: "Test pattern"
+        case .mapeo: "Mapping"
         }
     }
 }
@@ -29,8 +29,8 @@ nonisolated enum ModoDeSalida: String, Codable, CaseIterable, Sendable {
 extension Contenido {
     var nombre: String {
         switch self {
-        case .alineacion: "Rejilla de alineación"
-        case .blanco: "Blanco"
+        case .alineacion: "Alignment grid"
+        case .blanco: "White"
         case .generador(let g): g.nombre
         case .imagen(let a), .video(let a): a
         case .shader(let ruta): nombreDeShader(ruta)
@@ -66,12 +66,12 @@ struct ShaderIncluido: Hashable {
 extension Generador {
     var nombre: String {
         switch self {
-        case .ondas: "Ondas de color"
-        case .franjas: "Franjas"
-        case .arcoiris: "Arcoíris"
-        case .ruido: "Ruido"
-        case .anillos: "Anillos"
-        case .respiracion: "Respiración"
+        case .ondas: "Color waves"
+        case .franjas: "Stripes"
+        case .arcoiris: "Rainbow"
+        case .ruido: "Noise"
+        case .anillos: "Rings"
+        case .respiracion: "Breathing"
         }
     }
 }
@@ -80,9 +80,9 @@ extension Mezcla {
     var nombre: String {
         switch self {
         case .normal: "Normal"
-        case .suma: "Suma"
-        case .pantalla: "Pantalla"
-        case .multiplicar: "Multiplicar"
+        case .suma: "Add"
+        case .pantalla: "Screen"
+        case .multiplicar: "Multiply"
         }
     }
 }
@@ -358,8 +358,8 @@ final class Proyecto {
         guard !guardadoFallando else { return }
         guardadoFallando = true
         let libre = Bitacora.espacioLibre().map(Bitacora.megas) ?? "?"
-        falla = "No se pudo guardar (quedan \(libre) libres en el iPad). Lo último que cambiaste se pierde si la app se cierra. \(error.localizedDescription)"
-        Bitacora.compartido.anotar("No se pudo guardar: \(error.localizedDescription) Espacio libre: \(libre).")
+        falla = "Couldn't save (\(libre) free on the iPad). Your latest changes will be lost if the app closes. \(error.localizedDescription)"
+        Bitacora.compartido.anotar("Couldn't save: \(error.localizedDescription) Free space: \(libre).")
     }
 
     // MARK: Cambios con deshacer
@@ -515,7 +515,7 @@ final class Proyecto {
             defer { conversion = nil }
             do {
                 guard let sesion = AVAssetExportSession(asset: AVURLAsset(url: origen), presetName: preset) else {
-                    throw Falla("Este iPad no tiene cómo convertirlo.")
+                    throw Falla("This iPad can't convert it.")
                 }
                 try? FileManager.default.removeItem(at: destino)
                 let vigia = Task { @MainActor in
@@ -537,7 +537,7 @@ final class Proyecto {
                 guardar()
             } catch {
                 try? FileManager.default.removeItem(at: destino)
-                falla = "No se pudo convertir \(nombre): \(error.localizedDescription)"
+                falla = "Couldn't convert \(nombre): \(error.localizedDescription)"
             }
         }
     }
@@ -573,7 +573,7 @@ final class Proyecto {
     /// Vuelve al mapeo de esa versión, escalado al proyector de ahora. Es un paso de deshacer como cualquier otro.
     func volverA(_ version: URL) {
         guard var v = Self.leerVersion(version) else {
-            falla = "No se pudo leer esa versión."
+            falla = "Couldn't read that version."
             return
         }
         v.escalar(a: mapeo.lienzo)
@@ -609,7 +609,7 @@ final class Proyecto {
         // Primero se revisa que se entienda y se copia entero; hasta entonces el de ahora no se toca.
         guard let datos = try? Data(contentsOf: url.appending(path: "mapeo.json")),
               (try? JSONDecoder().decode(Guardado.self, from: datos)) != nil
-        else { throw Falla("Eso no es un show de Mapiko, o es de una versión más nueva de la app.") }
+        else { throw Falla("That isn't a Mapiko show, or it's from a newer version of the app.") }
         let fm = FileManager.default
         let entrando = URL.documentsDirectory.appending(path: ".entrando.mapiko", directoryHint: .isDirectory)
         try? fm.removeItem(at: entrando)
@@ -765,7 +765,7 @@ final class Proyecto {
         let fs = dentro.filter { $0.lowercased().hasSuffix(".fs") }.sorted()
         guard !fs.isEmpty else {
             try? fm.removeItem(at: destino)
-            throw Falla("En \(nombre) no hay ningún archivo .fs: un shader ISF o un Material de MadMapper lleva uno.")
+            throw Falla("There's no .fs file in \(nombre): an ISF shader or a MadMapper Material always has one.")
         }
         return fs.map { "shaders/\(nombre)/\($0)" }
     }
@@ -846,10 +846,10 @@ final class Proyecto {
             if let s = show.cueAnterior { irA(s.id) }
         case .apagon:
             apagon.toggle()
-            Bitacora.compartido.anotar(apagon ? "Apagón." : "Se quitó el apagón.")
+            Bitacora.compartido.anotar(apagon ? "Blackout." : "Blackout off.")
         case .congelar:
             congelado.toggle()
-            Bitacora.compartido.anotar(congelado ? "Congelado." : "Se soltó el congelado.")
+            Bitacora.compartido.anotar(congelado ? "Frozen." : "Unfrozen.")
         case .cue(let id):
             irA(id)
         case .opacidad(let id):
@@ -939,7 +939,7 @@ final class Proyecto {
     func recibir(_ t: TiempoMIDI, hora: Double, aparato: String?) {
         switch t {
         case .pulso:
-            let de = aparato ?? "un controlador"
+            let de = aparato ?? "a controller"
             if relojDe != de { relojDe = de }
             ultimoPulso = hora
             pulsosDelReloj += 1
@@ -1021,10 +1021,10 @@ final class Proyecto {
             ancla = (r.t, ahora)
             if !r.sigue { reproduciendo = false }
             sonar()
-            if let m = r.marcador { Bitacora.compartido.anotar("Timeline \(tl.nombre), marcador \(m.nombre).") }
+            if let m = r.marcador { Bitacora.compartido.anotar("Timeline \(tl.nombre), marker \(m.nombre).") }
             if !r.sigue {
                 cambiarShow { $0.posicion = r.t }
-                Bitacora.compartido.anotar("Timeline \(tl.nombre) detenida en \(Self.tiempo(r.t)).")
+                Bitacora.compartido.anotar("Timeline \(tl.nombre) stopped at \(Self.tiempo(r.t)).")
             }
         }
         // Con una timeline abierta, ella manda los cues.
@@ -1089,7 +1089,7 @@ final class Proyecto {
         ancla = (t, CACurrentMediaTime())
         reproduciendo = true
         sonar()
-        Bitacora.compartido.anotar("Timeline \(tl.nombre) reproduce desde \(Self.tiempo(t)).")
+        Bitacora.compartido.anotar("Timeline \(tl.nombre) playing from \(Self.tiempo(t)).")
     }
 
     func pausar() {
@@ -1115,7 +1115,7 @@ final class Proyecto {
     /// Pone el archivo de audio en la aguja de la timeline abierta.
     func ponerAudio(_ nombre: String) {
         guard let d = ReproductorDeAudio.duracion(Self.carpetaDeMedios.appending(path: nombre)) else {
-            falla = "No se pudo leer el audio \(nombre)."
+            falla = "Couldn't read the audio file \(nombre)."
             return
         }
         let t = posicion()

@@ -21,7 +21,7 @@ final class Vigilante {
             MainActor.assumeIsolated {
                 let t = ProcessInfo.processInfo.thermalState
                 Vigilante.compartido.termico = t
-                Bitacora.compartido.anotar("Calor: \(Vigilante.nombre(t)).")
+                Bitacora.compartido.anotar("Heat: \(Vigilante.nombre(t)).")
             }
         })
         avisos.append(centro.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
@@ -46,8 +46,8 @@ final class Vigilante {
     /// Qué está haciendo ahora, para el panel; vacío si nada.
     var medidas: String {
         switch termico {
-        case .serious: "Calor serio: la vista previa del iPad está en pausa y los shaders van a 3/4 de resolución."
-        case .critical: "Calor crítico: la vista previa del iPad está en pausa y los shaders van a la mitad de resolución. Dale aire al iPad."
+        case .serious: "Serious heat: the iPad preview is paused and shaders run at 3/4 resolution."
+        case .critical: "Critical heat: the iPad preview is paused and shaders run at half resolution. Give the iPad some air."
         default: ""
         }
     }
@@ -55,16 +55,16 @@ final class Vigilante {
     private func liberar() {
         avisosDeMemoria += 1
         Motor.compartido?.liberar(dejando: Proyecto.compartido.mapeo)
-        Bitacora.compartido.anotar("iOS avisó que falta memoria; se soltó lo que no se usaba. Quedan \(Bitacora.megas(Int64(os_proc_available_memory()))).")
+        Bitacora.compartido.anotar("iOS warned that memory is low; unused resources were released. \(Bitacora.megas(Int64(os_proc_available_memory()))) left.")
     }
 
     static func nombre(_ t: ProcessInfo.ThermalState) -> String {
         switch t {
         case .nominal: "normal"
-        case .fair: "tibio"
-        case .serious: "serio"
-        case .critical: "crítico"
-        @unknown default: "desconocido"
+        case .fair: "warm"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "unknown"
         }
     }
 }

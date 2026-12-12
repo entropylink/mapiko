@@ -59,19 +59,19 @@ struct EditorDeTimeline: View {
     private func barra(_ tl: Timeline) -> some View {
         HStack(spacing: 16) {
             Button { proyecto.abrirTimeline(nil) } label: { Image(systemName: "xmark.circle.fill") }
-                .accessibilityLabel("Cerrar la timeline")
+                .accessibilityLabel("Close Timeline")
             Text(tl.nombre).font(.headline).lineLimit(1)
             // Con "Aprender MIDI", tocarlos los elige para asignarles un control.
             Button { proyecto.tocar(.alPrincipio) } label: { Image(systemName: "backward.end.fill") }
-                .accessibilityLabel("Al principio")
+                .accessibilityLabel("Go to Start")
                 .background(eligiendo(.alPrincipio))
             Button { proyecto.tocar(.reproducir) } label: {
                 Image(systemName: proyecto.reproduciendo ? "pause.fill" : "play.fill")
             }
-            .accessibilityLabel(proyecto.reproduciendo ? "Pausa" : "Reproducir")
+            .accessibilityLabel(proyecto.reproduciendo ? "Pause" : "Play")
             .background(eligiendo(.reproducir))
             Button { proyecto.tocar(.grabar) } label: {
-                Label("Grabar", systemImage: proyecto.grabando ? "record.circle.fill" : "record.circle")
+                Label("Record", systemImage: proyecto.grabando ? "record.circle.fill" : "record.circle")
             }
             .foregroundStyle(proyecto.grabando ? Color.red : Marca.lima)
             .background(eligiendo(.grabar))
@@ -80,7 +80,7 @@ struct EditorDeTimeline: View {
                     .monospacedDigit()
             }
             Spacer()
-            Button("Marcador", systemImage: "flag") {
+            Button("Marker", systemImage: "flag") {
                 let t = proyecto.posicion()
                 var id = 0
                 proyecto.cambiarTimeline { id = $0.agregarMarcador(en: t) }
@@ -94,7 +94,7 @@ struct EditorDeTimeline: View {
                     }
                 }
             } label: {
-                Label("Poner cue", systemImage: "square.stack")
+                Label("Add Cue", systemImage: "square.stack")
             }
             .disabled(proyecto.show.cues.isEmpty)
             Menu {
@@ -102,7 +102,7 @@ struct EditorDeTimeline: View {
                     Button(a) { proyecto.ponerAudio(a) }
                 }
             } label: {
-                Label("Poner audio", systemImage: "waveform")
+                Label("Add Audio", systemImage: "waveform")
             }
             .disabled(proyecto.audios.isEmpty)
             Menu {
@@ -110,12 +110,12 @@ struct EditorDeTimeline: View {
                     Button(Proyecto.tiempo(s)) { proyecto.cambiarTimeline { $0.duracion = s } }
                 }
             } label: {
-                Label("Dura \(Proyecto.tiempo(tl.duracion))", systemImage: "timer")
+                Label("Length \(Proyecto.tiempo(tl.duracion))", systemImage: "timer")
             }
             Button { escala = max(escala / 1.5, 1) } label: { Image(systemName: "minus.magnifyingglass") }
-                .accessibilityLabel("Alejar")
+                .accessibilityLabel("Zoom Out")
             Button { escala = min(escala * 1.5, 400) } label: { Image(systemName: "plus.magnifyingglass") }
-                .accessibilityLabel("Acercar")
+                .accessibilityLabel("Zoom In")
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -130,14 +130,14 @@ struct EditorDeTimeline: View {
 
     private func nombres(_ tl: Timeline) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Marcadores").font(.caption).foregroundStyle(.secondary).frame(height: regla)
+            Text("Markers").font(.caption).foregroundStyle(.secondary).frame(height: regla)
             Text("Cues").font(.caption).frame(height: alto)
             ForEach(tl.audios) { a in
                 Menu {
-                    Button(a.silenciada ? "Activar" : "Silenciar", systemImage: a.silenciada ? "speaker.wave.2" : "speaker.slash") {
+                    Button(a.silenciada ? "Unmute" : "Mute", systemImage: a.silenciada ? "speaker.wave.2" : "speaker.slash") {
                         cambiarAudio(a.id) { $0.silenciada.toggle() }
                     }
-                    Button("Quitar el audio", systemImage: "trash", role: .destructive) {
+                    Button("Remove Audio", systemImage: "trash", role: .destructive) {
                         elegido = nil
                         proyecto.cambiarTimeline { $0.audios.removeAll { $0.id == a.id } }
                     }
@@ -152,12 +152,12 @@ struct EditorDeTimeline: View {
             }
             ForEach(tl.pistas) { p in
                 Menu {
-                    Button(p.silenciada ? "Activar" : "Silenciar", systemImage: p.silenciada ? "speaker.wave.2" : "speaker.slash") {
+                    Button(p.silenciada ? "Unmute" : "Mute", systemImage: p.silenciada ? "speaker.wave.2" : "speaker.slash") {
                         proyecto.cambiarTimeline { tl in
                             if let i = tl.indice(pista: p.id) { tl.pistas[i].silenciada.toggle() }
                         }
                     }
-                    Button("Borrar la pista", systemImage: "trash", role: .destructive) {
+                    Button("Delete Track", systemImage: "trash", role: .destructive) {
                         elegido = nil
                         proyecto.cambiarTimeline { $0.pistas.removeAll { $0.id == p.id } }
                     }
@@ -171,7 +171,7 @@ struct EditorDeTimeline: View {
                 .frame(height: alto)
             }
             if tl.pistas.isEmpty {
-                Text("Activa Grabar y mueve una opacidad o un control de un shader.")
+                Text("Turn on Record and move an opacity or a shader control.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(height: alto * 2)
@@ -182,14 +182,14 @@ struct EditorDeTimeline: View {
 
     private func nombre(_ p: Pista) -> String {
         let capa = proyecto.mapeo.capa(p.destino.capa)
-        let superficie = capa?.nombre ?? "Superficie borrada"
+        let superficie = capa?.nombre ?? "Deleted surface"
         switch p.destino {
         case .opacidad:
-            return "\(superficie) · opacidad"
+            return "\(superficie) · opacity"
         case .parametro(_, let n, let k):
             return "\(superficie) · \(n)\(componente(capa?.parametros[n]?.count, k))"
         case .efecto(_, let n, let k):
-            return "\(superficie) · efecto \(n)\(componente(capa?.parametrosDelEfecto[n]?.count, k))"
+            return "\(superficie) · effect \(n)\(componente(capa?.parametrosDelEfecto[n]?.count, k))"
         }
     }
 
@@ -448,11 +448,11 @@ struct EditorDeTimeline: View {
                         ForEach(proyecto.show.cues) { Text($0.nombre).tag($0.id) }
                     }
                     .pickerStyle(.menu)
-                    Text("entra en \(Proyecto.tiempo(c.t))").monospacedDigit()
-                    Text("El fundido es el del cue.").foregroundStyle(.secondary)
+                    Text("starts at \(Proyecto.tiempo(c.t))").monospacedDigit()
+                    Text("Uses the cue's own fade.").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Aguja aquí") { proyecto.buscar(c.t) }
-                    Button("Quitar", systemImage: "trash", role: .destructive) {
+                    Button("Playhead Here") { proyecto.buscar(c.t) }
+                    Button("Remove", systemImage: "trash", role: .destructive) {
                         elegido = nil
                         proyecto.cambiarTimeline { $0.quitarCue(i) }
                     }
@@ -462,16 +462,16 @@ struct EditorDeTimeline: View {
             if let a = tl.audios.first(where: { $0.id == id }) {
                 HStack(spacing: 12) {
                     Label(a.archivo, systemImage: "waveform").font(.caption).lineLimit(1)
-                    Text("empieza en \(Proyecto.tiempo(a.inicio))").monospacedDigit()
-                    deslizador("Volumen", a.volumen, 0...1) { v in cambiarAudio(id) { $0.volumen = v } }
+                    Text("starts at \(Proyecto.tiempo(a.inicio))").monospacedDigit()
+                    deslizador("Volume", a.volumen, 0...1) { v in cambiarAudio(id) { $0.volumen = v } }
                     ForEach(0..<4, id: \.self) { i in
-                        deslizador(["Graves", "Medios bajos", "Medios altos", "Agudos"][i], a.eq[i], -12...12) { v in
+                        deslizador(["Low", "Low Mid", "High Mid", "High"][i], a.eq[i], -12...12) { v in
                             cambiarAudio(id) { $0.eq[i] = v }
                         }
                     }
                     Spacer()
-                    Button("Aguja aquí") { proyecto.buscar(a.inicio) }
-                    Button("Quitar", systemImage: "trash", role: .destructive) {
+                    Button("Playhead Here") { proyecto.buscar(a.inicio) }
+                    Button("Remove", systemImage: "trash", role: .destructive) {
                         elegido = nil
                         proyecto.cambiarTimeline { $0.audios.removeAll { $0.id == id } }
                     }
@@ -480,27 +480,27 @@ struct EditorDeTimeline: View {
         case .marcador(let id):
             if let m = tl.marcadores.first(where: { $0.id == id }) {
                 HStack(spacing: 12) {
-                    TextField("Nombre", text: Binding(get: { m.nombre }, set: { v in cambiarMarcador(id) { $0.nombre = String(v.prefix(30)) } }))
+                    TextField("Name", text: Binding(get: { m.nombre }, set: { v in cambiarMarcador(id) { $0.nombre = String(v.prefix(30)) } }))
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 160)
-                    Picker("Al llegar", selection: Binding(get: { m.accion }, set: { v in cambiarMarcador(id) { $0.accion = v } })) {
-                        Text("Sigue").tag(AccionDeMarcador.seguir)
-                        Text("Pausa hasta el GO").tag(AccionDeMarcador.pausa)
-                        Text("Bucle al marcador anterior").tag(AccionDeMarcador.bucle)
+                    Picker("On Arrival", selection: Binding(get: { m.accion }, set: { v in cambiarMarcador(id) { $0.accion = v } })) {
+                        Text("Continue").tag(AccionDeMarcador.seguir)
+                        Text("Pause Until GO").tag(AccionDeMarcador.pausa)
+                        Text("Loop to Previous Marker").tag(AccionDeMarcador.bucle)
                         ForEach(tl.marcadores.filter { $0.id != id }) { o in
-                            Text("Ir a \(o.nombre)").tag(AccionDeMarcador.irA(o.id))
+                            Text("Go to \(o.nombre)").tag(AccionDeMarcador.irA(o.id))
                         }
                     }
                     .pickerStyle(.menu)
                     Text(Proyecto.tiempo(m.t)).monospacedDigit()
                     Spacer()
-                    Button("Ir") { proyecto.tocar(.marcador(timeline: tl.id, id: m.id)) }
+                    Button("Go") { proyecto.tocar(.marcador(timeline: tl.id, id: m.id)) }
                         .background(eligiendo(.marcador(timeline: tl.id, id: m.id)))
-                    Button("Ir y reproducir") {
+                    Button("Go and Play") {
                         proyecto.buscar(m.t)
                         proyecto.reproducir()
                     }
-                    Button("Borrar", systemImage: "trash", role: .destructive) {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
                         elegido = nil
                         proyecto.cambiarTimeline { $0.borrarMarcador(id) }
                     }
@@ -514,16 +514,16 @@ struct EditorDeTimeline: View {
         return HStack(spacing: 12) {
             Text(nombre(p)).font(.caption).lineLimit(1)
             Text(Proyecto.tiempo(k.t)).monospacedDigit()
-            TextField("Valor", value: Binding(get: { k.valor }, set: { v in cambiarKeyframe(p.id, i) { $0.valor = v } }),
+            TextField("Value", value: Binding(get: { k.valor }, set: { v in cambiarKeyframe(p.id, i) { $0.valor = v } }),
                       format: .number.precision(.fractionLength(0...3)))
                 .textFieldStyle(.roundedBorder)
                 .keyboardType(.decimalPad)
                 .frame(width: 80)
-            Picker("Hacia el siguiente", selection: Binding(get: { k.interpolacion }, set: { v in cambiarKeyframe(p.id, i) { $0.interpolacion = v } })) {
-                Text("Corte").tag(Interpolacion.ninguna)
-                Text("Lineal").tag(Interpolacion.lineal)
+            Picker("To Next", selection: Binding(get: { k.interpolacion }, set: { v in cambiarKeyframe(p.id, i) { $0.interpolacion = v } })) {
+                Text("Cut").tag(Interpolacion.ninguna)
+                Text("Linear").tag(Interpolacion.lineal)
                 Text("Bezier").tag(Interpolacion.bezier)
-                Text("Curva").tag(Interpolacion.curva)
+                Text("Curve").tag(Interpolacion.curva)
             }
             .pickerStyle(.segmented)
             .frame(width: 280)
@@ -532,15 +532,15 @@ struct EditorDeTimeline: View {
                 let dt = b.t - k.t
                 let dv = b.valor - k.valor
                 // Asa recta: apunta al otro keyframe, así ese lado no frena.
-                Menu("Forma") {
-                    Button("Suave al salir y al llegar") { asas(p.id, i, nil, nil) }
-                    Button("Suave solo al salir") { asas(p.id, i, nil, Asa(dt: -dt / 3, dv: -dv / 3)) }
-                    Button("Suave solo al llegar") { asas(p.id, i, Asa(dt: dt / 3, dv: dv / 3), nil) }
+                Menu("Shape") {
+                    Button("Ease In and Out") { asas(p.id, i, nil, nil) }
+                    Button("Ease Out Only") { asas(p.id, i, nil, Asa(dt: -dt / 3, dv: -dv / 3)) }
+                    Button("Ease In Only") { asas(p.id, i, Asa(dt: dt / 3, dv: dv / 3), nil) }
                 }
             }
             Spacer()
-            Button("Aguja aquí") { proyecto.buscar(k.t) }
-            Button("Borrar", systemImage: "trash", role: .destructive) {
+            Button("Playhead Here") { proyecto.buscar(k.t) }
+            Button("Delete", systemImage: "trash", role: .destructive) {
                 elegido = nil
                 proyecto.cambiarTimeline { tl in
                     if let n = tl.indice(pista: p.id) { tl.pistas[n].borrar(i) }
@@ -605,21 +605,21 @@ struct SeccionDeTimelines: View {
                 }
                 .listRowBackground(show.abierta == tl.id ? Marca.elegido : nil)
                 .contextMenu {
-                    Button("Renombrar…", systemImage: "pencil") {
+                    Button("Rename…", systemImage: "pencil") {
                         nombre = tl.nombre
                         renombrando = tl.id
                     }
-                    Button("Borrar", systemImage: "trash", role: .destructive) { proyecto.borrarTimeline(tl.id) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { proyecto.borrarTimeline(tl.id) }
                 }
             }
-            Button("Timeline nueva", systemImage: "plus") { proyecto.nuevaTimeline() }
-            Text("Una timeline anima la opacidad y los controles de los shaders, pone cues a su hora y tiene marcadores que pausan, repiten o saltan. Con una timeline abierta, GO la reproduce. Lo que tiene pista lo manda la timeline: para cambiarlo, graba.")
+            Button("New Timeline", systemImage: "plus") { proyecto.nuevaTimeline() }
+            Text("A timeline animates opacity and shader controls, fires cues on time and has markers that pause, loop or jump. With a timeline open, GO plays it. Anything with a track is driven by the timeline: to change it, record.")
                 .foregroundStyle(.secondary)
         }
-        .alert("Nombre de la timeline", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
-            TextField("Nombre", text: $nombre)
-            Button("Cancelar", role: .cancel) {}
-            Button("Listo") {
+        .alert("Timeline Name", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+            TextField("Name", text: $nombre)
+            Button("Cancel", role: .cancel) {}
+            Button("Done") {
                 let n = nombre.trimmingCharacters(in: .whitespaces)
                 if let id = renombrando, !n.isEmpty {
                     proyecto.cambiarShow { s in

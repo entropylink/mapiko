@@ -65,7 +65,7 @@ public func traducirAMetal(vertice: String, fragmento: String) throws -> ShaderM
         e.messages = reglas
         e.resource = glslang_default_resource()
         entradas.append(e)
-        guard let s = glslang_shader_create(&e) else { throw ErrorDeShader(etapa: nombre(etapa), registro: "glslang no arrancó") }
+        guard let s = glslang_shader_create(&e) else { throw ErrorDeShader(etapa: nombre(etapa), registro: "glslang failed to start") }
         shaders.append(s)
         glslang_shader_set_options(s, Int32(GLSLANG_SHADER_AUTO_MAP_BINDINGS.rawValue | GLSLANG_SHADER_AUTO_MAP_LOCATIONS.rawValue
                                             | GLSLANG_SHADER_VULKAN_RULES_RELAXED.rawValue))
@@ -106,7 +106,7 @@ private func nombre(_ etapa: glslang_stage_t) -> String {
 /// SPIR-V a MSL 2.4 para iOS, y lo que hay que saber para llenar sus uniforms y texturas.
 private func aMSL(_ palabras: [UInt32], etapa: String, modelo: SpvExecutionModel) throws -> EtapaMetal {
     var ctx: spvc_context?
-    guard spvc_context_create(&ctx) == SPVC_SUCCESS, let ctx else { throw ErrorDeShader(etapa: etapa, registro: "SPIRV-Cross no arrancó") }
+    guard spvc_context_create(&ctx) == SPVC_SUCCESS, let ctx else { throw ErrorDeShader(etapa: etapa, registro: "SPIRV-Cross failed to start") }
     defer { spvc_context_destroy(ctx) }
     func fallo() -> ErrorDeShader { ErrorDeShader(etapa: etapa, registro: String(cString: spvc_context_get_last_error_string(ctx))) }
 

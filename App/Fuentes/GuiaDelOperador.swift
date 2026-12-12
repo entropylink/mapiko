@@ -19,47 +19,47 @@ struct GuiaDelOperador: View {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 List {
                     Section {
-                        paso("Proyector conectado", salida.info != nil,
-                             "Conecta el adaptador. Si el proyector enseña la pantalla del iPad, activa la duplicación en Ajustes > Pantalla y brillo.")
-                        paso("Cargador conectado", [UIDevice.BatteryState.charging, .full].contains(UIDevice.current.batteryState),
-                             "Un show con proyector y shaders gasta la batería en poco tiempo.")
-                        paso("Espacio libre", (Bitacora.espacioLibre() ?? 0) >= 2 << 30,
-                             "Quedan \(Bitacora.espacioLibre().map(Bitacora.megas) ?? "?"). Con menos de 2 GB, el guardado y los videos convertidos pueden fallar: borra algo o pasa los medios al SSD.")
-                        paso("Temperatura normal", vigilante.termico == .nominal || vigilante.termico == .fair,
-                             "Con calor, Mapiko pausa la vista previa y baja la resolución de los shaders. Dale aire al iPad y quítale la funda.")
+                        paso("Projector connected", salida.info != nil,
+                             "Connect the adapter. If the projector shows the iPad screen, turn on mirroring in Settings > Display & Brightness.")
+                        paso("Charger connected", [UIDevice.BatteryState.charging, .full].contains(UIDevice.current.batteryState),
+                             "A show with a projector and shaders drains the battery quickly.")
+                        paso("Free space", (Bitacora.espacioLibre() ?? 0) >= 2 << 30,
+                             "\(Bitacora.espacioLibre().map(Bitacora.megas) ?? "?") left. With less than 2 GB, saving and converted videos may fail: delete something or move your media to the SSD.")
+                        paso("Normal temperature", vigilante.termico == .nominal || vigilante.termico == .fair,
+                             "When hot, Mapiko pauses the preview and lowers shader resolution. Give the iPad some air and take off its case.")
                         if !proyecto.show.midi.isEmpty {
-                            paso("Controlador MIDI conectado", midi.fuentes > 0,
-                                 "Hay controles MIDI asignados pero no hay ningún controlador conectado.")
+                            paso("MIDI controller connected", midi.fuentes > 0,
+                                 "MIDI controls are assigned, but no controller is connected.")
                         }
                         if audio.encendida {
-                            paso("Audio con permiso", !audio.sinPermiso && audio.falla == nil,
-                                 audio.sinPermiso ? "Dale permiso del micrófono en Ajustes > Apps > Mapiko." : (audio.falla ?? ""))
+                            paso("Audio permission granted", !audio.sinPermiso && audio.falla == nil,
+                                 audio.sinPermiso ? "Allow microphone access in Settings > Apps > Mapiko." : (audio.falla ?? ""))
                         }
                     } header: {
-                        Text("Mapiko lo revisa")
+                        Text("Mapiko checks")
                     }
                     Section {
-                        paso("Acceso guiado", UIAccessibility.isGuidedAccessEnabled,
-                             "Deja el iPad dentro de Mapiko: nadie sale por accidente a otra app. Actívalo en Ajustes > Accesibilidad > Acceso guiado y empiézalo apretando tres veces el botón de arriba.")
-                        recordatorio("No molestar", "bell.slash",
-                                     "Desde el Centro de control, activa No molestar (o una Concentración): una llamada o un aviso no deben tapar nada. Las notificaciones no salen en el proyector, pero sí en el iPad.")
-                        recordatorio("Bloqueo automático en Nunca", "lock.open",
-                                     "Ajustes > Pantalla y brillo > Bloqueo automático > Nunca. Mapiko no deja que se bloquee mientras hay proyector o está en modo show, pero si se desconecta el cable el iPad volvería a bloquearse.")
-                        recordatorio("Prueba el show completo", "checkmark.seal",
-                                     "Corre todos los cues una vez en el lugar, con el proyector y el controlador, antes de que llegue el público.")
+                        paso("Guided Access", UIAccessibility.isGuidedAccessEnabled,
+                             "Keeps the iPad inside Mapiko so no one leaves for another app by accident. Turn it on in Settings > Accessibility > Guided Access and start it by triple-clicking the top button.")
+                        recordatorio("Do Not Disturb", "bell.slash",
+                                     "From Control Center, turn on Do Not Disturb (or a Focus) so a call or alert doesn't cover anything. Notifications don't appear on the projector, but they do on the iPad.")
+                        recordatorio("Auto-Lock set to Never", "lock.open",
+                                     "Settings > Display & Brightness > Auto-Lock > Never. Mapiko keeps the iPad from locking while a projector is connected or in show mode, but if the cable comes loose it could lock again.")
+                        recordatorio("Run through the whole show", "checkmark.seal",
+                                     "Run every cue once at the venue, with the projector and controller, before the audience arrives.")
                     } header: {
-                        Text("Lo haces tú")
+                        Text("Your turn")
                     }
                 }
             }
-            .navigationTitle("Antes del show")
+            .navigationTitle("Before the Show")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { alTerminar(false) }
+                    Button("Cancel") { alTerminar(false) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Entrar a modo show") { alTerminar(true) }
+                    Button("Enter Show Mode") { alTerminar(true) }
                 }
             }
         }
@@ -101,26 +101,26 @@ struct SeccionDeAudio: View {
         let ganancia = proyecto.show.gananciaDeAudio
         Section("Audio") {
             if audio.sinPermiso {
-                Text("Mapiko no tiene permiso para el micrófono. Dáselo en Ajustes > Apps > Mapiko.")
+                Text("Mapiko doesn't have microphone access. Allow it in Settings > Apps > Mapiko.")
                     .foregroundStyle(.red)
             } else if let f = audio.falla {
                 Text(f).foregroundStyle(.red)
             } else if !audio.encendida {
-                Text("Se enciende solo cuando un shader pide audio, como Spectrum o Waveform de MadMapper.")
+                Text("Turns on only when a shader asks for audio, like MadMapper's Spectrum or Waveform.")
                     .foregroundStyle(.secondary)
             } else {
-                LabeledContent("Entra por", value: audio.origen.isEmpty ? "—" : audio.origen)
+                LabeledContent("Input", value: audio.origen.isEmpty ? "—" : audio.origen)
                 TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                     // De -60 dB a 0 dB.
                     let nivel = audio.cuadro(ganancia: ganancia).nivel
                     ProgressView(value: min(max((20 * log10(Double(max(nivel, 1e-6))) + 60) / 60, 0), 1)) {
-                        Text("Nivel")
+                        Text("Level")
                     }
                 }
             }
             let db = 20 * log10(ganancia)
             VStack(alignment: .leading, spacing: 2) {
-                LabeledContent("Ganancia", value: "\(Int(db.rounded())) dB")
+                LabeledContent("Gain", value: "\(Int(db.rounded())) dB")
                 // Al arrastrar no se escribe show.json en cada paso; se escribe al soltar.
                 Deslizador(value: Binding(get: { db }, set: { v in
                     proyecto.cambiarShow(guardar: false) { $0.gananciaDeAudio = pow(10, v / 20) }
@@ -128,7 +128,7 @@ struct SeccionDeAudio: View {
                     if !arrastrando { proyecto.cambiarShow { _ in } }
                 }
             }
-            Text("Con una interfaz USB conectada, iPadOS la usa en lugar del micrófono.")
+            Text("With a USB interface connected, iPadOS uses it instead of the microphone.")
                 .foregroundStyle(.secondary)
         }
     }

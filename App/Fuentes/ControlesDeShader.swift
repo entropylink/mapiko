@@ -12,7 +12,7 @@ struct ControlesDeShader: View {
     private let proyecto = Proyecto.compartido
 
     private var titulo: String {
-        (efecto ? "Efecto: " : "Shader: ") + nombreDeShader(ruta)
+        (efecto ? "Effect: " : "Shader: ") + nombreDeShader(ruta)
     }
 
     var body: some View {
@@ -20,10 +20,10 @@ struct ControlesDeShader: View {
             if let motor = Motor.compartido?.isf {
                 switch motor.encabezado(ruta, revision: proyecto.revision) {
                 case .failure(let f):
-                    Text(f.errorDescription ?? "No se pudo leer").foregroundStyle(.red)
+                    Text(f.errorDescription ?? "Couldn't read").foregroundStyle(.red)
                 case .success(let isf):
                     if let e = motor.errores[ruta] {
-                        Text("No compila. \(e)")
+                        Text("Doesn't compile. \(e)")
                             .font(.footnote.monospaced())
                             .foregroundStyle(.red)
                             .textSelection(.enabled)
@@ -36,12 +36,12 @@ struct ControlesDeShader: View {
                         control(e, valores[e.nombre] ?? [0], motor: motor)
                     }
                     if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != isf.entradaDeEfecto }) {
-                        Text("Las entradas de imagen todavía llegan en negro.")
+                        Text("Image inputs still come through black.")
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            Button(efecto ? "Quitar el efecto" : "Valores por defecto", role: efecto ? .destructive : nil) {
+            Button(efecto ? "Remove Effect" : "Reset to Defaults", role: efecto ? .destructive : nil) {
                 proyecto.cambiar { m in
                     guard let i = m.indice(capa.id) else { return }
                     if efecto {
@@ -104,7 +104,7 @@ struct ControlesDeShader: View {
         case .event:
             BotonDeAprender(.disparo(capa: capa.id, efecto: efecto, nombre: e.nombre), etiqueta)
         case .point2d, .floatrange, .color:
-            let nombres: [String] = e.tipo == .color ? ["Rojo", "Verde", "Azul", "Alfa"] : e.tipo == .point2d ? ["X", "Y"] : ["Desde", "Hasta"]
+            let nombres: [String] = e.tipo == .color ? ["Red", "Green", "Blue", "Alpha"] : e.tipo == .point2d ? ["X", "Y"] : ["From", "To"]
             ForEach(0..<nombres.count, id: \.self) { k in
                 BotonDeAprender(.parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: k), "\(etiqueta) · \(nombres[k])")
             }
@@ -150,7 +150,7 @@ struct ControlesDeShader: View {
                 poner(e.nombre, [r, g, b, a].map { Double($0) })
             }))
         case .point2d, .floatrange:
-            let nombres = e.tipo == .point2d ? ["X", "Y"] : ["Desde", "Hasta"]
+            let nombres = e.tipo == .point2d ? ["X", "Y"] : ["From", "To"]
             ForEach(0..<2, id: \.self) { k in
                 deslizador("\(etiqueta) · \(nombres[k])", v, k, Self.at(e.minimo ?? [], k), e.maximo.map { Self.at($0, k) } ?? 1) { nuevo in
                     var w = v

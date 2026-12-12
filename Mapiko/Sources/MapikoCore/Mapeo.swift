@@ -179,11 +179,11 @@ public struct Mapeo: Equatable, Sendable, Codable {
             s = Superficie(forma: forma, pts: [Punto(cx - a, cy - b), Punto(cx + a, cy - b),
                                                Punto(cx + a, cy + b), Punto(cx - a, cy + b)])
         }
-        let nombres: [Forma: String] = [.cuadro: "Cuadro", .triangulo: "Triángulo", .circulo: "Círculo",
-                                        .linea: "Línea", .mascara: "Máscara"]
+        let nombres: [Forma: String] = [.cuadro: "Quad", .triangulo: "Triangle", .circulo: "Circle",
+                                        .linea: "Line", .mascara: "Mask"]
         let id = siguiente
         siguiente += 1
-        capas.append(CapaDeMapeo(id: id, nombre: "\(nombres[forma] ?? "Superficie") \(id)", superficie: s, contenido: contenido))
+        capas.append(CapaDeMapeo(id: id, nombre: "\(nombres[forma] ?? "Surface") \(id)", superficie: s, contenido: contenido))
         return id
     }
 
@@ -194,7 +194,7 @@ public struct Mapeo: Equatable, Sendable, Codable {
         var c = capas[i]
         c.id = siguiente
         siguiente += 1
-        c.nombre += " copia"
+        c.nombre += " copy"
         c.bloqueada = false
         c.superficie = c.superficie.desplazada(Punto(40, 40))
         capas.insert(c, at: i + 1)

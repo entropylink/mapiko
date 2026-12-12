@@ -12,7 +12,7 @@ func linea() throws {
     var m = Mapeo(lienzo: Punto(1920, 1080))
     let id = m.nueva(.linea)
     let i = try #require(m.indice(id))
-    #expect(m.capas[i].nombre == "Línea 1")
+    #expect(m.capas[i].nombre == "Line 1")
     m.capas[i].superficie.pts = [Punto(100, 100), Punto(300, 100)]
     m.capas[i].superficie.grosor = 10
     let s = m.capas[i].superficie

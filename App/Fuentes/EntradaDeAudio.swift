@@ -86,7 +86,7 @@ final class EntradaDeAudio {
                 try sesion.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
                 try sesion.setActive(true)
             } catch {
-                falla = "No se pudo abrir el audio: \(error.localizedDescription)"
+                falla = "Couldn't open audio: \(error.localizedDescription)"
                 return
             }
             // Al conectar o quitar una interfaz, el motor se detiene y cambia de formato: se vuelve a arrancar.
@@ -107,7 +107,7 @@ final class EntradaDeAudio {
         entrada.removeTap(onBus: 0)
         let formato = entrada.outputFormat(forBus: 0)
         guard formato.sampleRate > 0, formato.channelCount > 0 else {
-            falla = "No hay ninguna entrada de audio."
+            falla = "No audio input available."
             return
         }
         entrada.installTap(onBus: 0, bufferSize: 1024, format: formato, block: Self.alOir(anillo))
@@ -116,14 +116,14 @@ final class EntradaDeAudio {
             falla = nil
         } catch {
             registro.error("no arrancó el audio: \(error.localizedDescription, privacy: .public)")
-            falla = "No se pudo escuchar: \(error.localizedDescription)"
+            falla = "Couldn't start listening: \(error.localizedDescription)"
         }
         leerOrigen()
     }
 
     private func leerOrigen() {
         let nuevo = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? ""
-        if nuevo != origen { Bitacora.compartido.anotar("El audio entra por: \(nuevo.isEmpty ? "nada" : nuevo).") }
+        if nuevo != origen { Bitacora.compartido.anotar("Audio input: \(nuevo.isEmpty ? "none" : nuevo).") }
         origen = nuevo
     }
 

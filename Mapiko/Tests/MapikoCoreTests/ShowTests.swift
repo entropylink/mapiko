@@ -151,7 +151,7 @@ func ump() {
     #expect(eventoMIDI(ump: 0x20B0_0740) == EventoMIDI(MensajeMIDI(.control, canal: 0, numero: 7), valor: 64))
     #expect(eventoMIDI(ump: 0x20E0_0040) == nil) // pitch bend
     #expect(eventoMIDI(ump: 0x4093_2400) == nil) // MIDI 2.0
-    #expect(MensajeMIDI(.control, canal: 9, numero: 7).texto == "CC 7 · canal 10")
+    #expect(MensajeMIDI(.control, canal: 9, numero: 7).texto == "CC 7 · channel 10")
 }
 
 @Test("MIDI: un botón se dispara solo al apretarlo y una perilla manda su valor")

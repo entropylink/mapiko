@@ -350,7 +350,7 @@ public struct Timeline: Identifiable, Equatable, Sendable, Codable {
     @discardableResult
     public mutating func agregarMarcador(en t: Double, accion: AccionDeMarcador = .seguir) -> Int {
         let id = nuevoId()
-        marcadores.append(Marcador(id: id, t: t, nombre: "Marcador \(marcadores.count + 1)", accion: accion))
+        marcadores.append(Marcador(id: id, t: t, nombre: "Marker \(marcadores.count + 1)", accion: accion))
         return id
     }
 
