@@ -35,7 +35,7 @@ struct SeccionDeCues: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .listRowBackground(show.actual == cue.id ? Estilo.elegido : nil)
+                .listRowBackground(show.actual == cue.id ? Marca.elegido : nil)
                 .contextMenu { menu(cue) }
             }
             Button("Guardar cue nuevo con lo de ahora", systemImage: "plus") { proyecto.guardarCue() }
@@ -113,8 +113,8 @@ struct PanelDelShow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("GO")
                             .font(.system(size: 48, weight: .heavy))
-                            .foregroundStyle(goSirve ? Estilo.lima : Estilo.tenue)
-                        Text(queSigue).foregroundStyle(Estilo.tenue)
+                            .foregroundStyle(goSirve ? Marca.lima : Marca.tenue)
+                        Text(queSigue).foregroundStyle(Marca.tenue)
                     }
                 }
                 .keyboardShortcut(.space, modifiers: [])
@@ -161,7 +161,7 @@ struct PanelDelShow: View {
             SeccionDeBitacora()
             Section {
                 Label("Mantén apretado aquí para salir del modo show", systemImage: "lock.open")
-                    .foregroundStyle(Estilo.tenue)
+                    .foregroundStyle(Marca.tenue)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
                     .onLongPressGesture(minimumDuration: 1.5) {
@@ -198,12 +198,12 @@ struct PanelDelShow: View {
                 etiqueta()
                 Spacer()
                 if let m = midiDe(accion, show) {
-                    Text(m).font(.caption).foregroundStyle(Estilo.tenue)
+                    Text(m).font(.caption).foregroundStyle(Marca.tenue)
                 }
             }
             .padding(.vertical, enfasis ? 8 : 4)
         }
-        .listRowBackground(eligiendo ? Estilo.aprendiendo : activo ? Estilo.elegido : nil)
+        .listRowBackground(eligiendo ? Marca.aprendiendo : activo ? Marca.elegido : nil)
     }
 
     @ViewBuilder

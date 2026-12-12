@@ -4,7 +4,7 @@
 import SwiftUI
 import UIKit
 
-nonisolated enum Estilo {
+nonisolated enum Marca {
     static let fondo = Color(red: 0x10 / 255, green: 0x11 / 255, blue: 0x11 / 255)
     static let alto = Color(red: 0x17 / 255, green: 0x18 / 255, blue: 0x18 / 255)
     static let fila = Color(red: 0x22 / 255, green: 0x23 / 255, blue: 0x23 / 255)
@@ -31,7 +31,7 @@ extension View {
     /// Una lista sobre el grafito, con renglones un tono arriba.
     func listaDeMapiko() -> some View {
         scrollContentBackground(.hidden)
-            .background(Estilo.fondo)
+            .background(Marca.fondo)
             .listSectionSpacing(.compact)
     }
 }
@@ -47,7 +47,7 @@ struct BotonQueRepite<Etiqueta: View>: View {
     var body: some View {
         etiqueta()
             .frame(minWidth: 44, minHeight: 44)
-            .background(apretado ? Estilo.lima.opacity(0.3) : Estilo.fila, in: .rect(cornerRadius: 10))
+            .background(apretado ? Marca.lima.opacity(0.3) : Marca.fila, in: .rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -87,7 +87,7 @@ struct BotonQueRepite<Etiqueta: View>: View {
 struct Aviso: View {
     let icono: String
     let texto: String
-    var color: Color = Estilo.lima
+    var color: Color = Marca.lima
 
     var body: some View {
         Label {

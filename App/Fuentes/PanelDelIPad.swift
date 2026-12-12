@@ -44,6 +44,11 @@ struct PanelDelIPad: View {
 
     var body: some View {
         NavigationStack {
+            conCambios(conArchivos(conAvisos(principal)))
+        }
+    }
+
+    private var principal: some View {
             HStack(spacing: 0) {
                 // En modo show la geometría no se toca, ni la timeline (se maneja con GO desde el panel).
                 VStack(spacing: 0) {
@@ -51,7 +56,7 @@ struct PanelDelIPad: View {
                         .disabled(proyecto.show.modoShow)
                         .padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Estilo.lienzo)
+                        .background(Marca.lienzo)
                     if proyecto.timeline != nil {
                         Divider()
                         EditorDeTimeline()
@@ -68,13 +73,18 @@ struct PanelDelIPad: View {
                     }
                 }
                 .frame(width: 360)
-                .background(Estilo.fondo)
+                .background(Marca.fondo)
             }
             .task { EntradaMIDI.compartido.arrancar() }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Estilo.alto, for: .navigationBar)
+            .toolbarBackground(Marca.alto, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { barra }
+    }
+
+    /// Los avisos y las hojas que se abren encima.
+    private func conAvisos(_ v: some View) -> some View {
+        v
             .alert(queFallo, isPresented: $hayError) {
                 Button("OK") {}
             } message: {
@@ -110,6 +120,11 @@ struct PanelDelIPad: View {
             } message: {
                 Text("Un cue guarda qué lleva cada superficie y cómo se ve. En el show, GO pasa de un cue al siguiente.")
             }
+    }
+
+    /// Abrir un show (desde Archivos o tocando un .mapiko) y los nombres que se escriben.
+    private func conArchivos(_ v: some View) -> some View {
+        v
             .fileImporter(isPresented: $abriendoShow, allowedContentTypes: [.showDeMapiko, .folder]) { resultado in
                 switch resultado {
                 case .success(let url):
@@ -149,6 +164,10 @@ struct PanelDelIPad: View {
                     if let id = proyecto.seleccion?.id, !nombre.isEmpty { agrupar(id, en: String(nombre.prefix(40))) }
                 }
             }
+    }
+
+    private func conCambios(_ v: some View) -> some View {
+        v
             .onChange(of: proyecto.salida) { proyecto.guardar() }
             .onChange(of: deFotos) { importarDeFotos() }
             .onChange(of: proyecto.aprendiendoMIDI) {
@@ -173,7 +192,6 @@ struct PanelDelIPad: View {
                     escena.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
                 }
             }
-        }
     }
 
     // MARK: La barra de arriba
@@ -185,14 +203,14 @@ struct PanelDelIPad: View {
                 Text("MAPIKO")
                     .font(.headline.weight(.heavy))
                     .tracking(3)
-                    .foregroundStyle(Estilo.lima)
+                    .foregroundStyle(Marca.lima)
                 if proyecto.show.modoShow {
                     Text("En función")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Estilo.lima, in: Capsule())
-                        .foregroundStyle(Estilo.fondo)
+                        .background(Marca.lima, in: Capsule())
+                        .foregroundStyle(Marca.fondo)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -219,7 +237,7 @@ struct PanelDelIPad: View {
                 Label("Aprender MIDI", systemImage: "pianokeys")
             }
             .toggleStyle(.button)
-            .tint(Estilo.cian)
+            .tint(Marca.cian)
             .help("Aprender MIDI: toca un control de Mapiko y luego mueve el del controlador")
             if !proyecto.show.modoShow {
                 menuDelProyecto
@@ -228,7 +246,7 @@ struct PanelDelIPad: View {
                 } label: {
                     Label("Show", systemImage: "play.fill")
                         .labelStyle(.titleAndIcon)
-                        .foregroundStyle(Estilo.fondo)
+                        .foregroundStyle(Marca.fondo)
                 }
                 .buttonStyle(.borderedProminent)
                 .help("Entrar a modo show: GO, cues y opacidades, con la geometría bloqueada")
@@ -272,7 +290,7 @@ struct PanelDelIPad: View {
             .padding(.bottom, 4)
             VStack(spacing: 8) {
                 if proyecto.aprendiendoMIDI {
-                    Aviso(icono: "pianokeys", texto: textoDeAprender, color: Estilo.cian)
+                    Aviso(icono: "pianokeys", texto: textoDeAprender, color: Marca.cian)
                 }
                 if let c = proyecto.conversion {
                     VStack(alignment: .leading, spacing: 6) {
@@ -283,7 +301,7 @@ struct PanelDelIPad: View {
                         }
                     }
                     .padding(12)
-                    .background(Estilo.fila, in: .rect(cornerRadius: 10))
+                    .background(Marca.fila, in: .rect(cornerRadius: 10))
                 }
             }
             .padding(.horizontal, 12)
@@ -316,7 +334,7 @@ struct PanelDelIPad: View {
             Section {
                 if proyecto.mapeo.capas.isEmpty {
                     Text("Todavía no hay superficies. Agrega una arriba.")
-                        .foregroundStyle(Estilo.tenue)
+                        .foregroundStyle(Marca.tenue)
                 }
                 // La de más arriba primero, como se ven en la pared.
                 ForEach(proyecto.mapeo.capas.reversed()) { c in
@@ -354,7 +372,7 @@ struct PanelDelIPad: View {
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 58)
-            .background(Estilo.alto, in: .rect(cornerRadius: 10))
+            .background(Marca.alto, in: .rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
@@ -370,16 +388,16 @@ struct PanelDelIPad: View {
                 HStack(spacing: 12) {
                     Image(systemName: Self.icono(c.superficie.forma))
                         .font(.body.weight(.medium))
-                        .foregroundStyle(elegida ? Estilo.lima : Estilo.tenue)
+                        .foregroundStyle(elegida ? Marca.lima : Marca.tenue)
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(c.nombre)
                             .fontWeight(elegida ? .semibold : .regular)
-                            .foregroundStyle(c.oculta ? Estilo.tenue : .white)
+                            .foregroundStyle(c.oculta ? Marca.tenue : .white)
                             .lineLimit(1)
                         Text(c.grupo.map { "\(c.contenido.nombre) · \($0)" } ?? c.contenido.nombre)
                             .font(.caption)
-                            .foregroundStyle(Estilo.tenue)
+                            .foregroundStyle(Marca.tenue)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -393,7 +411,7 @@ struct PanelDelIPad: View {
                 }
             } label: {
                 Image(systemName: c.oculta ? "eye.slash" : "eye")
-                    .foregroundStyle(c.oculta ? Estilo.tenue : .white)
+                    .foregroundStyle(c.oculta ? Marca.tenue : .white)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel(c.oculta ? "Mostrar \(c.nombre)" : "Ocultar \(c.nombre)")
@@ -403,13 +421,13 @@ struct PanelDelIPad: View {
                 }
             } label: {
                 Image(systemName: c.bloqueada ? "lock.fill" : "lock.open")
-                    .foregroundStyle(c.bloqueada ? Estilo.lima : Estilo.tenue)
+                    .foregroundStyle(c.bloqueada ? Marca.lima : Marca.tenue)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel(c.bloqueada ? "Quitar candado a \(c.nombre)" : "Poner candado a \(c.nombre)")
         }
         .buttonStyle(.borderless)
-        .listRowBackground(elegida ? Estilo.elegido : nil)
+        .listRowBackground(elegida ? Marca.elegido : nil)
         .swipeActions {
             Button("Borrar", systemImage: "trash", role: .destructive) {
                 proyecto.cambiar { m in m.borrar(c.id) }
@@ -482,7 +500,7 @@ struct PanelDelIPad: View {
             }
             if c.superficie.forma == .triangulo {
                 Text("Arrastra sus tres esquinas en el lienzo, o afínalas con las flechas de abajo.")
-                    .foregroundStyle(Estilo.tenue)
+                    .foregroundStyle(Marca.tenue)
             }
         }
     }
@@ -559,7 +577,7 @@ struct PanelDelIPad: View {
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         } else {
             Text("Toca un punto de la máscara en el lienzo para agregar otro junto a él, quitarlo o hacerlo pico.")
-                .foregroundStyle(Estilo.tenue)
+                .foregroundStyle(Marca.tenue)
         }
     }
 
@@ -823,7 +841,7 @@ private struct EstadoDelProyector: View {
         let info = estado.info
         HStack(spacing: 8) {
             Circle()
-                .fill(info == nil ? Estilo.tenue : Estilo.lima)
+                .fill(info == nil ? Marca.tenue : Marca.lima)
                 .frame(width: 9, height: 9)
             if let info {
                 Text("Proyector · \(Int(info.pixeles.width))×\(Int(info.pixeles.height)) · \(medidor.fps) fps")
@@ -836,18 +854,18 @@ private struct EstadoDelProyector: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Estilo.tenue.opacity(0.25), in: Capsule())
+                    .background(Marca.tenue.opacity(0.25), in: Capsule())
             }
             if !vigilante.medidas.isEmpty {
                 Image(systemName: "thermometer.high").foregroundStyle(.orange)
             }
-            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Estilo.tenue)
+            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Marca.tenue)
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .frame(minHeight: 36)
-        .background(Estilo.fila, in: Capsule())
+        .background(Marca.fila, in: Capsule())
         .contentShape(Capsule())
     }
 }

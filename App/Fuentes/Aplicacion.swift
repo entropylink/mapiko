@@ -9,7 +9,7 @@ struct Aplicacion: App {
 
     init() {
         Bitacora.compartido.abrir()
-        Estilo.aplicar()
+        Marca.aplicar()
     }
 
     var body: some Scene {
@@ -17,7 +17,7 @@ struct Aplicacion: App {
             PanelDelIPad()
                 // Siempre oscura: el show casi siempre es a oscuras y la pantalla no debe alumbrar el lugar.
                 .preferredColorScheme(.dark)
-                .tint(Estilo.lima)
+                .tint(Marca.lima)
         }
         .onChange(of: fase) { _, f in
             if f == .background { Bitacora.compartido.alFrente(false) }

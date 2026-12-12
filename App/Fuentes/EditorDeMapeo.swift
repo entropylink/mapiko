@@ -6,7 +6,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-private nonisolated let lima = Estilo.lima
+private nonisolated let lima = Marca.lima
 
 struct EditorDeMapeo: View {
     @Bindable private var proyecto = Proyecto.compartido
@@ -163,7 +163,7 @@ struct EditorDeMapeo: View {
         HStack(spacing: 8) {
             Text(descripcion)
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(proyecto.seleccion == nil ? Estilo.tenue : .white)
+                .foregroundStyle(proyecto.seleccion == nil ? Marca.tenue : .white)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,7 +188,7 @@ struct EditorDeMapeo: View {
         }
         .buttonStyle(.bordered)
         .padding(8)
-        .background(Estilo.alto, in: .rect(cornerRadius: 16))
+        .background(Marca.alto, in: .rect(cornerRadius: 16))
     }
 
     private func interruptor(_ nombre: String, _ icono: String, _ valor: Binding<Bool>, ayuda: String) -> some View {
@@ -349,13 +349,13 @@ private struct FotoDeFondo: View {
                 Text("Foto de fondo").font(.headline)
                 Text("Tómala parado junto al proyector, apuntando a la pared, y traza encima. Solo se ve en el iPad.")
                     .font(.subheadline)
-                    .foregroundStyle(Estilo.tenue)
+                    .foregroundStyle(Marca.tenue)
                     .fixedSize(horizontal: false, vertical: true)
                 PhotosPicker(selection: $foto, matching: .images) {
                     Label(proyecto.fondo == nil ? "Elegir foto…" : "Cambiar foto…", systemImage: "photo.on.rectangle")
                 }
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(Estilo.fondo)
+                .foregroundStyle(Marca.fondo)
                 if proyecto.fondo != nil {
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent("Opacidad", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")

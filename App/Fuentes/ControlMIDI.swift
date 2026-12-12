@@ -60,7 +60,7 @@ struct BotonDeAprender: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .listRowBackground(proyecto.porAprender == accion ? Estilo.aprendiendo : nil)
+        .listRowBackground(proyecto.porAprender == accion ? Marca.aprendiendo : nil)
         // Al elegir el destino de un oscilador, solo sirve lo que se mueve (no los botones).
         .disabled(proyecto.destinoDe != nil && (accion.esBoton || accion == .tempo))
     }
