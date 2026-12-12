@@ -88,3 +88,22 @@ func acomodoSeGuarda() throws {
     c.acomodo = Acomodo(ajuste: .llenar, zoom: 1.5, x: 0.1, y: -0.2, giro: 30)
     #expect(try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c)).acomodo == c.acomodo)
 }
+
+@Test("las superficies elegidas se mueven y giran juntas; una con candado se queda")
+func elegidasJuntas() throws {
+    var m = Mapeo(lienzo: Punto(1000, 1000))
+    let a = m.nueva(.cuadro), b = m.nueva(.cuadro), c = m.nueva(.cuadro)
+    for (k, id) in [a, b, c].enumerated() { m.capas[m.indice(id)!].superficie = cuadro(Double(k) * 200, 0, 100, 100) }
+    m.capas[m.indice(c)!].bloqueada = true
+    let antes = m
+    let mover = try #require(Arrastre(m, Toque(a), junto: [a, b, c]))
+    mover.aplicar(Punto(10, 20), en: &m)
+    #expect(cerca(m.capa(a)!.superficie.pts[0], Punto(10, 20)))
+    #expect(cerca(m.capa(b)!.superficie.pts[0], Punto(210, 20)))
+    #expect(m.capa(c)!.superficie == antes.capa(c)!.superficie)
+    // Una esquina sola no arrastra a las demás.
+    m = antes
+    let esquina = try #require(Arrastre(m, Toque(a, .esquina(0)), junto: [a, b]))
+    esquina.aplicar(Punto(5, 5), en: &m)
+    #expect(m.capa(b)!.superficie == antes.capa(b)!.superficie)
+}

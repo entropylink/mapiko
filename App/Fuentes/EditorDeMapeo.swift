@@ -191,6 +191,9 @@ struct EditorDeMapeo: View {
         .gesture(PaneoConDosDedos { estado, t, donde, dedos in
             if !enLaFigura("paneo", estado, dedos >= 2 ? donde : nil, e) { panear(estado, t) } else { ajustarFigura("paneo", estado) { $0.corrido = t } }
         })
+        // La mira también va al proyector, para ver en la pared el punto exacto que se mueve.
+        .onChange(of: enMira, initial: true) { _, p in proyecto.miraEnProyector = p }
+        .onDisappear { proyecto.miraEnProyector = nil }
         .onContinuousHover { fase in
             switch fase {
             case .active(let p): puntero = mira ? e.aLienzo(p) : nil
@@ -251,9 +254,12 @@ struct EditorDeMapeo: View {
                 toque = Toque(t.id, nuevo)
                 agregado = nuevo != nil
             }
+            // Si cae en una de las superficies elegidas, las demás elegidas se mueven con ella.
+            let elegidas = proyecto.idsElegidos
+            let junto = toque.map { elegidas.contains($0.id) } ?? false ? elegidas : []
             // Las manijas giran o escalan la superficie, pero lo elegido sigue siendo la superficie entera.
             proyecto.seleccion = toque.map { $0.punto?.esManija == true ? Toque($0.id) : $0 }
-            if let toque, let a = Arrastre(proyecto.mapeo, toque, desde: inicio) {
+            if let toque, let a = Arrastre(proyecto.mapeo, toque, desde: inicio, junto: junto) {
                 activo = Activo(arrastre: a, antes: antes, inicio: inicio, agregado: agregado)
             } else if toque == nil, zoom > 1 {
                 // Con zoom, arrastrar donde no hay nada recorre el lienzo.
@@ -304,7 +310,7 @@ struct EditorDeMapeo: View {
                   c.superficie.contiene(e.aLienzo(donde), holgura: 28 / e.escala) else { return false }
             if enFigura == nil {
                 anularToque()
-                guard let a = Arrastre(proyecto.mapeo, Toque(id)) else { return false }
+                guard let a = Arrastre(proyecto.mapeo, Toque(id), junto: proyecto.idsElegidos) else { return false }
                 enFigura = EnFigura(arrastre: a, antes: proyecto.mapeo)
             }
             enFigura?.activos.insert(gesto)
@@ -383,7 +389,7 @@ struct EditorDeMapeo: View {
 
     /// Flechas: mueven el punto elegido, o la superficie entera si no hay punto, con sus esquinas soldadas.
     private func empujar(_ dx: Double, _ dy: Double) {
-        guard let sel = proyecto.seleccion, let a = Arrastre(proyecto.mapeo, sel) else { return }
+        guard let sel = proyecto.seleccion, let a = Arrastre(proyecto.mapeo, sel, junto: proyecto.idsElegidos) else { return }
         let paso = deADiez ? 10.0 : 1.0
         proyecto.cambiar(clave: "empuje \(sel)") { m in a.aplicar(Punto(dx * paso, dy * paso), en: &m) }
     }

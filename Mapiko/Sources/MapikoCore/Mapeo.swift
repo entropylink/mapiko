@@ -417,7 +417,8 @@ public struct Arrastre: Sendable {
     public let centro: Punto
 
     /// `nil` si la superficie no existe o tiene candado. `desde` es dónde empezó el dedo (para las manijas).
-    public init?(_ mapeo: Mapeo, _ toque: Toque, desde: Punto? = nil) {
+    /// `junto`: otras superficies elegidas a la vez, que se mueven, giran y escalan con ella (con sus grupos).
+    public init?(_ mapeo: Mapeo, _ toque: Toque, desde: Punto? = nil, junto: [Int] = []) {
         guard let c = mapeo.capa(toque.id), !c.bloqueada else { return nil }
         self.toque = toque
         original = c.superficie
@@ -426,7 +427,9 @@ public struct Arrastre: Sendable {
         } else {
             socios = []
         }
-        grupo = toque.punto.map { !$0.esManija } ?? false ? [] : mapeo.miembros(toque.id).compactMap { id in
+        var ids: [Int] = []
+        for id in mapeo.miembros(toque.id) + junto.flatMap(mapeo.miembros) where !ids.contains(id) { ids.append(id) }
+        grupo = toque.punto.map { !$0.esManija } ?? false ? [] : ids.compactMap { id in
             guard let c = mapeo.capa(id), !c.bloqueada else { return nil }
             return (id, c.superficie)
         }

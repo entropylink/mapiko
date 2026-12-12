@@ -133,6 +133,8 @@ final class Proyecto {
     }
     /// Las demás superficies elegidas junto con `seleccion`.
     var elegidas: Set<Int> = []
+    /// Dónde está la mira del editor (pixeles del proyector), para dibujarla también en la proyección. `nil` sin mira.
+    @ObservationIgnored var miraEnProyector: Punto?
     /// El contenido se dibuja también en el editor del iPad, para mapear sin proyector.
     var vistaPrevia = true
     /// Sube con cada importación, para que el motor recargue aunque el archivo nuevo se llame igual.

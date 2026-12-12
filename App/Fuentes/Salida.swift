@@ -10,6 +10,9 @@ final class ControlDeSalida: UIViewController {
     private let pantalla: UIScreen
     private let lienzo = VistaMetal()
     private let patron = UIHostingController(rootView: PatronDePrueba())
+    /// La mira del editor, encima del mapeo: dos líneas que cruzan la pared por el punto que se mueve.
+    private let mira = CAShapeLayer()
+    private var miraDibujada: Punto?
     private var enlace: CADisplayLink?
     /// Cuándo se conectó, para anotar cuánto tardó el primer cuadro (pruebas de desconexión y de reanudar).
     private var conectadoEn: CFTimeInterval?
@@ -34,6 +37,15 @@ final class ControlDeSalida: UIViewController {
         lienzo.capa.framebufferOnly = true
         lienzo.capa.contentsScale = pantalla.scale
         view.addSubview(lienzo)
+
+        mira.strokeColor = UIColor(Marca.cian).cgColor
+        mira.fillColor = nil
+        mira.lineWidth = 2
+        mira.shadowColor = UIColor.black.cgColor
+        mira.shadowOpacity = 1
+        mira.shadowRadius = 1.5
+        mira.shadowOffset = .zero
+        lienzo.layer.addSublayer(mira)
 
         addChild(patron)
         patron.view.frame = view.bounds
@@ -77,6 +89,8 @@ final class ControlDeSalida: UIViewController {
             let a = p.alAire(e.targetTimestamp)
             motor.dibujar(en: lienzo.capa, a.escena, desde: a.desde, revision: p.revision, hora: e.targetTimestamp)
         }
+        // Solo si se edita la escena que está al aire: preparar la siguiente no debe enseñar nada en la pared.
+        ponerMira(!enPatron && !p.show.modoShow && p.editandoAlAire ? p.miraEnProyector : nil, lienzo: p.mapeo.lienzo)
         Medidor.compartido.cuadro(e.timestamp, duracion: e.targetTimestamp - e.timestamp,
                                   ms: (CACurrentMediaTime() - inicio) * 1000)
         if let c = conectadoEn {
@@ -85,6 +99,30 @@ final class ControlDeSalida: UIViewController {
             b.anotar(String(format: "First frame on the projector: %.1f s after connecting it, %.1f s after opening the app.",
                             inicio - c, inicio - b.inicio))
         }
+    }
+}
+
+extension ControlDeSalida {
+    private func ponerMira(_ punto: Punto?, lienzo l: Punto) {
+        guard punto != miraDibujada else { return }
+        miraDibujada = punto
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let punto, l.x > 0, l.y > 0 else {
+            mira.path = nil
+            return
+        }
+        let b = lienzo.bounds
+        mira.frame = b
+        let q = CGPoint(x: punto.x / l.x * b.width, y: punto.y / l.y * b.height)
+        let hueco: CGFloat = 12
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: q.x, y: 0)); path.addLine(to: CGPoint(x: q.x, y: q.y - hueco))
+        path.move(to: CGPoint(x: q.x, y: q.y + hueco)); path.addLine(to: CGPoint(x: q.x, y: b.height))
+        path.move(to: CGPoint(x: 0, y: q.y)); path.addLine(to: CGPoint(x: q.x - hueco, y: q.y))
+        path.move(to: CGPoint(x: q.x + hueco, y: q.y)); path.addLine(to: CGPoint(x: b.width, y: q.y))
+        mira.path = path.cgPath
     }
 }
 
