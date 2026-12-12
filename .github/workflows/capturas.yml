@@ -1,0 +1,67 @@
+# Abre la app en un simulador de iPad, en un Mac de GitHub, y saca capturas de cada pestaña del panel.
+# Sirve para revisar la interfaz sin un Mac. Las capturas quedan como artefacto "capturas".
+# El simulador no tiene proyector ni MIDI: eso se prueba en el iPad.
+name: Capturas de la interfaz
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App/Fuentes/**"
+      - ".github/workflows/capturas.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: capturas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capturas:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generar el proyecto de Xcode
+        run: |
+          brew install xcodegen
+          cd App && xcodegen generate
+
+      - name: Compilar para el simulador
+        run: |
+          xcodebuild build \
+            -project App/MapikoApp.xcodeproj \
+            -scheme MapikoApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Abrir un iPad y sacar las capturas
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ipads = [x for v in d.values() for x in v if x["name"].startswith("iPad Air")] or \
+                  [x for v in d.values() for x in v if x["name"].startswith("iPad")]
+          print(ipads[0]["udid"])')
+          echo "Simulador: $(xcrun simctl list devices | grep $UDID)"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/MapikoApp.app
+          mkdir -p capturas
+          for p in superficies contenido show; do
+            xcrun simctl launch --terminate-running-process "$UDID" mx.entropy.mapiko -captura YES -pestanaDelPanel "$p"
+            sleep 8
+            xcrun simctl io "$UDID" screenshot "capturas/$p.png"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          retention-days: 14

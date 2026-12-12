@@ -2,10 +2,11 @@
 // y, encima, los contornos y los puntos que se arrastran. Al arrastrar un punto, la lupa enseña lo que tapa el dedo. Las reglas de qué toca el dedo, la soldadura y el imán están
 // en MapikoCore (Mapeo.swift) y se prueban en Windows; aquí solo se traducen toques a pixeles del proyector.
 import MapikoCore
+import PhotosUI
 import SwiftUI
 import UIKit
 
-private nonisolated let lima = Color(red: 0.659, green: 0.827, blue: 0)
+private nonisolated let lima = Estilo.lima
 
 struct EditorDeMapeo: View {
     @Bindable private var proyecto = Proyecto.compartido
@@ -29,6 +30,13 @@ struct EditorDeMapeo: View {
                 lienzo(escala: escala)
                     .frame(width: CGFloat(l.x * escala), height: CGFloat(l.y * escala))
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .overlay {
+                if proyecto.mapeo.capas.isEmpty {
+                    ContentUnavailableView("La pared está vacía", systemImage: "square.dashed",
+                                           description: Text("Agrega un cuadro, un triángulo o un círculo en la pestaña Superficies."))
+                        .allowsHitTesting(false)
+                }
             }
             if !proyecto.show.modoShow {
                 controles
@@ -149,37 +157,50 @@ struct EditorDeMapeo: View {
 
     // MARK: Controles
 
+    /// La barra de abajo: qué está elegido, las flechas para afinar (se dejan apretadas para seguir moviendo)
+    /// y lo que cambia cómo se ve el lienzo. Deshacer y rehacer van arriba, en la barra de la app.
     private var controles: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(descripcion)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(proyecto.seleccion == nil ? Estilo.tenue : .white)
                 .lineLimit(1)
-            flecha("arrow.left", -1, 0)
-            flecha("arrow.up", 0, -1)
-            flecha("arrow.down", 0, 1)
-            flecha("arrow.right", 1, 0)
-            Toggle("×10", isOn: $deADiez)
-                .toggleStyle(.button)
-            Spacer()
-            Button {
-                proyecto.deshacer()
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 6)
+            HStack(spacing: 4) {
+                flecha("arrow.left", "Izquierda", -1, 0)
+                flecha("arrow.up", "Arriba", 0, -1)
+                flecha("arrow.down", "Abajo", 0, 1)
+                flecha("arrow.right", "Derecha", 1, 0)
             }
-            .disabled(!proyecto.puedeDeshacer)
-            .keyboardShortcut("z", modifiers: .command)
-            Button {
-                proyecto.rehacer()
-            } label: {
-                Image(systemName: "arrow.uturn.forward")
+            .disabled(proyecto.seleccion == nil)
+            .opacity(proyecto.seleccion == nil ? 0.4 : 1)
+            Toggle(isOn: $deADiez) {
+                Text("×10").font(.subheadline.weight(.semibold)).frame(minWidth: 30, minHeight: 30)
             }
-            .disabled(!proyecto.puedeRehacer)
-            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .toggleStyle(.button)
+            .help("Cada flecha mueve 10 pixeles en vez de 1")
+            Divider().frame(height: 28)
+            interruptor("Soldar", "link", $proyecto.soldar, ayuda: "Dos esquinas en el mismo lugar se mueven juntas")
+            interruptor("Previa", "eye", $proyecto.vistaPrevia, ayuda: "Ver el contenido en el iPad. Apágala para ahorrar batería en un show")
+            FotoDeFondo()
         }
         .buttonStyle(.bordered)
+        .padding(8)
+        .background(Estilo.alto, in: .rect(cornerRadius: 16))
+    }
+
+    private func interruptor(_ nombre: String, _ icono: String, _ valor: Binding<Bool>, ayuda: String) -> some View {
+        Toggle(isOn: valor) {
+            Label(nombre, systemImage: icono).font(.subheadline).frame(minHeight: 30)
+        }
+        .toggleStyle(.button)
+        .help(ayuda)
     }
 
     private var descripcion: String {
-        guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Toca una superficie" }
+        guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Toca una superficie para elegirla" }
         switch sel.punto {
         case .esquina(let k):
             guard c.superficie.pts.indices.contains(k) else { return c.nombre }
@@ -197,13 +218,16 @@ struct EditorDeMapeo: View {
         }
     }
 
-    private func flecha(_ icono: String, _ dx: Double, _ dy: Double) -> some View {
-        Button {
+    private func flecha(_ icono: String, _ nombre: String, _ dx: Double, _ dy: Double) -> some View {
+        BotonQueRepite {
             empujar(dx, dy)
-        } label: {
+        } etiqueta: {
             Image(systemName: icono)
-                .frame(width: 24, height: 24)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
         }
+        .accessibilityLabel(nombre)
+        .help("\(nombre). Déjala apretada para seguir moviendo")
     }
 
     // MARK: Guías
@@ -305,5 +329,60 @@ private struct PreviaMetal: UIViewRepresentable {
 
     func updateUIView(_ vista: VistaPrevia, context: Context) {
         vista.zona = zona
+    }
+}
+
+/// La foto de la pared para trazar encima: elegirla, su opacidad y quitarla. Nunca sale por el proyector.
+private struct FotoDeFondo: View {
+    @Bindable private var proyecto = Proyecto.compartido
+    @State private var abierta = false
+    @State private var foto: PhotosPickerItem?
+
+    var body: some View {
+        Toggle(isOn: $abierta) {
+            Label("Foto", systemImage: "photo").font(.subheadline).frame(minHeight: 30)
+        }
+        .toggleStyle(.button)
+        .help("Foto de la pared para trazar encima")
+        .popover(isPresented: $abierta) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Foto de fondo").font(.headline)
+                Text("Tómala parado junto al proyector, apuntando a la pared, y traza encima. Solo se ve en el iPad.")
+                    .font(.subheadline)
+                    .foregroundStyle(Estilo.tenue)
+                    .fixedSize(horizontal: false, vertical: true)
+                PhotosPicker(selection: $foto, matching: .images) {
+                    Label(proyecto.fondo == nil ? "Elegir foto…" : "Cambiar foto…", systemImage: "photo.on.rectangle")
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Estilo.fondo)
+                if proyecto.fondo != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Opacidad", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")
+                        Slider(value: $proyecto.fondoOpacidad, in: 0...1, onEditingChanged: { editando in
+                            if !editando { proyecto.guardar() }
+                        })
+                    }
+                    Button("Quitar foto", systemImage: "trash", role: .destructive) { proyecto.quitarFondo() }
+                }
+            }
+            .padding(20)
+            .frame(width: 320)
+        }
+        .onChange(of: foto) { cargar() }
+    }
+
+    private func cargar() {
+        guard let item = foto else { return }
+        Task {
+            do {
+                if let datos = try await item.loadTransferable(type: Data.self) {
+                    try proyecto.ponerFondo(datos)
+                }
+            } catch {
+                proyecto.falla = "No se pudo poner la foto: \(error.localizedDescription)"
+            }
+            foto = nil
+        }
     }
 }

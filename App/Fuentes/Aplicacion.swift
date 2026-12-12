@@ -9,11 +9,15 @@ struct Aplicacion: App {
 
     init() {
         Bitacora.compartido.abrir()
+        Estilo.aplicar()
     }
 
     var body: some Scene {
         WindowGroup {
             PanelDelIPad()
+                // Siempre oscura: el show casi siempre es a oscuras y la pantalla no debe alumbrar el lugar.
+                .preferredColorScheme(.dark)
+                .tint(Estilo.lima)
         }
         .onChange(of: fase) { _, f in
             if f == .background { Bitacora.compartido.alFrente(false) }

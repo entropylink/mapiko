@@ -43,7 +43,7 @@ private struct Latido: View {
         TimelineView(.animation) { _ in
             let f = Proyecto.compartido.pulso()
             Circle()
-                .fill(.orange)
+                .fill(Estilo.lima)
                 .frame(width: 14, height: 14)
                 .opacity(1 - (f - f.rounded(.down)))
                 .accessibilityHidden(true)
@@ -74,7 +74,7 @@ private struct RenglonDeOscilador: View {
                     proyecto.destinoDe = proyecto.destinoDe == o.id ? nil : o.id
                 }
                 .buttonStyle(.bordered)
-                .tint(proyecto.destinoDe == o.id ? .orange : nil)
+                .tint(proyecto.destinoDe == o.id ? Estilo.cian : nil)
             }
             Picker("Forma", selection: campo(\.forma)) {
                 ForEach(Self.formas, id: \.0) { Text($0.1).tag($0.0) }

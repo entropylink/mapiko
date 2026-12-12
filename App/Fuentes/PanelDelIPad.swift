@@ -1,5 +1,7 @@
-// La pantalla del iPad: el editor a la izquierda; a la derecha, qué sale por el proyector, la lista de
-// superficies, los ajustes de la elegida, el medidor y lo que el sistema dice de la salida y del iPad.
+// La pantalla del iPad. Arriba, la barra con el estado del proyector, deshacer, Aprender MIDI, el proyecto y
+// la entrada al show. A la izquierda, el lienzo. A la derecha, una columna con tres pestañas:
+// Superficies (dónde va cada cosa), Contenido (qué lleva la elegida) y Show (cues, timeline, tempo, MIDI, audio).
+// Lo del sistema (salida, proyector, medidor, iPad, bitácora) se abre desde el estado del proyector.
 import MapikoCore
 import Metal
 import PhotosUI
@@ -7,10 +9,22 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Las tres pestañas de la columna. Se recuerda la última (y se puede pedir al abrir con `-pestanaDelPanel`).
+enum Pestana: String, CaseIterable {
+    case superficies, contenido, show
+
+    var nombre: String {
+        switch self {
+        case .superficies: "Superficies"
+        case .contenido: "Contenido"
+        case .show: "Show"
+        }
+    }
+}
+
 struct PanelDelIPad: View {
-    private let estado = EstadoSalida.compartido
-    private let medidor = Medidor.compartido
     @Bindable private var proyecto = Proyecto.compartido
+    @AppStorage("pestanaDelPanel") private var pestana = Pestana.superficies
     @State private var importando = false
     @State private var hayError = false
     @State private var queFallo = ""
@@ -18,13 +32,15 @@ struct PanelDelIPad: View {
     @State private var renombrando = false
     @State private var nombreNuevo = ""
     @State private var creandoGrupo = false
-    @State private var foto: PhotosPickerItem?
     @State private var deFotos: PhotosPickerItem?
     @State private var avisandoVideo = false
     @State private var exportando = false
     @State private var abriendoShow = false
     @State private var showPorAbrir: URL?
     @State private var confirmandoShow = false
+    @State private var viendoEstado = false
+    @State private var antesDelShow = false
+    @State private var sinCues = false
 
     var body: some View {
         NavigationStack {
@@ -33,9 +49,9 @@ struct PanelDelIPad: View {
                 VStack(spacing: 0) {
                     EditorDeMapeo()
                         .disabled(proyecto.show.modoShow)
-                        .padding()
+                        .padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(white: 0.08))
+                        .background(Estilo.lienzo)
                     if proyecto.timeline != nil {
                         Divider()
                         EditorDeTimeline()
@@ -48,22 +64,17 @@ struct PanelDelIPad: View {
                     if proyecto.show.modoShow {
                         PanelDelShow()
                     } else {
-                        lista
+                        columna
                     }
                 }
                 .frame(width: 360)
+                .background(Estilo.fondo)
             }
             .task { EntradaMIDI.compartido.arrancar() }
-            .navigationTitle(proyecto.show.modoShow ? "Mapiko · modo show" : "Mapiko")
             .navigationBarTitleDisplayMode(.inline)
-            // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
-            .fileImporter(isPresented: $importando, allowedContentTypes: [.data, .folder], allowsMultipleSelection: true) { resultado in
-                do {
-                    try proyecto.importar(resultado.get())
-                } catch {
-                    avisar("No se pudo importar", error)
-                }
-            }
+            .toolbarBackground(Estilo.alto, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar { barra }
             .alert(queFallo, isPresented: $hayError) {
                 Button("OK") {}
             } message: {
@@ -81,6 +92,32 @@ struct PanelDelIPad: View {
             }
             .sheet(isPresented: $exportando) {
                 Exportador(url: Proyecto.carpeta) { exportando = false }
+            }
+            .sheet(isPresented: $antesDelShow) {
+                GuiaDelOperador { entrar in
+                    antesDelShow = false
+                    guard entrar else { return }
+                    proyecto.seleccion = nil
+                    proyecto.cambiarShow { $0.modoShow = true }
+                }
+            }
+            .alert("Para el show hace falta un cue", isPresented: $sinCues) {
+                Button("Guardar uno con lo de ahora") {
+                    proyecto.guardarCue()
+                    antesDelShow = true
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Un cue guarda qué lleva cada superficie y cómo se ve. En el show, GO pasa de un cue al siguiente.")
+            }
+            .fileImporter(isPresented: $abriendoShow, allowedContentTypes: [.showDeMapiko, .folder]) { resultado in
+                switch resultado {
+                case .success(let url):
+                    showPorAbrir = url
+                    confirmandoShow = true
+                case .failure(let error):
+                    avisar("No se pudo abrir el show", error)
+                }
             }
             .confirmationDialog("¿Abrir este show?", isPresented: $confirmandoShow, titleVisibility: .visible,
                                 presenting: showPorAbrir) { url in
@@ -113,9 +150,11 @@ struct PanelDelIPad: View {
                 }
             }
             .onChange(of: proyecto.salida) { proyecto.guardar() }
-            .onChange(of: proyecto.fondoOpacidad) { proyecto.guardar() }
-            .onChange(of: foto) { cargarFoto() }
             .onChange(of: deFotos) { importarDeFotos() }
+            .onChange(of: proyecto.aprendiendoMIDI) {
+                proyecto.porAprender = nil
+                proyecto.destinoDe = nil
+            }
             .onChange(of: proyecto.videoConAvisos) { avisandoVideo = proyecto.videoConAvisos != nil }
             .onChange(of: avisandoVideo) { if !avisandoVideo { proyecto.videoConAvisos = nil } }
             .onChange(of: proyecto.falla) {
@@ -125,126 +164,228 @@ struct PanelDelIPad: View {
                 error = f
                 hayError = true
             }
+            .onAppear {
+                // Para las capturas de la nube (simulador): abrir en horizontal y con una superficie ya elegida.
+                guard UserDefaults.standard.bool(forKey: "captura") else { return }
+                if let c = proyecto.mapeo.capas.last { proyecto.seleccion = Toque(c.id) }
+                for case let escena as UIWindowScene in UIApplication.shared.connectedScenes
+                where escena.session.role == .windowApplication {
+                    escena.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                }
+            }
         }
     }
 
-    private var lista: some View {
-        List {
-            Section("Salida") {
-                Picker("Salida", selection: $proyecto.salida) {
-                    ForEach(ModoDeSalida.allCases, id: \.self) { Text($0.nombre) }
-                }
-                .pickerStyle(.segmented)
-                if estado.info == nil {
-                    Text("Sin proyector. Se puede mapear con la vista previa; al conectarlo, la salida se retoma sola.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let c = proyecto.conversion {
-                Section("Convirtiendo video") {
-                    ProgressView(value: c.avance) {
-                        Text(c.nombre)
-                    } currentValueLabel: {
-                        Text("\(Int((c.avance * 100).rounded())) %")
-                    }
+    // MARK: La barra de arriba
+
+    @ToolbarContentBuilder
+    private var barra: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            HStack(spacing: 10) {
+                Text("MAPIKO")
+                    .font(.headline.weight(.heavy))
+                    .tracking(3)
+                    .foregroundStyle(Estilo.lima)
+                if proyecto.show.modoShow {
+                    Text("En función")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Estilo.lima, in: Capsule())
+                        .foregroundStyle(Estilo.fondo)
                 }
             }
-            superficies
-            if let c = proyecto.elegida {
-                ajustes(c)
-                if c.superficie.forma != .mascara {
-                    if case .shader(let ruta) = c.contenido {
-                        ControlesDeShader(capa: c, efecto: false, ruta: ruta)
-                    }
-                    if let ruta = c.efecto, Self.llevaEfecto(c.contenido) {
-                        ControlesDeShader(capa: c, efecto: true, ruta: ruta)
-                    }
-                    if Self.esArchivo(c.contenido) {
-                        recorte
-                    }
+            .accessibilityElement(children: .combine)
+        }
+        ToolbarItem(placement: .principal) {
+            Button { viendoEstado = true } label: { EstadoDelProyector() }
+                .buttonStyle(.plain)
+                .popover(isPresented: $viendoEstado) {
+                    PanelDeEstado()
+                        .frame(width: 400, height: 620)
                 }
+                .help("Salida, proyector, medidor, iPad y bitácora")
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if !proyecto.show.modoShow {
+                Button { proyecto.deshacer() } label: { Label("Deshacer", systemImage: "arrow.uturn.backward") }
+                    .disabled(!proyecto.puedeDeshacer)
+                    .keyboardShortcut("z", modifiers: .command)
+                Button { proyecto.rehacer() } label: { Label("Rehacer", systemImage: "arrow.uturn.forward") }
+                    .disabled(!proyecto.puedeRehacer)
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
             }
-            Section("Opciones") {
-                Toggle("Ver el contenido en el iPad", isOn: $proyecto.vistaPrevia)
-                Toggle("Soldar esquinas", isOn: $proyecto.soldar)
+            Toggle(isOn: $proyecto.aprendiendoMIDI) {
+                Label("Aprender MIDI", systemImage: "pianokeys")
             }
-            SeccionDeCues()
-            SeccionDeTimelines()
-            SeccionDeTempo()
-            SeccionDeMIDI()
-            SeccionDeAudio()
-            SeccionDeBitacora()
-            fotoDeFondo
-            show
-            medicion
-            Section("Proyector") {
-                if let i = estado.info {
-                    LabeledContent("Pixeles", value: Self.tam(i.pixeles))
-                    LabeledContent("Puntos", value: "\(Self.tam(i.puntos)) a escala \(Double(i.escala))")
-                    LabeledContent("Hz máximos", value: "\(i.hzMax)")
-                    LabeledContent("Modo actual", value: i.modoActual)
-                    LabeledContent("Modo preferido", value: i.modoPreferido)
-                    LabeledContent("Modos que ofrece", value: i.modos.joined(separator: ", "))
-                    LabeledContent("Compensación de overscan", value: i.overscan)
-                } else {
-                    Text("Si el adaptador ya está conectado y el proyector muestra la pantalla del iPad, activa la duplicación de pantalla en Ajustes > Pantalla y brillo.")
-                        .foregroundStyle(.secondary)
+            .toggleStyle(.button)
+            .tint(Estilo.cian)
+            .help("Aprender MIDI: toca un control de Mapiko y luego mueve el del controlador")
+            if !proyecto.show.modoShow {
+                menuDelProyecto
+                Button {
+                    if proyecto.show.cues.isEmpty { sinCues = true } else { antesDelShow = true }
+                } label: {
+                    Label("Show", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(Estilo.fondo)
                 }
-            }
-            Section("iPad") {
-                LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
-                // Se refresca cada 2 segundos para que la temperatura esté al día.
-                TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    LabeledContent("Temperatura", value: Self.termico)
-                }
-                if !Vigilante.compartido.medidas.isEmpty {
-                    Text(Vigilante.compartido.medidas).foregroundStyle(.orange)
-                }
-                if Vigilante.compartido.avisosDeMemoria > 0 {
-                    LabeledContent("Avisos de poca memoria", value: "\(Vigilante.compartido.avisosDeMemoria)")
-                }
-                LabeledContent("Texturas BC (para HAP)", value: Self.bc)
-                LabeledContent("MapikoCore", value: Self.nucleo)
+                .buttonStyle(.borderedProminent)
+                .help("Entrar a modo show: GO, cues y opacidades, con la geometría bloqueada")
             }
         }
+    }
+
+    /// Versiones del mapeo y el paquete de show (la carpeta del proyecto completa, en un solo archivo .mapiko).
+    private var menuDelProyecto: some View {
+        Menu {
+            Section("Versiones del mapeo (una al abrir la app)") {
+                Button("Guardar versión ahora", systemImage: "clock.badge.checkmark") { proyecto.guardarVersion() }
+                Menu("Volver a una versión", systemImage: "clock.arrow.circlepath") {
+                    ForEach(proyecto.versiones, id: \.self) { v in
+                        Button(proyecto.fecha(de: v)) { proyecto.volverA(v) }
+                    }
+                }
+                .disabled(proyecto.versiones.isEmpty)
+            }
+            Section("El show en un archivo .mapiko (mapeo, medios y foto)") {
+                Button("Guardar copia del show…", systemImage: "square.and.arrow.up") { exportando = true }
+                Button("Abrir un show…", systemImage: "folder") { abriendoShow = true }
+            }
+        } label: {
+            Label("Proyecto", systemImage: "folder")
+        }
+        .help("Versiones, guardar copia y abrir un show")
+    }
+
+    // MARK: La columna
+
+    private var columna: some View {
+        VStack(spacing: 0) {
+            Picker("Panel", selection: $pestana) {
+                ForEach(Pestana.allCases, id: \.self) { Text($0.nombre) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            VStack(spacing: 8) {
+                if proyecto.aprendiendoMIDI {
+                    Aviso(icono: "pianokeys", texto: textoDeAprender, color: Estilo.cian)
+                }
+                if let c = proyecto.conversion {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressView(value: c.avance) {
+                            Text("Convirtiendo \(c.nombre)").font(.subheadline).lineLimit(1)
+                        } currentValueLabel: {
+                            Text("\(Int((c.avance * 100).rounded())) %").monospacedDigit()
+                        }
+                    }
+                    .padding(12)
+                    .background(Estilo.fila, in: .rect(cornerRadius: 10))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil ? 8 : 0)
+            switch pestana {
+            case .superficies: pestanaSuperficies
+            case .contenido: pestanaContenido
+            case .show: pestanaShow
+            }
+        }
+    }
+
+    private var textoDeAprender: String {
+        if let a = proyecto.porAprender {
+            return "Ahora mueve o aprieta el control MIDI para: \(nombreDeAccion(a))."
+        }
+        return "Toca un control de Mapiko (una opacidad, un cue, un control de shader…) y luego mueve el del controlador."
     }
 
     // MARK: Superficies
 
-    /// La de más arriba primero, como se ven en la pared.
-    private var superficies: some View {
-        Section {
-            ForEach(proyecto.mapeo.capas.reversed()) { c in
-                fila(c)
+    private var pestanaSuperficies: some View {
+        List {
+            Section {
+                agregar
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            } header: {
+                Text("Agregar")
             }
-        } header: {
-            HStack {
-                Text("Superficies")
-                Spacer()
-                Menu {
-                    Button("Cuadro") { agregar(.cuadro) }
-                    Button("Triángulo") { agregar(.triangulo) }
-                    Button("Círculo") { agregar(.circulo) }
-                    Button("Línea") { agregar(.linea) }
-                    Button("Máscara") { agregar(.mascara) }
-                } label: {
-                    Label("Agregar", systemImage: "plus")
+            Section {
+                if proyecto.mapeo.capas.isEmpty {
+                    Text("Todavía no hay superficies. Agrega una arriba.")
+                        .foregroundStyle(Estilo.tenue)
                 }
-                .textCase(nil)
+                // La de más arriba primero, como se ven en la pared.
+                ForEach(proyecto.mapeo.capas.reversed()) { c in
+                    fila(c)
+                }
+            } header: {
+                Text("En la pared (\(proyecto.mapeo.capas.count))")
+            } footer: {
+                Text("Toca una para elegirla. El ojo la oculta y el candado evita moverla por accidente.")
+            }
+            if let c = proyecto.elegida {
+                forma(c)
+                organizar(c)
             }
         }
+        .listaDeMapiko()
+    }
+
+    /// Las cinco formas a la vista, no escondidas en un menú.
+    private var agregar: some View {
+        HStack(spacing: 6) {
+            botonDeForma("Cuadro", "square", .cuadro)
+            botonDeForma("Triángulo", "triangle", .triangulo)
+            botonDeForma("Círculo", "circle", .circulo)
+            botonDeForma("Línea", "line.diagonal", .linea)
+            botonDeForma("Máscara", "scissors", .mascara)
+        }
+    }
+
+    private func botonDeForma(_ nombre: String, _ icono: String, _ forma: Forma) -> some View {
+        Button { agregar(forma) } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icono).font(.title3)
+                Text(nombre).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(Estilo.alto, in: .rect(cornerRadius: 10))
+            .contentShape(.rect(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Agregar \(nombre.lowercased())")
     }
 
     private func fila(_ c: CapaDeMapeo) -> some View {
         let elegida = proyecto.seleccion?.id == c.id
-        return HStack {
+        return HStack(spacing: 4) {
             Button {
                 proyecto.seleccion = Toque(c.id)
             } label: {
-                Text(c.grupo.map { "\(c.nombre) · \($0)" } ?? c.nombre)
-                    .fontWeight(elegida ? .semibold : .regular)
-                    .foregroundStyle(c.oculta ? Color.secondary : Color.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 12) {
+                    Image(systemName: Self.icono(c.superficie.forma))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(elegida ? Estilo.lima : Estilo.tenue)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(c.nombre)
+                            .fontWeight(elegida ? .semibold : .regular)
+                            .foregroundStyle(c.oculta ? Estilo.tenue : .white)
+                            .lineLimit(1)
+                        Text(c.grupo.map { "\(c.contenido.nombre) · \($0)" } ?? c.contenido.nombre)
+                            .font(.caption)
+                            .foregroundStyle(Estilo.tenue)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
             }
             Button {
                 proyecto.cambiar { m in
@@ -252,17 +393,29 @@ struct PanelDelIPad: View {
                 }
             } label: {
                 Image(systemName: c.oculta ? "eye.slash" : "eye")
+                    .foregroundStyle(c.oculta ? Estilo.tenue : .white)
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel(c.oculta ? "Mostrar \(c.nombre)" : "Ocultar \(c.nombre)")
             Button {
                 proyecto.cambiar { m in
                     if let i = m.indice(c.id) { m.capas[i].bloqueada.toggle() }
                 }
             } label: {
                 Image(systemName: c.bloqueada ? "lock.fill" : "lock.open")
+                    .foregroundStyle(c.bloqueada ? Estilo.lima : Estilo.tenue)
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel(c.bloqueada ? "Quitar candado a \(c.nombre)" : "Poner candado a \(c.nombre)")
         }
         .buttonStyle(.borderless)
-        .listRowBackground(elegida ? Color.accentColor.opacity(0.18) : nil)
+        .listRowBackground(elegida ? Estilo.elegido : nil)
+        .swipeActions {
+            Button("Borrar", systemImage: "trash", role: .destructive) {
+                proyecto.cambiar { m in m.borrar(c.id) }
+            }
+            Button("Duplicar", systemImage: "plus.square.on.square") { duplicar(c.id) }
+        }
     }
 
     private func agregar(_ forma: Forma) {
@@ -271,68 +424,28 @@ struct PanelDelIPad: View {
         proyecto.seleccion = Toque(id)
     }
 
-    // MARK: La superficie elegida
+    private func duplicar(_ id: Int) {
+        var nueva: Int?
+        proyecto.cambiar { m in nueva = m.duplicar(id) }
+        if let nueva { proyecto.seleccion = Toque(nueva) }
+    }
 
-    private func ajustes(_ c: CapaDeMapeo) -> some View {
-        Section(c.superficie.forma == .mascara ? "Máscara elegida" : "Superficie elegida") {
+    private static func icono(_ f: Forma) -> String {
+        switch f {
+        case .cuadro: "square"
+        case .triangulo: "triangle"
+        case .circulo: "circle"
+        case .linea: "line.diagonal"
+        case .mascara: "scissors"
+        }
+    }
+
+    /// Lo que cambia la figura de la elegida: malla, borde, grosor o, en una máscara, sus puntos.
+    @ViewBuilder
+    private func forma(_ c: CapaDeMapeo) -> some View {
+        Section("Forma de \(c.nombre)") {
             if c.superficie.forma == .mascara {
                 ajustesDeMascara(c)
-            } else {
-                Menu {
-                    Button(Contenido.alineacion.nombre) { asignar(.alineacion, a: c.id) }
-                    Button(Contenido.blanco.nombre) { asignar(.blanco, a: c.id) }
-                    Menu("Generadores") {
-                        ForEach(Generador.allCases, id: \.self) { g in
-                            Button(g.nombre) { asignar(.generador(g), a: c.id) }
-                        }
-                    }
-                    Menu("Shaders") {
-                        ForEach(proyecto.shaders.filter { !$0.efecto }, id: \.self) { sh in
-                            Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
-                        }
-                        incluidos(efecto: false)
-                    }
-                    ForEach(proyecto.medios, id: \.self) { m in
-                        Button(m.nombre) { asignar(m, a: c.id) }
-                    }
-                } label: {
-                    LabeledContent("Contenido", value: c.contenido.nombre)
-                }
-                if Self.llevaEfecto(c.contenido) {
-                    Menu {
-                        Button("Sin efecto") {
-                            proyecto.cambiar { m in
-                                if let i = m.indice(c.id) { m.capas[i].efecto = nil }
-                            }
-                        }
-                        ForEach(proyecto.shaders.filter(\.efecto), id: \.self) { sh in
-                            Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
-                        }
-                        incluidos(efecto: true)
-                    } label: {
-                        LabeledContent("Efecto", value: c.efecto.map(nombreDeShader) ?? "ninguno")
-                    }
-                }
-                HStack {
-                    Button("Importar de Archivos…") { importando = true }
-                    Spacer()
-                    PhotosPicker("De Fotos…", selection: $deFotos, matching: .any(of: [.images, .videos]))
-                }
-                .buttonStyle(.borderless)
-                Aprendible(.opacidad(c.id), "Opacidad") {
-                    deslizador("Opacidad", $proyecto.opacidadElegida)
-                }
-                Menu {
-                    ForEach(Mezcla.allCases, id: \.self) { mz in
-                        Button(mz.nombre) {
-                            proyecto.cambiar { m in
-                                if let i = m.indice(c.id) { m.capas[i].mezcla = mz }
-                            }
-                        }
-                    }
-                } label: {
-                    LabeledContent("Mezcla", value: c.mezcla.nombre)
-                }
             }
             if c.superficie.forma == .linea {
                 Stepper {
@@ -367,6 +480,22 @@ struct PanelDelIPad: View {
                     LabeledContent("Borde", value: Self.nombreDeBorde(c.difuminado))
                 }
             }
+            if c.superficie.forma == .triangulo {
+                Text("Arrastra sus tres esquinas en el lienzo, o afínalas con las flechas de abajo.")
+                    .foregroundStyle(Estilo.tenue)
+            }
+        }
+    }
+
+    /// Nombre, grupo, orden, duplicar y borrar, con palabras y no solo íconos.
+    private func organizar(_ c: CapaDeMapeo) -> some View {
+        Section("Organizar") {
+            Button {
+                nombreNuevo = c.nombre
+                renombrando = true
+            } label: {
+                LabeledContent("Nombre", value: c.nombre)
+            }
             Menu {
                 Button("Sin grupo") { agrupar(c.id, en: nil) }
                 ForEach(proyecto.mapeo.grupos, id: \.self) { g in
@@ -379,37 +508,25 @@ struct PanelDelIPad: View {
             } label: {
                 LabeledContent("Grupo", value: c.grupo ?? "ninguno")
             }
-            HStack {
-                Button("Renombrar") {
-                    nombreNuevo = c.nombre
-                    renombrando = true
-                }
-                Spacer()
-                Button {
-                    proyecto.cambiar { m in m.mover(c.id, 1) }
-                } label: {
-                    Image(systemName: "arrow.up")
-                }
-                Button {
-                    proyecto.cambiar { m in m.mover(c.id, -1) }
-                } label: {
-                    Image(systemName: "arrow.down")
-                }
-                Button {
-                    var id: Int?
-                    proyecto.cambiar { m in id = m.duplicar(c.id) }
-                    if let id { proyecto.seleccion = Toque(id) }
-                } label: {
-                    Image(systemName: "plus.square.on.square")
-                }
-                Button(role: .destructive) {
-                    proyecto.cambiar { m in m.borrar(c.id) }
-                } label: {
-                    Image(systemName: "trash")
-                }
+            HStack(spacing: 8) {
+                accion("Subir", "arrow.up") { proyecto.cambiar { m in m.mover(c.id, 1) } }
+                accion("Bajar", "arrow.down") { proyecto.cambiar { m in m.mover(c.id, -1) } }
+                accion("Duplicar", "plus.square.on.square") { duplicar(c.id) }
+                accion("Borrar", "trash", rol: .destructive) { proyecto.cambiar { m in m.borrar(c.id) } }
             }
-            .buttonStyle(.borderless)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         }
+    }
+
+    private func accion(_ nombre: String, _ icono: String, rol: ButtonRole? = nil, _ hacer: @escaping () -> Void) -> some View {
+        Button(role: rol, action: hacer) {
+            VStack(spacing: 4) {
+                Image(systemName: icono)
+                Text(nombre).font(.caption2.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.bordered)
     }
 
     /// Una máscara tapa de negro lo que tiene abajo. Sus puntos se mueven como esquinas; aquí se agregan,
@@ -424,27 +541,130 @@ struct PanelDelIPad: View {
         }
         if case .esquina(let k) = proyecto.seleccion?.punto, c.superficie.pts.indices.contains(k) {
             let pico = c.superficie.picosCompletos[k]
-            HStack {
-                Button("Agregar punto") {
+            HStack(spacing: 8) {
+                accion("Agregar punto", "plus.circle") {
                     var nuevo: Int?
                     proyecto.cambiar { m in nuevo = m.agregarPunto(c.id, despuesDe: k) }
                     if let nuevo { proyecto.seleccion = Toque(c.id, .esquina(nuevo)) }
                 }
-                Spacer()
-                Button(pico ? "Hacer curva" : "Hacer pico") {
+                accion(pico ? "Hacer curva" : "Hacer pico", pico ? "point.topleft.down.to.point.bottomright.curvepath" : "square") {
                     proyecto.cambiar { m in m.alternarPico(c.id, k) }
                 }
-                Spacer()
-                Button("Quitar", role: .destructive) {
+                accion("Quitar", "minus.circle", rol: .destructive) {
                     proyecto.cambiar { m in m.quitarPunto(c.id, k) }
                     proyecto.seleccion = Toque(c.id)
                 }
                 .disabled(c.superficie.pts.count <= 3)
             }
-            .buttonStyle(.borderless)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         } else {
-            Text("Toca un punto de la máscara para agregar otro junto a él, quitarlo o hacerlo pico.")
-                .foregroundStyle(.secondary)
+            Text("Toca un punto de la máscara en el lienzo para agregar otro junto a él, quitarlo o hacerlo pico.")
+                .foregroundStyle(Estilo.tenue)
+        }
+    }
+
+    // MARK: Contenido
+
+    @ViewBuilder
+    private var pestanaContenido: some View {
+        if let c = proyecto.elegida, c.superficie.forma != .mascara {
+            List {
+                contenido(c)
+                if case .shader(let ruta) = c.contenido {
+                    ControlesDeShader(capa: c, efecto: false, ruta: ruta)
+                }
+                if let ruta = c.efecto, Self.llevaEfecto(c.contenido) {
+                    ControlesDeShader(capa: c, efecto: true, ruta: ruta)
+                }
+                if Self.esArchivo(c.contenido) {
+                    recorte
+                }
+            }
+            .listaDeMapiko()
+            // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
+            .fileImporter(isPresented: $importando, allowedContentTypes: [.data, .folder], allowsMultipleSelection: true) { resultado in
+                do {
+                    try proyecto.importar(resultado.get())
+                } catch {
+                    avisar("No se pudo importar", error)
+                }
+            }
+        } else if proyecto.elegida != nil {
+            ContentUnavailableView("Una máscara no lleva contenido", systemImage: "scissors",
+                                   description: Text("Tapa de negro lo que tiene abajo en la lista. Su forma se ajusta en Superficies."))
+                .frame(maxHeight: .infinity)
+        } else {
+            ContentUnavailableView("Elige una superficie", systemImage: "hand.tap",
+                                   description: Text("Tócala en el lienzo o en la pestaña Superficies para escoger qué lleva."))
+                .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func contenido(_ c: CapaDeMapeo) -> some View {
+        Section("Lo que lleva \(c.nombre)") {
+            Menu {
+                Button(Contenido.alineacion.nombre) { asignar(.alineacion, a: c.id) }
+                Button(Contenido.blanco.nombre) { asignar(.blanco, a: c.id) }
+                Menu("Generadores") {
+                    ForEach(Generador.allCases, id: \.self) { g in
+                        Button(g.nombre) { asignar(.generador(g), a: c.id) }
+                    }
+                }
+                Menu("Shaders") {
+                    ForEach(proyecto.shaders.filter { !$0.efecto }, id: \.self) { sh in
+                        Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
+                    }
+                    incluidos(efecto: false)
+                }
+                if !proyecto.medios.isEmpty {
+                    Section("Importados") {
+                        ForEach(proyecto.medios, id: \.self) { m in
+                            Button(m.nombre) { asignar(m, a: c.id) }
+                        }
+                    }
+                }
+            } label: {
+                LabeledContent("Contenido", value: c.contenido.nombre)
+            }
+            HStack(spacing: 8) {
+                Button { importando = true } label: {
+                    Label("De Archivos", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 36)
+                }
+                PhotosPicker(selection: $deFotos, matching: .any(of: [.images, .videos])) {
+                    Label("De Fotos", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity, minHeight: 36)
+                }
+            }
+            .buttonStyle(.bordered)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            Aprendible(.opacidad(c.id), "Opacidad") {
+                deslizador("Opacidad", $proyecto.opacidadElegida)
+            }
+            Menu {
+                ForEach(Mezcla.allCases, id: \.self) { mz in
+                    Button(mz.nombre) {
+                        proyecto.cambiar { m in
+                            if let i = m.indice(c.id) { m.capas[i].mezcla = mz }
+                        }
+                    }
+                }
+            } label: {
+                LabeledContent("Mezcla", value: c.mezcla.nombre)
+            }
+            if Self.llevaEfecto(c.contenido) {
+                Menu {
+                    Button("Sin efecto") {
+                        proyecto.cambiar { m in
+                            if let i = m.indice(c.id) { m.capas[i].efecto = nil }
+                        }
+                    }
+                    ForEach(proyecto.shaders.filter(\.efecto), id: \.self) { sh in
+                        Button(sh.nombre) { proyecto.ponerShader(sh.ruta) }
+                    }
+                    incluidos(efecto: true)
+                } label: {
+                    LabeledContent("Efecto encima", value: c.efecto.map(nombreDeShader) ?? "ninguno")
+                }
+            }
         }
     }
 
@@ -462,69 +682,27 @@ struct PanelDelIPad: View {
 
     private func deslizador(_ nombre: String, _ valor: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            LabeledContent(nombre, value: "\(Int((valor.wrappedValue * 100).rounded())) %")
+            LabeledContent(nombre) {
+                Text("\(Int((valor.wrappedValue * 100).rounded())) %").monospacedDigit()
+            }
             Slider(value: valor, in: 0...1)
         }
     }
 
-    private var fotoDeFondo: some View {
-        Section("Foto de fondo") {
-            PhotosPicker(selection: $foto, matching: .images) {
-                Text(proyecto.fondo == nil ? "Elegir foto…" : "Cambiar foto…")
-            }
-            if proyecto.fondo != nil {
-                VStack(alignment: .leading, spacing: 2) {
-                    LabeledContent("Opacidad", value: "\(Int((proyecto.fondoOpacidad * 100).rounded())) %")
-                    Slider(value: $proyecto.fondoOpacidad, in: 0...1)
-                }
-                Button("Quitar foto", role: .destructive) { proyecto.quitarFondo() }
-            }
-            Text("Tómala parado junto al proyector, apuntando a la pared, para trazar encima. Solo se ve en el iPad.")
-                .foregroundStyle(.secondary)
+    // MARK: Show
+
+    private var pestanaShow: some View {
+        List {
+            SeccionDeCues()
+            SeccionDeTimelines()
+            SeccionDeTempo()
+            SeccionDeMIDI()
+            SeccionDeAudio()
         }
+        .listaDeMapiko()
     }
 
-    private func cargarFoto() {
-        guard let item = foto else { return }
-        Task {
-            do {
-                if let datos = try await item.loadTransferable(type: Data.self) {
-                    try proyecto.ponerFondo(datos)
-                }
-            } catch {
-                avisar("No se pudo poner la foto", error)
-            }
-            foto = nil
-        }
-    }
-
-    /// Versiones del mapeo y el paquete de show (la carpeta del proyecto completa, en un solo archivo .mapiko).
-    private var show: some View {
-        Section("Show") {
-            Button("Guardar versión ahora") { proyecto.guardarVersion() }
-            Menu {
-                ForEach(proyecto.versiones, id: \.self) { v in
-                    Button(proyecto.fecha(de: v)) { proyecto.volverA(v) }
-                }
-            } label: {
-                LabeledContent("Volver a una versión", value: "\(proyecto.versiones.count)")
-            }
-            .disabled(proyecto.versiones.isEmpty)
-            Button("Guardar copia del show…") { exportando = true }
-            Button("Abrir un show…") { abriendoShow = true }
-            Text("Una versión es el mapeo como estaba; se guarda una cada vez que abres la app y se puede deshacer. La copia del show lleva todo (mapeo, medios y foto) en un archivo .mapiko, para el SSD o para otro iPad.")
-                .foregroundStyle(.secondary)
-        }
-        .fileImporter(isPresented: $abriendoShow, allowedContentTypes: [.showDeMapiko, .folder]) { resultado in
-            switch resultado {
-            case .success(let url):
-                showPorAbrir = url
-                confirmandoShow = true
-            case .failure(let error):
-                avisar("No se pudo abrir el show", error)
-            }
-        }
-    }
+    // MARK: Ayudantes
 
     /// Imagen o video de la app Fotos, importado igual que uno de Archivos.
     private func importarDeFotos() {
@@ -632,18 +810,106 @@ struct PanelDelIPad: View {
             if let i = m.indice(id) { m.capas[i].nombre = String(nombre.prefix(40)) }
         }
     }
+}
 
-    // MARK: Medidor y sistema
+/// La píldora del centro de la barra: si hay proyector, a qué resolución y a cuántos cuadros va, y si hay calor.
+private struct EstadoDelProyector: View {
+    private let estado = EstadoSalida.compartido
+    private let medidor = Medidor.compartido
+    private let proyecto = Proyecto.compartido
+    private let vigilante = Vigilante.compartido
 
-    private var medicion: some View {
-        Section("Medidor") {
-            LabeledContent("Cuadros por segundo", value: "\(medidor.fps) de \(medidor.hz)")
-            LabeledContent("Cuadros perdidos", value: "\(medidor.perdidos)")
-            LabeledContent("Pausas", value: "\(medidor.pausas)")
-            LabeledContent("Tiempo por cuadro", value: String(format: "%.1f ms", medidor.msPorCuadro))
-            LabeledContent("Contando desde", value: medidor.desde.formatted(date: .omitted, time: .shortened))
-            Button("Reiniciar el contador") { medidor.reiniciar() }
+    var body: some View {
+        let info = estado.info
+        HStack(spacing: 8) {
+            Circle()
+                .fill(info == nil ? Estilo.tenue : Estilo.lima)
+                .frame(width: 9, height: 9)
+            if let info {
+                Text("Proyector · \(Int(info.pixeles.width))×\(Int(info.pixeles.height)) · \(medidor.fps) fps")
+                    .monospacedDigit()
+            } else {
+                Text("Sin proyector")
+            }
+            if proyecto.salida == .patron {
+                Text("Patrón")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Estilo.tenue.opacity(0.25), in: Capsule())
+            }
+            if !vigilante.medidas.isEmpty {
+                Image(systemName: "thermometer.high").foregroundStyle(.orange)
+            }
+            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Estilo.tenue)
         }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+        .background(Estilo.fila, in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// Lo del sistema, en un solo lugar: qué sale por el proyector, lo que dice la salida, el medidor, el iPad y la bitácora.
+private struct PanelDeEstado: View {
+    @Bindable private var proyecto = Proyecto.compartido
+    private let estado = EstadoSalida.compartido
+    private let medidor = Medidor.compartido
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Salida", selection: $proyecto.salida) {
+                    ForEach(ModoDeSalida.allCases, id: \.self) { Text($0.nombre) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Qué sale por el proyector")
+            } footer: {
+                if estado.info == nil {
+                    Text("No hay proyector. Se puede mapear con la vista previa y, al conectarlo, la salida se retoma sola. Si el proyector enseña la pantalla del iPad, activa la duplicación de pantalla en Ajustes > Pantalla y brillo y vuelve a abrir Mapiko.")
+                }
+            }
+            if let i = estado.info {
+                Section("Proyector") {
+                    LabeledContent("Pixeles", value: Self.tam(i.pixeles))
+                    LabeledContent("Puntos", value: "\(Self.tam(i.puntos)) a escala \(Double(i.escala))")
+                    LabeledContent("Hz máximos", value: "\(i.hzMax)")
+                    LabeledContent("Modo actual", value: i.modoActual)
+                    LabeledContent("Modo preferido", value: i.modoPreferido)
+                    LabeledContent("Modos que ofrece", value: i.modos.joined(separator: ", "))
+                    LabeledContent("Compensación de overscan", value: i.overscan)
+                }
+            }
+            Section("Medidor") {
+                LabeledContent("Cuadros por segundo", value: "\(medidor.fps) de \(medidor.hz)")
+                LabeledContent("Cuadros perdidos", value: "\(medidor.perdidos)")
+                LabeledContent("Pausas", value: "\(medidor.pausas)")
+                LabeledContent("Tiempo por cuadro", value: String(format: "%.1f ms", medidor.msPorCuadro))
+                LabeledContent("Contando desde", value: medidor.desde.formatted(date: .omitted, time: .shortened))
+                Button("Reiniciar el contador") { medidor.reiniciar() }
+            }
+            .monospacedDigit()
+            Section("iPad") {
+                LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
+                // Se refresca cada 2 segundos para que la temperatura esté al día.
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    LabeledContent("Temperatura", value: Self.termico)
+                }
+                if !Vigilante.compartido.medidas.isEmpty {
+                    Text(Vigilante.compartido.medidas).foregroundStyle(.orange)
+                }
+                if Vigilante.compartido.avisosDeMemoria > 0 {
+                    LabeledContent("Avisos de poca memoria", value: "\(Vigilante.compartido.avisosDeMemoria)")
+                }
+                LabeledContent("Texturas BC (para HAP)", value: Self.bc)
+                LabeledContent("MapikoCore", value: Self.nucleo)
+            }
+            SeccionDeBitacora()
+        }
+        .listaDeMapiko()
     }
 
     private static func tam(_ s: CGSize) -> String {

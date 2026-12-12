@@ -33,6 +33,14 @@ targets:
         # La carpeta del proyecto se ve y se copia desde la app Archivos. Va aquí y no como
         # INFOPLIST_KEY_UIFileSharingEnabled: Xcode no conoce esa clave y la tira sin avisar.
         UIFileSharingEnabled: true
+        # La escena del proyector se declara aquí. Con el ciclo de vida de SwiftUI, en iPadOS 26 el sistema
+        # no le pregunta al Delegado por la pantalla externa: si no está en esta lista, solo duplica el iPad.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: Proyector
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).EscenaDelProyector
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: mx.entropy.mapiko.show
             UTTypeDescription: Show de Mapiko
@@ -54,7 +62,6 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: Mapiko
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: "YES"

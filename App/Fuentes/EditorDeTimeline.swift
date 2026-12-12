@@ -73,7 +73,7 @@ struct EditorDeTimeline: View {
             Button { proyecto.tocar(.grabar) } label: {
                 Label("Grabar", systemImage: proyecto.grabando ? "record.circle.fill" : "record.circle")
             }
-            .foregroundStyle(proyecto.grabando ? Color.red : Color.accentColor)
+            .foregroundStyle(proyecto.grabando ? Color.red : Estilo.lima)
             .background(eligiendo(.grabar))
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 Text("\(Proyecto.tiempo(proyecto.posicion())) / \(Proyecto.tiempo(tl.duracion))")
@@ -123,7 +123,7 @@ struct EditorDeTimeline: View {
 
     /// Naranja mientras ese control espera su control MIDI.
     private func eligiendo(_ a: AccionMIDI) -> Color {
-        proyecto.aprendiendoMIDI && proyecto.porAprender == a ? Color.orange.opacity(0.5) : Color.clear
+        proyecto.aprendiendoMIDI && proyecto.porAprender == a ? Estilo.aprendiendo : Color.clear
     }
 
     // MARK: Nombres de las pistas
@@ -269,7 +269,8 @@ struct EditorDeTimeline: View {
         .font(.caption2)
         .padding(.horizontal, 4)
         .frame(height: regla - 4)
-        .background(elegido == .marcador(m.id) ? Color.accentColor : Color(white: 0.3), in: RoundedRectangle(cornerRadius: 3))
+        .foregroundStyle(elegido == .marcador(m.id) ? Estilo.fondo : Color.white)
+        .background(elegido == .marcador(m.id) ? Estilo.lima : Color(white: 0.3), in: RoundedRectangle(cornerRadius: 3))
         .fixedSize()
     }
 
@@ -602,7 +603,7 @@ struct SeccionDeTimelines: View {
                 } label: {
                     LabeledContent(tl.nombre, value: Proyecto.tiempo(tl.duracion))
                 }
-                .listRowBackground(show.abierta == tl.id ? Color.accentColor.opacity(0.25) : nil)
+                .listRowBackground(show.abierta == tl.id ? Estilo.elegido : nil)
                 .contextMenu {
                     Button("Renombrar…", systemImage: "pencil") {
                         nombre = tl.nombre

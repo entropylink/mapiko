@@ -35,7 +35,7 @@ struct SeccionDeCues: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .listRowBackground(show.actual == cue.id ? Color.accentColor.opacity(0.25) : nil)
+                .listRowBackground(show.actual == cue.id ? Estilo.elegido : nil)
                 .contextMenu { menu(cue) }
             }
             Button("Guardar cue nuevo con lo de ahora", systemImage: "plus") { proyecto.guardarCue() }
@@ -110,9 +110,11 @@ struct PanelDelShow: View {
             }
             Section {
                 control(.go, enfasis: true) {
-                    VStack(alignment: .leading) {
-                        Text("GO").font(.largeTitle.bold())
-                        Text(queSigue).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("GO")
+                            .font(.system(size: 48, weight: .heavy))
+                            .foregroundStyle(goSirve ? Estilo.lima : Estilo.tenue)
+                        Text(queSigue).foregroundStyle(Estilo.tenue)
                     }
                 }
                 .keyboardShortcut(.space, modifiers: [])
@@ -158,14 +160,17 @@ struct PanelDelShow: View {
             SeccionDeAudio()
             SeccionDeBitacora()
             Section {
-                Label("Mantén apretado para salir del modo show", systemImage: "lock.open")
-                    .foregroundStyle(.secondary)
+                Label("Mantén apretado aquí para salir del modo show", systemImage: "lock.open")
+                    .foregroundStyle(Estilo.tenue)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
                     .onLongPressGesture(minimumDuration: 1.5) {
                         proyecto.aprendiendoMIDI = false
                         proyecto.cambiarShow { $0.modoShow = false }
                     }
             }
         }
+        .listaDeMapiko()
         // En modo show el iPad no se bloquea solo, aunque no haya proyector.
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = EstadoSalida.compartido.info != nil }
@@ -193,12 +198,12 @@ struct PanelDelShow: View {
                 etiqueta()
                 Spacer()
                 if let m = midiDe(accion, show) {
-                    Text(m).font(.caption).foregroundStyle(.secondary)
+                    Text(m).font(.caption).foregroundStyle(Estilo.tenue)
                 }
             }
-            .padding(.vertical, enfasis ? 8 : 0)
+            .padding(.vertical, enfasis ? 8 : 4)
         }
-        .listRowBackground(eligiendo ? Color.orange.opacity(0.35) : activo ? Color.accentColor.opacity(0.25) : nil)
+        .listRowBackground(eligiendo ? Estilo.aprendiendo : activo ? Estilo.elegido : nil)
     }
 
     @ViewBuilder

@@ -38,7 +38,7 @@ En el panel, pon "Salida" en "Patrón de prueba".
 Conecta el hub al proyector por HDMI y a la corriente, y abre la app.
 
 1. **Salida limpia.** El proyector debe mostrar el patrón con el borde blanco completo en los cuatro lados. Si falta un lado, apaga el sobrebarrido (overscan) en el menú del Epson. Anota los "Modos que ofrece".
-2. **Si el proyector muestra la pantalla del iPad** en vez del patrón, activa la duplicación de pantalla en Ajustes > Pantalla y brillo y vuelve a abrir la app.
+2. **Si el proyector muestra la pantalla del iPad** en vez del patrón, activa la duplicación de pantalla en Ajustes > Pantalla y brillo y vuelve a abrir la app. Desde diciembre de 2026, la escena del proyector va declarada en el Info.plist: sin eso, en iPadOS 26 el sistema solo duplicaba el iPad.
 3. **Texturas BC.** Anota el sí o no; decide si algún día entra HAP.
 4. **Algo sale mal.** Con el patrón en el proyector, bloquea el iPad y luego cambia de app. Anota qué ve el público: negro, imagen congelada o la pantalla del iPad.
 5. **Resistencia.** Deja el patrón 30 minutos conectado a corriente. El cuadro verde no debe brincar. Anota la temperatura al final.
@@ -55,13 +55,25 @@ La prueba de varios videos HEVC queda para la siguiente versión. Anota los resu
 
 El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido siguen igual. Si conectas un proyector de otra resolución, la superficie se escala para quedar en el mismo lugar.
 
+## Dónde está cada cosa
+
+- **Barra de arriba:**
+  - El estado del proyector, en el centro. Al tocarlo se abre lo del sistema: qué sale (Mapeo o Patrón de prueba), los datos del proyector, el medidor de cuadros, el iPad y la bitácora.
+  - A la derecha van deshacer y rehacer, "Aprender MIDI" (se pone cian mientras está encendido), el menú Proyecto y el botón Show.
+  - El menú Proyecto tiene las versiones, "Guardar copia del show…" y "Abrir un show…".
+- **Lienzo:** a la izquierda. Abajo tiene lo elegido, las flechas, "×10", "Soldar", "Previa" (ver el contenido en el iPad) y "Foto" (la foto de fondo).
+- **Columna de la derecha:** tiene tres pestañas.
+  - **Superficies:** agregar, la lista y la forma de la elegida.
+  - **Contenido:** lo que lleva la elegida, la opacidad, la mezcla, el efecto, los controles del shader y el recorte.
+  - **Show:** cues, timelines, tempo, MIDI y audio.
+
 ## El editor (Fase 3)
 
 - **Elegir y mover:**
   - Toca una superficie para elegirla. Arrastra sus esquinas, o arrástrala desde adentro para moverla entera.
   - Tocar fuera de todas quita la elección.
   - Si la superficie tiene malla, sus puntos también se arrastran.
-- **Afinar:** las flechas de abajo empujan el punto elegido 1 pixel del proyector por toque, o 10 con "×10". Si no hay punto elegido, mueven la superficie entera. Con teclado, sirven las flechas, y Mayús empuja 10.
+- **Afinar:** las flechas de abajo empujan el punto elegido 1 pixel del proyector por toque, o 10 con "×10". Si dejas una apretada, sigue moviendo, primero despacio y luego rápido. Si no hay punto elegido, mueven la superficie entera. Con teclado, sirven las flechas, y Mayús empuja 10.
 - **Esquinas soldadas:** dos esquinas que caen en el mismo lugar se mueven juntas. Al soltar una cerca de otra, se pega. Se apaga con "Soldar esquinas".
 - **Deshacer y rehacer:** con los botones de abajo, o con ⌘Z y ⌘⇧Z en un teclado. Varios empujes seguidos cuentan como un solo paso.
 - **La lista "Superficies":**
@@ -285,6 +297,7 @@ Toca uno (se pone naranja) y mueve o aprieta el control MIDI. Abajo de la secci�
 
 - Úsalo en modo Preset: el botón DAW/Preset debe estar apagado. En modo DAW manda mensajes de Mackie que Mapiko no usa.
 - Los pads mandan notas y las perillas y el fader mandan CC; las teclas también sirven como botones.
+- **Enciende "Asignar solo al controlador que lo mandó".** Cada perilla del Oxygen sale dos veces, por dos puertos y con números distintos. Por ejemplo, la perilla 5 sale como CC 14 por el puerto principal, y la perilla 3 sale también como CC 14 por el puerto DAW. Sin esa opción, asignar una perilla haría que la otra moviera lo mismo. (Visto el 11 de diciembre de 2026 en Windows: perillas = CC 33, 34, 35, 64, 14, 91, 73 y 7 por el puerto principal, y CC 12 a 15 y 22 a 25 por el puerto DAW; teclas y pads = notas en el canal 1.)
 - Mapiko todavía no prende las luces de los pads. M-Audio no publica cómo se hace.
 
 **Pruebas de salida de esta parte:**

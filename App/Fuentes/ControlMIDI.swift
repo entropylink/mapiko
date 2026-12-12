@@ -39,7 +39,7 @@ func nombreDeAccion(_ a: AccionMIDI) -> String {
     }
 }
 
-/// Un renglón para elegir esa acción al aprender MIDI. Se pone naranja mientras espera su control.
+/// Un renglón para elegir esa acción al aprender MIDI. Se pone cian mientras espera su control.
 struct BotonDeAprender: View {
     let accion: AccionMIDI
     let etiqueta: String
@@ -60,7 +60,7 @@ struct BotonDeAprender: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .listRowBackground(proyecto.porAprender == accion ? Color.orange.opacity(0.35) : nil)
+        .listRowBackground(proyecto.porAprender == accion ? Estilo.aprendiendo : nil)
         // Al elegir el destino de un oscilador, solo sirve lo que se mueve (no los botones).
         .disabled(proyecto.destinoDe != nil && (accion.esBoton || accion == .tempo))
     }
