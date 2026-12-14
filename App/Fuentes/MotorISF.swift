@@ -148,6 +148,11 @@ final class MotorISF {
         "\(escena) \(id < 0 ? -id - 1 : id) \(efecto ? "efecto" : "contenido") \(ruta)"
     }
 
+    /// La de un efecto de la superficie: cada efecto de la pila lleva la suya, aunque dos sean el mismo shader.
+    static func claveDeEfecto(_ id: Int, escena: Int, _ e: EfectoDeCapa) -> String {
+        clave(id, escena: escena, efecto: true, ruta: e.id == 0 ? e.ruta : "\(e.ruta) #\(e.id)")
+    }
+
     /// Un botón (entrada "event"): vale verdadero en el siguiente cuadro y luego vuelve a falso.
     func disparar(_ clave: String, _ nombre: String) {
         disparos.insert("\(clave) \(nombre)")

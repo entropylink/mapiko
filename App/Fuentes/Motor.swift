@@ -306,7 +306,7 @@ final class Motor {
         return par
     }
 
-    /// La textura de cada superficie con imagen, video o shader, con su efecto encima si tiene. Los shaders y
+    /// La textura de cada superficie con imagen, video o shader, con sus efectos encima si tiene. Los shaders y
     /// los efectos se dibujan aquí, antes de empezar a dibujar las superficies.
     private func texturasDe(_ escena: EscenaADibujar, revision: Int, hora: CFTimeInterval,
                             comandos: any MTLCommandBuffer) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
@@ -332,16 +332,22 @@ final class Motor {
             case .alineacion, .blanco, .generador:
                 break
             }
-            if let ruta = c.efecto, let base = t {
-                let clave = MotorISF.clave(c.id, escena: escena.id, efecto: true, ruta: ruta)
-                // Mientras el efecto compila se ve el contenido sin él.
-                if let f = medido(ruta, tamano: tamano, {
-                    isf.textura(ruta, clave: clave, parametros: c.parametrosDelEfecto, enlaces: c.enlacesDeAudioDelEfecto, respuestas: c.respuestasDelEfecto,
-                                entrada: (base.textura, !base.deAbajo), tamano: tamano,
-                                revision: revision, hora: hora, comandos: $0)
-                }) {
-                    t = (f, true)
+            // Los efectos en orden: cada uno recibe lo que dejó el anterior.
+            if var base = t {
+                for e in c.efectos {
+                    let clave = MotorISF.claveDeEfecto(c.id, escena: escena.id, e)
+                    let a = c.ajustes(de: e)
+                    let entrada = base
+                    // Mientras un efecto compila, se salta.
+                    if let f = medido(e.ruta, tamano: tamano, {
+                        isf.textura(e.ruta, clave: clave, parametros: a.parametros, enlaces: a.enlaces, respuestas: a.respuestas,
+                                    entrada: (entrada.textura, !entrada.deAbajo), tamano: tamano,
+                                    revision: revision, hora: hora, comandos: $0)
+                    }) {
+                        base = (f, true)
+                    }
                 }
+                t = base
             }
             if let u = t, u.deAbajo, tamano != completo,
                let grande = reescalador.agrandar(u.textura, a: completo.0, completo.1, llave: "\(escena.id) \(c.id)",

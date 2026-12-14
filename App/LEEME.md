@@ -148,7 +148,9 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
 - **Efectos:** los Surface FX y los filtros ISF (los que reciben `inputImage`) van en "Efecto", encima de una imagen, un video o un shader.
   - Vienen 24 efectos para video: RGB Split, Glitch, LED Pixels, Echo Trails, Neon Edges, Mirror, Ripple, Zoom Pulse, Tunnel, Hue Cycle, Duotone, Strobe, VHS, Slices, Twirl, Glow, Video Particles, Halftone, Shake, Wave Warp, Heat Vision, Blur, Posterize y el caleidoscopio.
   - Se configuran igual que un shader: Motion Presets, el sonido de cada slider (kick, snare, hats, bass, melody, level) y su loop. Master › Mix mezcla el efecto con el video y ningún preset lo mueve.
-  - **Random Effect** (el dado, abajo de Effect on Top): un efecto al azar, sus sliders movidos al azar y un sonido para cada uno con Smart Mix, Smooth Random o Punchy. Es una base: cada toque da otra.
+  - **Varios a la vez:** "Add Effect" pone uno encima de los demás. Se aplican en el orden de la lista, cada uno sobre lo que dejó el anterior; Up y Down los reordenan, Change abre la galería para cambiar ese, y cada uno tiene sus propios valores, sonidos, loops y MIDI.
+  - **Random Effects** (el dado): de uno a tres efectos al azar en lugar de los que había, con sus sliders movidos al azar y un sonido para cada uno con Smart Mix, Smooth Random o Punchy. Es una base: cada toque da otra.
+  - Los shows de antes abren con su efecto tal cual (el primero de la pila guarda sus valores con el nombre solo; los demás, con "id·nombre"). Ver `EfectoDeCapa`.
 - **Controles:** cada entrada del shader sale abajo, en "Shader" o "Efecto": deslizadores, interruptores, menús, colores y botones.
   - Mover uno se deshace como cualquier cambio.
   - Los generadores de los Materials (animadores, filtros, contadores) corren solos.

@@ -216,7 +216,7 @@ struct GaleriaDeShaders: View {
             Divider()
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 16) {
-                    if efecto {
+                    if efecto, proyecto.efectoEnGaleria != nil {
                         Button {
                             alElegir(.ninguno)
                         } label: {
@@ -224,7 +224,7 @@ struct GaleriaDeShaders: View {
                                 RoundedRectangle(cornerRadius: 10).fill(Marca.fila)
                                     .aspectRatio(16 / 9, contentMode: .fit)
                                     .overlay(Image(systemName: "nosign").font(.title).foregroundStyle(Marca.tenue))
-                                Text("No Effect").font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                                Text("Remove This Effect").font(.subheadline.weight(.medium)).foregroundStyle(.white)
                             }
                         }
                         .buttonStyle(.plain)

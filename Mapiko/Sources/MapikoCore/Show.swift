@@ -9,7 +9,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
     public var opacidad: Double
     public var mezcla: Mezcla
     public var parametros: [String: [Double]]
-    public var efecto: String?
+    public var efectos: [EfectoDeCapa]
     public var parametrosDelEfecto: [String: [Double]]
 
     public init(_ c: CapaDeMapeo) {
@@ -18,8 +18,19 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         opacidad = c.opacidad
         mezcla = c.mezcla
         parametros = c.parametros
-        efecto = c.efecto
+        efectos = c.efectos
         parametrosDelEfecto = c.parametrosDelEfecto
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        contenido = try c.decode(Contenido.self, forKey: .contenido)
+        oculta = try c.decode(Bool.self, forKey: .oculta)
+        opacidad = try c.decode(Double.self, forKey: .opacidad)
+        mezcla = try c.decode(Mezcla.self, forKey: .mezcla)
+        parametros = try c.decode([String: [Double]].self, forKey: .parametros)
+        efectos = try c.decodeIfPresent([EfectoDeCapa].self, forKey: .efectos) ?? EfectoDeCapa.delFormatoViejo(decoder)
+        parametrosDelEfecto = try c.decode([String: [Double]].self, forKey: .parametrosDelEfecto)
     }
 
     public func aplicar(a c: inout CapaDeMapeo) {
@@ -28,7 +39,12 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         c.opacidad = opacidad
         c.mezcla = mezcla
         c.parametros = parametros
-        c.efecto = efecto
+        // Los sonidos y respuestas de un efecto que el cue ya no lleva se olvidan.
+        let ids = Set(efectos.map(\.id))
+        let sigue = { (k: String) in ids.contains(EfectoDeCapa.partir(k).id) }
+        c.efectos = efectos
+        c.enlacesDeAudioDelEfecto = c.enlacesDeAudioDelEfecto.filter { sigue($0.key) }
+        c.respuestasDelEfecto = c.respuestasDelEfecto.filter { sigue($0.key) }
         c.parametrosDelEfecto = parametrosDelEfecto
     }
 
@@ -214,7 +230,7 @@ public func mapeoEnFundido(_ m: Mapeo, desde: [Int: EstadoDeCapa], k: Double) ->
             continue
         }
         let (oa, ob) = (a.visible, b.visible)
-        if c.superficie.forma == .mascara || (a.contenido == b.contenido && a.efecto == b.efecto) {
+        if c.superficie.forma == .mascara || (a.contenido == b.contenido && a.efectos == b.efectos) {
             var n = c
             n.oculta = false
             n.opacidad = oa + (ob - oa) * k

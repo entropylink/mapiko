@@ -9,12 +9,62 @@ struct ControlesDeShader: View {
     /// Los del efecto de la superficie, o los de su contenido.
     let efecto: Bool
     let ruta: String
+    /// Cuál de los efectos de la pila. Sus entradas se nombran con su clave (ver `EfectoDeCapa.clave`), así todo
+    /// lo de abajo guarda y asigna sin confundirse con los otros efectos.
+    var cual: EfectoDeCapa? = nil
+    /// Su lugar en la pila y cuántos hay, para subirlo y bajarlo.
+    var lugar: (Int, Int)? = nil
+    /// Abre la galería para cambiarlo por otro.
+    var alCambiar: (() -> Void)? = nil
     private let proyecto = Proyecto.compartido
     @State private var guardando = false
     @State private var nombreDelPreset = ""
 
     private var titulo: String {
-        (efecto ? "Effect: " : "Shader: ") + nombreDeShader(ruta)
+        if let lugar, lugar.1 > 1 { return "Effect \(lugar.0 + 1): " + nombreDeShader(ruta) }
+        return (efecto ? "Effect: " : "Shader: ") + nombreDeShader(ruta)
+    }
+
+    private func clave(_ nombre: String) -> String { cual?.clave(nombre) ?? nombre }
+
+    /// Las entradas con el nombre que llevan en la superficie.
+    private func conClaves(_ isf: ShaderISF) -> ShaderISF {
+        guard cual != nil else { return isf }
+        var r = isf
+        r.entradas = isf.entradas.map { e in
+            var e = e
+            e.nombre = clave(e.nombre)
+            return e
+        }
+        return r
+    }
+
+    @ViewBuilder
+    private var pila: some View {
+        if let cual, let lugar {
+            HStack(spacing: 0) {
+                if let alCambiar {
+                    Button("Change", systemImage: "arrow.left.arrow.right", action: alCambiar)
+                        .frame(maxWidth: .infinity)
+                }
+                Button("Up", systemImage: "arrow.up") { mover(cual.id, -1) }
+                    .disabled(lugar.0 == 0)
+                    .frame(maxWidth: .infinity)
+                Button("Down", systemImage: "arrow.down") { mover(cual.id, 1) }
+                    .disabled(lugar.0 == lugar.1 - 1)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderless)
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    /// La lista va en el orden en que se aplican: el de arriba primero y cada uno encima del anterior.
+    private func mover(_ id: Int, _ paso: Int) {
+        proyecto.cambiar { m in
+            if let i = m.indice(capa.id) { m.capas[i].moverEfecto(id, paso) }
+        }
     }
 
     var body: some View {
@@ -23,7 +73,10 @@ struct ControlesDeShader: View {
                 switch motor.encabezado(ruta, revision: proyecto.revision) {
                 case .failure(let f):
                     Text(f.errorDescription ?? "Couldn't read").foregroundStyle(.red)
-                case .success(let isf):
+                case .success(let original):
+                    let isf = conClaves(original)
+                    let fx = original.entradaDeEfecto.map(clave)
+                    pila
                     if let e = motor.errores[ruta] {
                         Text("Doesn't compile. \(e)")
                             .font(.footnote.monospaced())
@@ -38,12 +91,12 @@ struct ControlesDeShader: View {
                     if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
                         MedidoresDeAudio(motor: motor)
                     }
-                    ForEach(isf.entradas.filter { !$0.oculta && $0.nombre != isf.entradaDeEfecto }, id: \.nombre) { e in
+                    ForEach(isf.entradas.filter { !$0.oculta && $0.nombre != fx }, id: \.nombre) { e in
                         control(e, valores[e.nombre] ?? [0], motor: motor)
                     }
                     if isf.usaCamara {
                         ControlesDeCamara()
-                    } else if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != isf.entradaDeEfecto }) {
+                    } else if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != fx }) {
                         Text("Image inputs still come through black.")
                             .foregroundStyle(.secondary)
                     }
@@ -53,10 +106,7 @@ struct ControlesDeShader: View {
                 proyecto.cambiar { m in
                     guard let i = m.indice(capa.id) else { return }
                     if efecto {
-                        m.capas[i].efecto = nil
-                        m.capas[i].parametrosDelEfecto = [:]
-                        m.capas[i].enlacesDeAudioDelEfecto = [:]
-                        m.capas[i].respuestasDelEfecto = [:]
+                        if let cual { m.capas[i].quitarEfecto(cual.id) } else { m.capas[i].quitarEfectos() }
                     } else {
                         m.capas[i].parametros = [:]
                         m.capas[i].enlacesDeAudio = [:]
@@ -73,7 +123,9 @@ struct ControlesDeShader: View {
     /// música y su loop. Los de fábrica y los guardados (que sirven en cualquier shader con sliders del mismo nombre).
     private func menuDePresets(_ isf: ShaderISF, _ valores: [String: [Double]]) -> some View {
         let floats = Set(isf.entradas.filter { $0.tipo == .float }.map(\.nombre))
-        let guardados = proyecto.presets.filter { !Set($0.ajustes.keys).isDisjoint(with: floats) }
+        // Los guardados llevan el nombre de cada slider sin el id del efecto, para servir en cualquier shader.
+        let sinId = Set(floats.map { EfectoDeCapa.partir($0).nombre })
+        let guardados = proyecto.presets.filter { !Set($0.ajustes.keys).isDisjoint(with: sinId) }
         let etiquetas = Dictionary(isf.entradas.map { ($0.nombre, $0.etiqueta ?? $0.nombre) }) { a, _ in a }
         return Menu {
             Section("Ready-Made") {
@@ -91,7 +143,8 @@ struct ControlesDeShader: View {
                 Section("Saved") {
                     ForEach(guardados) { g in
                         Button(g.nombre) {
-                            proyecto.aplicar(g.ajustes.filter { floats.contains($0.key) }, capa: capa.id, efecto: efecto, etiquetas: etiquetas)
+                            let ajustes = Dictionary(g.ajustes.filter { sinId.contains($0.key) }.map { (clave($0.key), $0.value) }) { a, _ in a }
+                            proyecto.aplicar(ajustes, capa: capa.id, efecto: efecto, etiquetas: etiquetas)
                         }
                     }
                     Menu("Delete a Saved Preset") {
@@ -115,7 +168,8 @@ struct ControlesDeShader: View {
             Button("Save") {
                 let nombre = nombreDelPreset.trimmingCharacters(in: .whitespaces)
                 guard !nombre.isEmpty else { return }
-                proyecto.guardarPreset(nombre, proyecto.ajustesActuales(capa, efecto: efecto, entradas: isf.entradas))
+                let actuales = proyecto.ajustesActuales(capa, efecto: efecto, entradas: isf.entradas)
+                proyecto.guardarPreset(nombre, Dictionary(actuales.map { (EfectoDeCapa.partir($0.key).nombre, $0.value) }) { a, _ in a })
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -193,7 +247,11 @@ struct ControlesDeShader: View {
         case .bool:
             Toggle(etiqueta, isOn: Binding(get: { (v.first ?? 0) != 0 }, set: { poner(e.nombre, [$0 ? 1 : 0]) }))
         case .event:
-            Button(etiqueta) { motor.disparar(MotorISF.clave(capa.id, escena: proyecto.escenas.editada, efecto: efecto, ruta: ruta), e.nombre) }
+            Button(etiqueta) {
+                let escena = proyecto.escenas.editada
+                motor.disparar(cual.map { MotorISF.claveDeEfecto(capa.id, escena: escena, $0) }
+                               ?? MotorISF.clave(capa.id, escena: escena, efecto: efecto, ruta: ruta), EfectoDeCapa.partir(e.nombre).nombre)
+            }
         case .long:
             let valores = e.valores ?? []
             let actual = Int((v.first ?? 0).rounded())

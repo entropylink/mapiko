@@ -52,8 +52,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var mezcla = Mezcla.normal
     /// Los valores de las entradas del shader (solo las que se cambiaron; las demás llevan su valor por defecto).
     public var parametros: [String: [Double]] = [:]
-    /// Un Surface FX o un filtro ISF encima del contenido: la ruta de su .fs dentro de la carpeta de medios.
-    public var efecto: String?
+    /// Surface FX o filtros ISF encima del contenido, en orden: cada uno recibe lo que dejó el anterior.
+    public var efectos: [EfectoDeCapa] = []
+    /// Los valores de todos los efectos, cada uno con su clave (ver `EfectoDeCapa.clave`).
     public var parametrosDelEfecto: [String: [Double]] = [:]
     /// Qué señal del audio mueve cada entrada del shader (las que no están siguen su nombre: mat_kick…).
     public var enlacesDeAudio: [String: Senal] = [:]
@@ -95,7 +96,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         opacidad = try c.decodeIfPresent(Double.self, forKey: .opacidad) ?? 1
         mezcla = try c.decodeIfPresent(Mezcla.self, forKey: .mezcla) ?? .normal
         parametros = try c.decodeIfPresent([String: [Double]].self, forKey: .parametros) ?? [:]
-        efecto = try c.decodeIfPresent(String.self, forKey: .efecto)
+        efectos = try c.decodeIfPresent([EfectoDeCapa].self, forKey: .efectos)
+            ?? EfectoDeCapa.delFormatoViejo(decoder)
         parametrosDelEfecto = try c.decodeIfPresent([String: [Double]].self, forKey: .parametrosDelEfecto) ?? [:]
         enlacesDeAudio = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudio) ?? [:]
         enlacesDeAudioDelEfecto = try c.decodeIfPresent([String: Senal].self, forKey: .enlacesDeAudioDelEfecto) ?? [:]
@@ -111,7 +113,96 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     }
 }
 
+/// Un efecto encima del contenido de una superficie. Sus valores, sonidos y respuestas van en los diccionarios
+/// "DelEfecto" de la superficie con la clave `clave(nombre)`: el primero (id 0, el que ya existía antes de poder
+/// poner varios) con el nombre solo; los demás con "id·nombre". Así los cues, el timeline, los loops y el MIDI
+/// sirven igual para todos, y quitar o reordenar uno no cambia las claves de los otros.
+public struct EfectoDeCapa: Codable, Hashable, Sendable {
+    public var id: Int
+    /// La ruta de su .fs dentro de la carpeta de medios.
+    public var ruta: String
+
+    public init(id: Int, ruta: String) {
+        (self.id, self.ruta) = (id, ruta)
+    }
+
+    public func clave(_ nombre: String) -> String {
+        id == 0 ? nombre : "\(id)\(Self.separador)\(nombre)"
+    }
+
+    static let separador = "·"
+
+    /// De qué efecto es una clave y el nombre de la entrada sin el id.
+    public static func partir(_ clave: String) -> (id: Int, nombre: String) {
+        guard let r = clave.range(of: separador), let id = Int(clave[..<r.lowerBound]) else { return (0, clave) }
+        return (id, String(clave[r.upperBound...]))
+    }
+
+    /// Un proyecto o un cue de antes guardaba un solo efecto en "efecto".
+    static func delFormatoViejo(_ decoder: any Decoder) throws -> [EfectoDeCapa] {
+        let c = try decoder.container(keyedBy: ClaveVieja.self)
+        return try c.decodeIfPresent(String.self, forKey: .efecto).map { [EfectoDeCapa(id: 0, ruta: $0)] } ?? []
+    }
+
+    private enum ClaveVieja: String, CodingKey { case efecto }
+}
+
 extension CapaDeMapeo {
+    /// Los valores, sonidos y respuestas de un efecto, con los nombres de sus entradas.
+    public func ajustes(de e: EfectoDeCapa) -> (parametros: [String: [Double]], enlaces: [String: Senal], respuestas: [String: Respuesta]) {
+        (Self.soloDe(e, parametrosDelEfecto), Self.soloDe(e, enlacesDeAudioDelEfecto), Self.soloDe(e, respuestasDelEfecto))
+    }
+
+    private static func soloDe<T>(_ e: EfectoDeCapa, _ d: [String: T]) -> [String: T] {
+        var r: [String: T] = [:]
+        for (k, v) in d {
+            let (id, n) = EfectoDeCapa.partir(k)
+            if id == e.id { r[n] = v }
+        }
+        return r
+    }
+
+    /// Agrega un efecto encima de los demás, sin valores movidos.
+    @discardableResult
+    public mutating func agregarEfecto(_ ruta: String) -> EfectoDeCapa {
+        let e = EfectoDeCapa(id: efectos.isEmpty ? 0 : (efectos.map(\.id).max() ?? 0) + 1, ruta: ruta)
+        olvidarAjustes(de: e.id)
+        efectos.append(e)
+        return e
+    }
+
+    /// Cambia el shader de un efecto; sus valores vuelven a los de fábrica.
+    public mutating func cambiarEfecto(_ id: Int, a ruta: String) {
+        guard let i = efectos.firstIndex(where: { $0.id == id }), efectos[i].ruta != ruta else { return }
+        efectos[i].ruta = ruta
+        olvidarAjustes(de: id)
+    }
+
+    public mutating func quitarEfecto(_ id: Int) {
+        efectos.removeAll { $0.id == id }
+        olvidarAjustes(de: id)
+    }
+
+    public mutating func quitarEfectos() {
+        efectos = []
+        (parametrosDelEfecto, enlacesDeAudioDelEfecto, respuestasDelEfecto) = ([:], [:], [:])
+    }
+
+    /// Lo sube (-1) o lo baja (+1) en el orden: el de abajo se aplica primero.
+    public mutating func moverEfecto(_ id: Int, _ paso: Int) {
+        guard let i = efectos.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + paso
+        guard efectos.indices.contains(j) else { return }
+        efectos.swapAt(i, j)
+    }
+
+    private mutating func olvidarAjustes(de id: Int) {
+        let mio = { (k: String) in EfectoDeCapa.partir(k).id == id }
+        parametrosDelEfecto = parametrosDelEfecto.filter { !mio($0.key) }
+        enlacesDeAudioDelEfecto = enlacesDeAudioDelEfecto.filter { !mio($0.key) }
+        respuestasDelEfecto = respuestasDelEfecto.filter { !mio($0.key) }
+    }
+
     /// Cuántas vueltas se gira el tono ahora, con las señales del audio de este momento.
     public func giroDeTono(_ senales: [Senal: Double]) -> Double {
         let s = colorConAudio.flatMap { $0 == .ninguna ? nil : senales[$0] } ?? 0

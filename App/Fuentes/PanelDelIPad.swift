@@ -78,9 +78,10 @@ struct PanelDelIPad: View {
                 Divider()
                 Group {
                     if let c = proyecto.elegida, viendoShaders || viendoEfectos, !proyecto.show.modoShow {
-                        GaleriaDeShaders(efecto: viendoEfectos, elegido: viendoEfectos ? c.efecto : Self.rutaDeShader(c.contenido),
+                        GaleriaDeShaders(efecto: viendoEfectos,
+                                         elegido: viendoEfectos ? c.efectos.first { $0.id == proyecto.efectoEnGaleria }?.ruta : Self.rutaDeShader(c.contenido),
                                          alElegir: { elegir($0, en: c.id) },
-                                         alCerrar: { viendoShaders = false; viendoEfectos = false })
+                                         alCerrar: { viendoShaders = false; viendoEfectos = false; proyecto.efectoEnGaleria = nil })
                     } else if proyecto.show.modoShow {
                         PanelDelShow()
                     } else {
@@ -657,8 +658,14 @@ struct PanelDelIPad: View {
                 if case .shader(let ruta) = c.contenido {
                     ControlesDeShader(capa: c, efecto: false, ruta: ruta)
                 }
-                if let ruta = c.efecto, Self.llevaEfecto(c.contenido) {
-                    ControlesDeShader(capa: c, efecto: true, ruta: ruta)
+                if Self.llevaEfecto(c.contenido) {
+                    ForEach(Array(c.efectos.enumerated()), id: \.element.id) { i, e in
+                        ControlesDeShader(capa: c, efecto: true, ruta: e.ruta, cual: e, lugar: (i, c.efectos.count)) {
+                            proyecto.efectoEnGaleria = e.id
+                            viendoShaders = false
+                            viendoEfectos = true
+                        }
+                    }
                 }
                 if Self.esArchivo(c.contenido) {
                     recorte
@@ -726,34 +733,53 @@ struct PanelDelIPad: View {
                 Opcion("Blend", value: c.mezcla.nombre)
             }
             if Self.llevaEfecto(c.contenido) {
-                Button { viendoEfectos = true } label: {
-                    Opcion("Effect on Top", value: c.efecto.map(nombreDeShader) ?? "none")
+                Button {
+                    proyecto.efectoEnGaleria = nil
+                    viendoShaders = false
+                    viendoEfectos = true
+                } label: {
+                    Opcion(c.efectos.isEmpty ? "Add Effect" : "Add Another Effect",
+                           value: c.efectos.isEmpty ? "none" : c.efectos.map { nombreDeShader($0.ruta) }.joined(separator: " + "))
                 }
-                Button("Random Effect", systemImage: "dice") { efectoAlAzar(c) }
+                Button("Random Effects", systemImage: "dice") { efectosAlAzar() }
                     .foregroundStyle(Marca.lima)
+                if !c.efectos.isEmpty {
+                    Button("Remove All Effects", systemImage: "xmark.circle", role: .destructive) {
+                        proyecto.cambiarElegidas { $0.quitarEfectos() }
+                    }
+                }
             }
         }
     }
 
-    /// Una base de un toque: un efecto al azar, con sus sliders movidos al azar y cada uno con un sonido (kick,
-    /// snare, hats, bass, melody o el nivel) por uno de los presets. Otro toque, otra combinación.
-    private func efectoAlAzar(_ c: CapaDeMapeo) {
-        let actual = c.efecto.map(nombreDeShader)
-        let opciones = (Proyecto.incluidos + proyecto.biblioteca).filter { $0.efecto && $0.nombre != actual }
-        guard let s = opciones.randomElement() else { return }
-        ponerIncluido(s)
-        guard let ruta = proyecto.elegida?.efecto,
-              case .success(let isf)? = Motor.compartido?.isf.encabezado(ruta, revision: proyecto.revision) else { return }
-        let semilla = UInt64.random(in: 0...UInt64.max)
-        let valores = valoresAlAzar(isf.entradas, semilla: semilla)
-        proyecto.cambiarElegidas { $0.parametrosDelEfecto = valores }
+    /// Una base de un toque: de uno a tres efectos al azar, en lugar de los que había, cada uno con sus sliders
+    /// movidos al azar y un sonido (kick, snare, hats, bass, melody o el nivel) por uno de los presets. Otro
+    /// toque, otra combinación.
+    private func efectosAlAzar() {
+        let opciones = (Proyecto.incluidos + proyecto.biblioteca).filter(\.efecto)
+        guard !opciones.isEmpty else { return }
+        proyecto.cambiarElegidas { $0.quitarEfectos() }
         let preset = [PresetDeFabrica.mezcla, .suaveAlAzar, .golpes].randomElement() ?? .mezcla
-        let ajustes = preset.ajustes(entradas: isf.entradas, valores: valores, semilla: semilla)
-        let etiquetas = Dictionary(isf.entradas.map { ($0.nombre, $0.etiqueta ?? $0.nombre) }) { a, _ in a }
-        for id in proyecto.idsElegidos {
-            proyecto.aplicar(ajustes, capa: id, efecto: true, etiquetas: etiquetas)
+        var puestos: [String] = []
+        for s in opciones.shuffled().prefix(Int.random(in: 1...3)) {
+            proyecto.efectoEnGaleria = nil
+            ponerIncluido(s)
+            guard let k = proyecto.efectoEnGaleria, let e = proyecto.elegida?.efectos.first(where: { $0.id == k }),
+                  case .success(let isf)? = Motor.compartido?.isf.encabezado(e.ruta, revision: proyecto.revision) else { continue }
+            let semilla = UInt64.random(in: 0...UInt64.max)
+            let valores = valoresAlAzar(isf.entradas, semilla: semilla)
+            proyecto.cambiarElegidas { c in
+                for (n, v) in valores { c.parametrosDelEfecto[e.clave(n)] = v }
+            }
+            let ajustes = Dictionary(preset.ajustes(entradas: isf.entradas, valores: valores, semilla: semilla).map { (e.clave($0.key), $0.value) }) { a, _ in a }
+            let etiquetas = Dictionary(isf.entradas.map { (e.clave($0.nombre), $0.etiqueta ?? $0.nombre) }) { a, _ in a }
+            for id in proyecto.idsElegidos {
+                proyecto.aplicar(ajustes, capa: id, efecto: true, etiquetas: etiquetas)
+            }
+            puestos.append(s.nombre)
         }
-        Bitacora.compartido.anotar("Random Effect: \(s.nombre) with \(preset.nombre).")
+        proyecto.efectoEnGaleria = nil
+        Bitacora.compartido.anotar("Random Effects: \(puestos.joined(separator: " + ")) with \(preset.nombre).")
     }
 
     /// El color de todo lo que muestra la superficie: teñido, con el tono girado, y moviéndose con la música.
@@ -981,7 +1007,10 @@ struct PanelDelIPad: View {
         case .delProyecto(let ruta): proyecto.ponerShader(ruta)
         case .incluido(let s): ponerIncluido(s)
         case .ninguno:
-            proyecto.cambiarElegidas { $0.efecto = nil }
+            if let k = proyecto.efectoEnGaleria {
+                proyecto.cambiarElegidas { $0.quitarEfecto(k) }
+                proyecto.efectoEnGaleria = nil
+            }
         }
     }
 

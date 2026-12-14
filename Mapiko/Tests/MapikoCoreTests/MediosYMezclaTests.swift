@@ -50,13 +50,52 @@ func shaderYEfecto() throws {
     let id = m.nueva(.cuadro, contenido: .shader("shaders/rayas/rayas.fs"))
     var c = try #require(m.capa(id))
     c.parametros = ["ancho": [0.3], "colorA": [1, 0, 0, 1]]
-    c.efecto = "shaders/caleidoscopio/caleidoscopio.fs"
+    c.agregarEfecto("shaders/caleidoscopio/caleidoscopio.fs")
     c.parametrosDelEfecto = ["lados": [8]]
     #expect(try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c)) == c)
 
     var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
-    for k in ["parametros", "efecto", "parametrosDelEfecto"] { json[k] = nil }
+    for k in ["parametros", "efectos", "parametrosDelEfecto"] { json[k] = nil }
     let viejo = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(viejo.parametros.isEmpty && viejo.efecto == nil && viejo.parametrosDelEfecto.isEmpty)
+    #expect(viejo.parametros.isEmpty && viejo.efectos.isEmpty && viejo.parametrosDelEfecto.isEmpty)
     #expect(viejo.contenido == .shader("shaders/rayas/rayas.fs"))
+}
+
+@Test("varios efectos: un proyecto o un cue de antes abre con su efecto, cada uno lleva sus valores y quitar uno no toca a los otros")
+func variosEfectos() throws {
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let nueva = m.nueva(.cuadro, contenido: .shader("a.fs"))
+    var c = try #require(m.capa(nueva))
+    // Un proyecto de antes: "efecto" con su ruta.
+    var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
+    json["efectos"] = nil
+    json["efecto"] = "fx/Glitch.fs"
+    json["parametrosDelEfecto"] = ["cantidad": [0.5]]
+    let viejo = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(viejo.efectos == [EfectoDeCapa(id: 0, ruta: "fx/Glitch.fs")])
+    #expect(viejo.ajustes(de: viejo.efectos[0]).parametros == ["cantidad": [0.5]])
+    var cue = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(EstadoDeCapa(viejo))) as? [String: Any])
+    cue["efectos"] = nil
+    cue["efecto"] = "fx/Glitch.fs"
+    #expect(try JSONDecoder().decode(EstadoDeCapa.self, from: JSONSerialization.data(withJSONObject: cue)).efectos == viejo.efectos)
+
+    c = viejo
+    let b = c.agregarEfecto("fx/Mirror.fs")
+    let d = c.agregarEfecto("fx/Glitch.fs")
+    #expect(b.id == 1 && d.id == 2 && b.clave("zoom") == "1·zoom")
+    c.parametrosDelEfecto[b.clave("zoom")] = [2]
+    c.parametrosDelEfecto[d.clave("cantidad")] = [0.9]
+    c.enlacesDeAudioDelEfecto[d.clave("cantidad")] = .kick
+    #expect(c.ajustes(de: b).parametros == ["zoom": [2]])
+    #expect(c.ajustes(de: d).parametros == ["cantidad": [0.9]] && c.ajustes(de: d).enlaces == ["cantidad": .kick])
+    #expect(c.ajustes(de: c.efectos[0]).parametros == ["cantidad": [0.5]])
+    c.moverEfecto(d.id, -1)
+    #expect(c.efectos.map(\.id) == [0, 2, 1])
+    c.quitarEfecto(0)
+    #expect(c.efectos.map(\.id) == [2, 1] && c.parametrosDelEfecto["cantidad"] == nil && c.parametrosDelEfecto["2·cantidad"] == [0.9])
+    c.cambiarEfecto(2, a: "fx/Blur.fs")
+    #expect(c.parametrosDelEfecto["2·cantidad"] == nil && c.enlacesDeAudioDelEfecto.isEmpty)
+    #expect(try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c)) == c)
+    // El sonido por nombre y el papel de un slider ven el nombre sin el id del efecto.
+    #expect(senalAutomatica(paraEntrada: "3·kick") == .kick)
 }

@@ -156,7 +156,10 @@ La Brio en el hub USB-C junto con el HDMI del proyector. Alguien bailando frente
 
 | Prueba | Cómo | Debe pasar | Resultado |
 |---|---|---|---|
-| Random Effect | Un video, tocar el dado 10 veces con música | Cada vez otro efecto, y se mueve con la música | |
+| Random Effects | Un video, tocar el dado 10 veces con música | Cada vez otra combinación de 1 a 3 efectos, y se mueve con la música | |
+| Pila | Glitch + Mirror + Hue Cycle; Up y Down | Se ven los tres; al reordenar cambia el resultado | |
+| Pila con MIDI | Asignar un slider del segundo efecto a una perilla, quitar el primero | La perilla sigue moviendo el mismo slider | |
+| Show viejo | Abrir un show guardado antes con un efecto | Abre con su efecto y sus valores | |
 | Strobe | Strobe, Motion Presets > Punchy | Destella con el kick, no se queda blanco | |
 | Tunnel y Echo Trails | 5 min cada uno | Sin parpadeos ni manchas que crezcan | |
 | Mix | Master › Mix a la mitad | Mitad video limpio, mitad efecto | |

@@ -41,7 +41,7 @@ private let palabras: [(Papel, [String])] = [
 /// por su nombre, los que cambian de figura a saltos).
 public func papel(de e: EntradaISF) -> Papel? {
     guard e.tipo == .float, !e.oculta, senalAutomatica(paraEntrada: e.nombre) == nil else { return nil }
-    var n = e.nombre.lowercased()
+    var n = EfectoDeCapa.partir(e.nombre).nombre.lowercased()
     if n.hasPrefix("mat_") { n.removeFirst(4) }
     if n.hasPrefix("r_") || n == "x" || n == "y" { return nil }
     let etiqueta = (e.etiqueta ?? "").lowercased().folding(options: .diacriticInsensitive, locale: nil)

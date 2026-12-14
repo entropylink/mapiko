@@ -133,6 +133,8 @@ final class Proyecto {
     }
     /// Las demás superficies elegidas junto con `seleccion`.
     var elegidas: Set<Int> = []
+    /// El efecto (su id) que la galería de efectos está cambiando en la superficie elegida; `nil` agrega uno nuevo.
+    var efectoEnGaleria: Int?
     /// Dónde está la mira del editor (pixeles del proyector), para dibujarla también en la proyección. `nil` sin mira.
     @ObservationIgnored var miraEnProyector: Punto?
     /// El contenido se dibuja también en el editor del iPad, para mapear sin proyector.
@@ -879,18 +881,27 @@ final class Proyecto {
 
     /// Pone un shader en la superficie elegida: como contenido, o como efecto si es un Surface FX o un filtro.
     /// Con otro shader, los valores que se habían movido vuelven a su valor por defecto.
+    /// Un efecto va en lugar del que se está cambiando en la galería (`efectoEnGaleria`) o, si no hay, encima
+    /// de los demás; desde ahí, los que se toquen en la galería reemplazan al recién puesto.
     func ponerShader(_ ruta: String) {
         let efecto = shaders.first { $0.ruta == ruta }?.efecto ?? false
+        let (cambiando, principal) = (efectoEnGaleria, elegida?.id)
+        var nuevo: Int?
         // En todas las superficies elegidas.
         cambiarElegidas { c in
             if efecto {
-                if c.efecto != ruta { (c.parametrosDelEfecto, c.enlacesDeAudioDelEfecto, c.respuestasDelEfecto) = ([:], [:], [:]) }
-                c.efecto = ruta
+                if let k = cambiando, c.efectos.contains(where: { $0.id == k }) {
+                    c.cambiarEfecto(k, a: ruta)
+                } else {
+                    let e = c.agregarEfecto(ruta)
+                    if c.id == principal { nuevo = e.id }
+                }
             } else {
                 if c.contenido != .shader(ruta) { (c.parametros, c.enlacesDeAudio, c.respuestas) = ([:], [:], [:]) }
                 c.contenido = .shader(ruta)
             }
         }
+        if let nuevo { efectoEnGaleria = nuevo }
     }
 
     /// Cambia el valor de una entrada del shader (o del efecto) de una superficie. Arrastrar un control es un
@@ -1275,15 +1286,19 @@ final class Proyecto {
                 if let i = m.indice(id) { m.capas[i].opacidad = min(max(valor, 0), 1) }
             }
         case .parametro(let id, let efecto, let nombre, let k):
-            guard let c = mapeo.capa(id), let ruta = Self.ruta(c, efecto: efecto),
-                  case .success(let isf) = Motor.compartido?.isf.encabezado(ruta, revision: revision),
-                  let e = isf.entradas.first(where: { $0.nombre == nombre }),
+            guard let c = mapeo.capa(id), let r = Self.ruta(c, efecto: efecto, nombre),
+                  case .success(let isf) = Motor.compartido?.isf.encabezado(r.ruta, revision: revision),
+                  let e = isf.entradas.first(where: { $0.nombre == r.nombre }),
                   let v = valorMIDI(valor, para: e, componente: k, actual: (efecto ? c.parametrosDelEfecto : c.parametros)[nombre] ?? [])
             else { return }
             cambiarParametro(id, efecto: efecto, nombre, v)
         case .disparo(let id, let efecto, let nombre):
-            guard let c = mapeo.capa(id), let ruta = Self.ruta(c, efecto: efecto) else { return }
-            Motor.compartido?.isf.disparar(MotorISF.clave(id, escena: escenas.editada, efecto: efecto, ruta: ruta), nombre)
+            guard let c = mapeo.capa(id), let r = Self.ruta(c, efecto: efecto, nombre) else { return }
+            if efecto, let fx = c.efectos.first(where: { $0.id == EfectoDeCapa.partir(nombre).id }) {
+                Motor.compartido?.isf.disparar(MotorISF.claveDeEfecto(id, escena: escenas.editada, fx), r.nombre)
+            } else {
+                Motor.compartido?.isf.disparar(MotorISF.clave(id, escena: escenas.editada, efecto: efecto, ruta: r.ruta), r.nombre)
+            }
         case .reproducir:
             if timeline != nil { reproduciendo ? pausar() : reproducir() }
         case .alPrincipio:
@@ -1339,10 +1354,13 @@ final class Proyecto {
         return Medios.llave(escena: escenas.editada, video: nombre)
     }
 
-    /// El shader del contenido de la superficie, o el de su efecto.
-    private static func ruta(_ c: CapaDeMapeo, efecto: Bool) -> String? {
-        if efecto { return c.efecto }
-        if case .shader(let r) = c.contenido { return r }
+    /// El shader del contenido de la superficie, o el del efecto de esa clave, y el nombre de la entrada.
+    private static func ruta(_ c: CapaDeMapeo, efecto: Bool, _ clave: String) -> (ruta: String, nombre: String)? {
+        if efecto {
+            let (id, n) = EfectoDeCapa.partir(clave)
+            return c.efectos.first { $0.id == id }.map { ($0.ruta, n) }
+        }
+        if case .shader(let r) = c.contenido { return (r, clave) }
         return nil
     }
 
@@ -1439,9 +1457,9 @@ final class Proyecto {
             case .opacidad(let id):
                 if let i = m.indice(id) { m.capas[i].opacidad = v }
             case .parametro(let id, let efecto, let nombre, let k):
-                guard let i = m.indice(id), let ruta = Self.ruta(m.capas[i], efecto: efecto),
-                      case .success(let isf) = Motor.compartido?.isf.encabezado(ruta, revision: revision),
-                      let e = isf.entradas.first(where: { $0.nombre == nombre }) else { continue }
+                guard let i = m.indice(id), let r = Self.ruta(m.capas[i], efecto: efecto, nombre),
+                      case .success(let isf) = Motor.compartido?.isf.encabezado(r.ruta, revision: revision),
+                      let e = isf.entradas.first(where: { $0.nombre == r.nombre }) else { continue }
                 let actual = (efecto ? m.capas[i].parametrosDelEfecto : m.capas[i].parametros)[nombre] ?? []
                 guard let nuevo = valorMIDI(v, para: e, componente: k, actual: actual) else { continue }
                 if efecto { m.capas[i].parametrosDelEfecto[nombre] = nuevo } else { m.capas[i].parametros[nombre] = nuevo }

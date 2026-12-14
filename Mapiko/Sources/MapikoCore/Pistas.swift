@@ -19,7 +19,7 @@ public enum Senal: String, CaseIterable, Sendable, Codable {
 /// La señal que mueve sola una entrada de shader por su nombre: kick, snare, hats, bass o bajo, melody o
 /// melodia, level o nivel, con o sin el "mat_" de los Materials. `mat_r_kick` (la respuesta) no cuenta.
 public func senalAutomatica(paraEntrada nombre: String) -> Senal? {
-    var n = nombre.lowercased()
+    var n = EfectoDeCapa.partir(nombre).nombre.lowercased()
     if n.hasPrefix("mat_") { n.removeFirst(4) }
     switch n {
     case "kick": return .kick
