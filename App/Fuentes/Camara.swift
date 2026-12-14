@@ -29,6 +29,8 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     private var color: CVMetalTexture?
     private var silueta: (any MTLTexture)?
     private var frio = false
+    /// Solo si algún shader lee la silueta: con Bright UV o Dark Backlight la IA no corre.
+    private var conSilueta = false
 
     init(gpu: any MTLDevice) {
         self.gpu = gpu
@@ -48,6 +50,13 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     func modoFrio(_ si: Bool) {
         cerrojo.lock()
         frio = si
+        cerrojo.unlock()
+    }
+
+    func usarSilueta(_ si: Bool) {
+        cerrojo.lock()
+        conSilueta = si
+        if !si { silueta = nil }
         cerrojo.unlock()
     }
 
@@ -112,11 +121,11 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         CVMetalTextureCacheCreateTextureFromImage(nil, cache, pb, nil, .bgra8Unorm,
                                                   CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), 0, &t)
         cerrojo.lock()
-        let enFrio = frio
+        let (enFrio, pedida) = (frio, conSilueta)
         cerrojo.unlock()
         cuadro &+= 1
         var nueva: (any MTLTexture)?
-        if !enFrio || cuadro % 2 == 0 {
+        if pedida, !enFrio || cuadro % 2 == 0 {
             let calidad: VNGeneratePersonSegmentationRequest.QualityLevel = enFrio ? .fast : .balanced
             if peticion.qualityLevel != calidad { peticion.qualityLevel = calidad }
             do {
@@ -177,20 +186,32 @@ final class Camara {
 
     @ObservationIgnored private var captura: CapturaDeCamara?
     @ObservationIgnored private var ultimoUso: CFTimeInterval = 0
+    @ObservationIgnored private var ultimaSilueta: CFTimeInterval = 0
+    @ObservationIgnored private var siluetaEncendida = false
     @ObservationIgnored private var reloj: Timer?
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
 
     private init() {}
 
-    /// Lo que ven los shaders. La primera vez enciende la cámara; mientras arranca, `nil`.
-    func texturas(gpu: any MTLDevice) -> (imagen: (any MTLTexture)?, silueta: (any MTLTexture)?) {
-        ultimoUso = CACurrentMediaTime()
+    /// Lo que ven los shaders. La primera vez enciende la cámara; mientras arranca, `nil`. Con `silueta`, un
+    /// shader la está leyendo: la IA corre mientras alguno la pida.
+    func texturas(gpu: any MTLDevice, silueta: Bool) -> (imagen: (any MTLTexture)?, silueta: (any MTLTexture)?) {
+        let ahora = CACurrentMediaTime()
+        ultimoUso = ahora
         if !encendida { encender(gpu) }
+        if silueta {
+            ultimaSilueta = ahora
+            if !siluetaEncendida {
+                siluetaEncendida = true
+                captura?.usarSilueta(true)
+            }
+        }
         return captura?.texturas() ?? (nil, nil)
     }
 
     private func encender(_ gpu: any MTLDevice) {
         encendida = true
+        siluetaEncendida = false
         let c = CapturaDeCamara(gpu: gpu)
         captura = c
         reloj = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
@@ -246,9 +267,14 @@ final class Camara {
         }
     }
 
-    /// Cada 2 segundos: si ningún shader la pidió en 8, se apaga. También pasa el Modo Frío a la silueta.
+    /// Cada 2 segundos: si ningún shader la pidió en 8, se apaga; si ninguno leyó la silueta en 3, la IA se
+    /// detiene. También pasa el Modo Frío a la silueta.
     private func revisarUso() {
         captura?.modoFrio(Vigilante.compartido.modoFrio)
+        if siluetaEncendida, CACurrentMediaTime() - ultimaSilueta > 3 {
+            siluetaEncendida = false
+            captura?.usarSilueta(false)
+        }
         guard encendida, CACurrentMediaTime() - ultimoUso > 8 else { return }
         apagar()
     }

@@ -6,6 +6,8 @@
   "INPUTS": [
     { "NAME": "camera", "TYPE": "image" },
     { "NAME": "cameraMask", "TYPE": "image" },
+    { "NAME": "fuente", "TYPE": "long", "DEFAULT": 0, "VALUES": [0, 1, 2], "LABELS": ["Person", "Bright UV", "Dark Backlight"], "FLAGS": "generate_as_define", "LABEL": "Silhouette From" },
+    { "NAME": "umbral", "TYPE": "float", "DEFAULT": 0.5, "MIN": 0.05, "MAX": 0.95, "LABEL": "Threshold" },
     { "NAME": "musica", "TYPE": "audioFFT", "SIZE": 16, "ATTACK": 0.0, "DECAY": 0.1, "RELEASE": 0.3 },
     { "NAME": "celda", "TYPE": "float", "DEFAULT": 0.025, "MIN": 0.008, "MAX": 0.08, "LABEL": "Pixel Size" },
     { "NAME": "estela", "TYPE": "float", "DEFAULT": 0.92, "MIN": 0.0, "MAX": 0.985, "LABEL": "Trail" },
@@ -35,10 +37,24 @@ vec2 aCamara(vec2 uv) {
 	return vec2(p.x / c, p.y) + 0.5;
 }
 
+// La silueta: de la IA (Person), de lo que brilla (un traje con luz UV) o de lo oscuro (alguien a contraluz).
+// Fuera de Person la IA ni se enciende: aquí no se lee cameraMask.
+float siluetaEn(vec2 c) {
+#if defined(fuente_IS_Bright_UV) || defined(fuente_IS_Dark_Backlight)
+	float l = dot(IMG_NORM_PIXEL(camera, c).rgb, vec3(0.299, 0.587, 0.114));
+#ifdef fuente_IS_Dark_Backlight
+	l = 1.0 - l;
+#endif
+	return smoothstep(umbral - 0.08, umbral + 0.08, l);
+#else
+	return IMG_NORM_PIXEL(cameraMask, c).r;
+#endif
+}
+
 float silueta(vec2 uv) {
 	vec2 c = aCamara(uv);
 	if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) return 0.0;
-	return IMG_NORM_PIXEL(cameraMask, c).r;
+	return siluetaEn(c);
 }
 
 vec3 colores(float t) {

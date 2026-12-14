@@ -129,3 +129,18 @@ func shadersDeCamara(_ archivo: String) throws {
         for (nombre, t) in etapa.texturas { #expect(t < 31, "\(archivo): \(nombre) en \(t)") }
     }
 }
+
+@Test("con Bright UV o Dark Backlight el shader no lee la silueta de la IA; con Person sí",
+      arguments: ["Body Pixels.fs", "Body Particles.fs", "Body Echo.fs", "Camera.fs"])
+func fuenteDeLaSilueta(_ archivo: String) throws {
+    let fuente = try String(contentsOf: ejemplosDeLaApp.appendingPathComponent(archivo), encoding: .utf8)
+    let isf = try analizarISF(fuente)
+    for (opcion, conIA) in [(0.0, true), (1.0, false), (2.0, false)] {
+        var valores = valoresPorDefecto(isf.entradas)
+        valores["fuente"] = [opcion]
+        let glsl = try traducirISF(isf, vs: nil, incluidos: [:], defines: definesDe(isf, valores: valores))
+        let s = try traducirAMetal(vertice: glsl.vertice, fragmento: glsl.fragmento)
+        #expect((s.fragmento.texturas["cameraMask"] != nil) == conIA, "\(archivo), opción \(opcion)")
+        #expect(s.fragmento.texturas["camera"] != nil || conIA, "\(archivo), opción \(opcion): sin la imagen")
+    }
+}

@@ -232,7 +232,9 @@ final class MotorISF {
             }
             // La cámara, con la fila de arriba primero. Las miniaturas no la encienden.
             if !sinMicrofono, let cual = EntradaDeCamara(n) {
-                let c = Camara.compartida.texturas(gpu: gpu)
+                // La IA corre solo si el shader compilado de verdad lee la silueta (no con Bright UV ni Dark Backlight).
+                let leida = s.fragmento.texturas[n] != nil || s.vertice.texturas[n] != nil
+                let c = Camara.compartida.texturas(gpu: gpu, silueta: cual == .silueta && leida)
                 if let t = cual == .imagen ? c.imagen : c.silueta { return (t, true) }
             }
             return (negro, false)

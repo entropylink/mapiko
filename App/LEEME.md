@@ -440,6 +440,15 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
 - **La silueta:** Vision (`VNGeneratePersonSegmentationRequest`) separa a las personas del fondo, aunque les caiga
   la proyección encima. Necesita algo de luz: en oscuridad total no las encuentra. En Modo Frío se calcula uno sí
   y uno no y con la calidad rápida.
+- **De dónde sale la silueta** ("Silhouette From", en los cuatro incluidos, con "Threshold" para el corte):
+  - **Person:** la IA de arriba. Funciona con luz normal y aunque les caiga la proyección.
+  - **Bright UV:** lo que brilla, para un traje fluorescente con luz negra en un cuarto oscuro. Mejor con UV de
+    365 nm que de 395 (esa se ve morada y alumbra todo).
+  - **Dark Backlight:** lo oscuro, para alguien a contraluz frente a una tela o pared iluminada por detrás. Todo lo
+    oscuro cuenta como persona: el fondo que ve la cámara tiene que estar claro.
+  - Con Bright UV y Dark Backlight la IA no corre (calienta menos). En esos dos, que la cámara no vea la
+    proyección: su luz (o sus partes oscuras) se confunden con la persona. El cambio de opción recompila el shader,
+    tarda un momento.
 - **En los shaders:** una entrada `image` llamada `camera` recibe lo que ve la cámara, y una llamada `cameraMask`
   la silueta (blanco donde hay alguien). Sin cámara llegan en negro. Cualquier ISF puede usarlas.
 - **Los incluidos** (categoría Camera, todos 2D y ligeros):

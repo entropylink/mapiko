@@ -143,6 +143,8 @@ La Brio en el hub USB-C junto con el HDMI del proyector. Alguien bailando frente
 | Body Pixels | Bailar | Pixeles amarillos al centro, rojos en la orilla, estela morada; laten con la música | |
 | Body Particles | Bailar y quedarse quieto | Sale más polvo al moverse; quieto, casi nada | |
 | Body Echo | Bailar | Contorno de neón con ecos | |
+| Bright UV | Traje fluorescente, luz negra, "Silhouette From" = Bright UV | El traje sale limpio; ajustar Threshold con perilla | |
+| Dark Backlight | Persona a contraluz frente a tela iluminada, Dark Backlight | La silueta sale limpia; la Bitácora no dice nada de IA | |
 | Con poca luz | Bajar la luz del lugar | Anotar con cuánta luz deja de encontrar a la persona | |
 | Desconectar | Quitar y poner la Brio | Pasa a la cámara del iPad y regresa a la Brio sola | |
 | Apagado solo | Escena sin shaders de cámara, 10 s | La Bitácora dice "Camera off" | |
