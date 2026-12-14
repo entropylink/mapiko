@@ -230,6 +230,11 @@ final class MotorISF {
                let t = curva(e, n, valores[n] ?? [0, 0, 1, 1]) {
                 return (t, false)
             }
+            // La cámara, con la fila de arriba primero. Las miniaturas no la encienden.
+            if !sinMicrofono, let cual = EntradaDeCamara(n) {
+                let c = Camara.compartida.texturas(gpu: gpu)
+                if let t = cual == .imagen ? c.imagen : c.silueta { return (t, true) }
+            }
             return (negro, false)
         }
 

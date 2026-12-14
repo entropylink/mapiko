@@ -41,7 +41,9 @@ struct ControlesDeShader: View {
                     ForEach(isf.entradas.filter { !$0.oculta && $0.nombre != isf.entradaDeEfecto }, id: \.nombre) { e in
                         control(e, valores[e.nombre] ?? [0], motor: motor)
                     }
-                    if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != isf.entradaDeEfecto }) {
+                    if isf.usaCamara {
+                        ControlesDeCamara()
+                    } else if isf.entradas.contains(where: { $0.tipo == .image && $0.nombre != isf.entradaDeEfecto }) {
                         Text("Image inputs still come through black.")
                             .foregroundStyle(.secondary)
                     }
@@ -471,5 +473,26 @@ struct EtiquetaDePeso: View {
                 .foregroundStyle(.white)
                 .padding(5)
         }
+    }
+}
+
+/// Los shaders que leen la cámara: cuál se usa y el espejo.
+struct ControlesDeCamara: View {
+    var body: some View {
+        @Bindable var c = Camara.compartida
+        Label {
+            Text(estado(c)).font(.footnote)
+        } icon: {
+            Image(systemName: c.falla != nil || c.sinPermiso ? "video.slash" : "video")
+        }
+        .foregroundStyle(c.falla != nil || c.sinPermiso ? Color.orange : Color.secondary)
+        Toggle("Mirror Camera", isOn: $c.espejo)
+    }
+
+    private func estado(_ c: Camara) -> String {
+        if c.sinPermiso { return "No camera permission. Allow it in Settings > Mapiko." }
+        if let f = c.falla { return f }
+        if c.nombre.isEmpty { return "Starting the camera…" }
+        return c.externa ? "Camera: \(c.nombre)." : "Camera: \(c.nombre). Connect a USB camera (like the Brio) to aim it at the stage."
     }
 }

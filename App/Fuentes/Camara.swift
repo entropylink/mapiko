@@ -1,0 +1,268 @@
+// La cámara de los shaders: una cámara USB (la Brio) si está conectada, si no la de atrás del iPad. Se enciende
+// sola cuando un shader pide `camera` o `cameraMask`, y se apaga cuando ninguno la pide en unos segundos, para
+// no calentar el iPad. Vision saca la silueta de las personas: blanco donde hay alguien, aunque les caiga la
+// proyección encima.
+import AVFoundation
+import Metal
+import Observation
+import Vision
+import os
+
+private let registroDeCamara = Logger(subsystem: "mx.entropy.mapiko", category: "camara")
+
+/// Lo último que vio la cámara y su silueta, como texturas. Lo escribe la cola de la cámara y lo lee el dibujo.
+nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let sesion = AVCaptureSession()
+    let cola = DispatchQueue(label: "mx.entropy.mapiko.camara")
+    private let gpu: any MTLDevice
+    private var cache: CVMetalTextureCache?
+    private let peticion = VNGeneratePersonSegmentationRequest()
+    private let manejador = VNSequenceRequestHandler()
+    private var salida: AVCaptureVideoDataOutput?
+    /// Tres texturas que se turnan para la silueta: la GPU puede seguir leyendo las de los cuadros anteriores.
+    private var siluetas: [any MTLTexture] = []
+    private var turno = 0
+    private var cuadro = 0
+
+    private let cerrojo = NSLock()
+    /// Guarda el búfer de la cámara mientras su textura se usa.
+    private var color: CVMetalTexture?
+    private var silueta: (any MTLTexture)?
+    private var frio = false
+
+    init(gpu: any MTLDevice) {
+        self.gpu = gpu
+        super.init()
+        CVMetalTextureCacheCreate(nil, nil, gpu, nil, &cache)
+        peticion.qualityLevel = .balanced
+        peticion.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    }
+
+    func texturas() -> (imagen: (any MTLTexture)?, silueta: (any MTLTexture)?) {
+        cerrojo.lock()
+        defer { cerrojo.unlock() }
+        return (color.flatMap { CVMetalTextureGetTexture($0) }, silueta)
+    }
+
+    /// En Modo Frío la silueta se calcula uno sí y uno no, y con la calidad rápida.
+    func modoFrio(_ si: Bool) {
+        cerrojo.lock()
+        frio = si
+        cerrojo.unlock()
+    }
+
+    /// Conecta la cámara `id` y arranca. Devuelve por qué no se pudo. Corre en `cola`.
+    func conectar(_ id: String, espejo: Bool) -> String? {
+        sesion.beginConfiguration()
+        for i in sesion.inputs { sesion.removeInput(i) }
+        for o in sesion.outputs { sesion.removeOutput(o) }
+        guard let d = AVCaptureDevice(uniqueID: id) else {
+            sesion.commitConfiguration()
+            return "The camera is gone."
+        }
+        do {
+            let entrada = try AVCaptureDeviceInput(device: d)
+            guard sesion.canAddInput(entrada) else {
+                sesion.commitConfiguration()
+                return "The camera is busy."
+            }
+            sesion.addInput(entrada)
+        } catch {
+            sesion.commitConfiguration()
+            return "Couldn't open the camera: \(error.localizedDescription)"
+        }
+        // 720p basta para la silueta y pesa la mitad que 1080p.
+        if sesion.canSetSessionPreset(.hd1280x720) { sesion.sessionPreset = .hd1280x720 }
+        if sesion.isMultitaskingCameraAccessSupported { sesion.isMultitaskingCameraAccessEnabled = true }
+        let s = AVCaptureVideoDataOutput()
+        s.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        s.alwaysDiscardsLateVideoFrames = true
+        s.setSampleBufferDelegate(self, queue: cola)
+        guard sesion.canAddOutput(s) else {
+            sesion.commitConfiguration()
+            return "The camera doesn't give video."
+        }
+        sesion.addOutput(s)
+        salida = s
+        sesion.commitConfiguration()
+        ponerEspejo(espejo)
+        if !sesion.isRunning { sesion.startRunning() }
+        return nil
+    }
+
+    /// Corre en `cola`.
+    func ponerEspejo(_ si: Bool) {
+        guard let c = salida?.connection(with: .video), c.isVideoMirroringSupported else { return }
+        c.automaticallyAdjustsVideoMirroring = false
+        c.isVideoMirrored = si
+    }
+
+    /// Corre en `cola`.
+    func detener() {
+        sesion.stopRunning()
+        cerrojo.lock()
+        color = nil
+        silueta = nil
+        cerrojo.unlock()
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer), let cache else { return }
+        var t: CVMetalTexture?
+        CVMetalTextureCacheCreateTextureFromImage(nil, cache, pb, nil, .bgra8Unorm,
+                                                  CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), 0, &t)
+        cerrojo.lock()
+        let enFrio = frio
+        cerrojo.unlock()
+        cuadro &+= 1
+        var nueva: (any MTLTexture)?
+        if !enFrio || cuadro % 2 == 0 {
+            let calidad: VNGeneratePersonSegmentationRequest.QualityLevel = enFrio ? .fast : .balanced
+            if peticion.qualityLevel != calidad { peticion.qualityLevel = calidad }
+            do {
+                try manejador.perform([peticion], on: pb)
+                if let m = peticion.results?.first?.pixelBuffer { nueva = copiar(m) }
+            } catch {
+                registroDeCamara.error("sin silueta: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        cerrojo.lock()
+        if let t { color = t }
+        if let nueva { silueta = nueva }
+        cerrojo.unlock()
+    }
+
+    /// La máscara de Vision (un byte por punto) a una de las tres texturas de la silueta.
+    private func copiar(_ m: CVPixelBuffer) -> (any MTLTexture)? {
+        let w = CVPixelBufferGetWidth(m), h = CVPixelBufferGetHeight(m)
+        if siluetas.count != 3 || siluetas[0].width != w || siluetas[0].height != h {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            siluetas = (0..<3).compactMap { _ in gpu.makeTexture(descriptor: d) }
+            guard siluetas.count == 3 else { return nil }
+        }
+        turno = (turno + 1) % 3
+        let t = siluetas[turno]
+        CVPixelBufferLockBaseAddress(m, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(m, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(m) else { return nil }
+        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: base,
+                  bytesPerRow: CVPixelBufferGetBytesPerRow(m))
+        return t
+    }
+}
+
+@Observable
+final class Camara {
+    static let compartida = Camara()
+
+    private(set) var encendida = false
+    private(set) var sinPermiso = false
+    /// Cuál se está usando: el nombre de la cámara USB o "iPad camera".
+    private(set) var nombre = ""
+    private(set) var externa = false
+    private(set) var falla: String?
+    /// Voltea la imagen de lado a lado: con la cámara viendo de frente a quien baila y la proyección detrás de
+    /// esa persona, así la silueta se mueve hacia el mismo lado que ella.
+    var espejo = UserDefaults.standard.bool(forKey: "camaraEspejo") {
+        didSet {
+            UserDefaults.standard.set(espejo, forKey: "camaraEspejo")
+            if let c = captura {
+                let e = espejo
+                c.cola.async { c.ponerEspejo(e) }
+            }
+        }
+    }
+
+    @ObservationIgnored private var captura: CapturaDeCamara?
+    @ObservationIgnored private var ultimoUso: CFTimeInterval = 0
+    @ObservationIgnored private var reloj: Timer?
+    @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
+
+    private init() {}
+
+    /// Lo que ven los shaders. La primera vez enciende la cámara; mientras arranca, `nil`.
+    func texturas(gpu: any MTLDevice) -> (imagen: (any MTLTexture)?, silueta: (any MTLTexture)?) {
+        ultimoUso = CACurrentMediaTime()
+        if !encendida { encender(gpu) }
+        return captura?.texturas() ?? (nil, nil)
+    }
+
+    private func encender(_ gpu: any MTLDevice) {
+        encendida = true
+        let c = CapturaDeCamara(gpu: gpu)
+        captura = c
+        reloj = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated { Camara.compartida.revisarUso() }
+        }
+        Task { [self] in
+            guard await AVCaptureDevice.requestAccess(for: .video) else {
+                if !sinPermiso { Bitacora.compartido.anotar("Camera: no permission. Allow it in Settings > Mapiko.") }
+                sinPermiso = true
+                return
+            }
+            sinPermiso = false
+            guard captura === c else { return }
+            // Al conectar o quitar la Brio se vuelve a escoger cámara.
+            let centro = NotificationCenter.default
+            for n in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+                avisos.append(centro.addObserver(forName: n, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { Camara.compartida.escoger() }
+                })
+            }
+            escoger()
+        }
+    }
+
+    /// La cámara USB si hay una; si no, la de atrás del iPad.
+    private func escoger() {
+        guard let c = captura else { return }
+        let todas = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
+                                                     mediaType: .video, position: .unspecified).devices
+        guard let d = todas.first(where: { $0.deviceType == .external })
+                ?? todas.first(where: { $0.position == .back }) ?? todas.first else {
+            nombre = ""
+            falla = "No camera found. Connect a USB camera."
+            return
+        }
+        let esExterna = d.deviceType == .external
+        let n = esExterna ? d.localizedName : "iPad camera"
+        let (id, e) = (d.uniqueID, espejo)
+        c.cola.async {
+            let error = c.conectar(id, espejo: e)
+            Task { @MainActor in
+                let cam = Camara.compartida
+                guard cam.captura === c else { return }
+                cam.falla = error
+                if let error {
+                    Bitacora.compartido.anotar("Camera: \(error)")
+                } else if n != cam.nombre {
+                    Bitacora.compartido.anotar("Camera: \(n).")
+                }
+                cam.nombre = error == nil ? n : ""
+                cam.externa = esExterna
+            }
+        }
+    }
+
+    /// Cada 2 segundos: si ningún shader la pidió en 8, se apaga. También pasa el Modo Frío a la silueta.
+    private func revisarUso() {
+        captura?.modoFrio(Vigilante.compartido.modoFrio)
+        guard encendida, CACurrentMediaTime() - ultimoUso > 8 else { return }
+        apagar()
+    }
+
+    private func apagar() {
+        encendida = false
+        reloj?.invalidate()
+        reloj = nil
+        avisos.forEach { NotificationCenter.default.removeObserver($0) }
+        avisos = []
+        if let c = captura { c.cola.async { c.detener() } }
+        captura = nil
+        if !nombre.isEmpty { Bitacora.compartido.anotar("Camera off: no shader is using it.") }
+        nombre = ""
+        falla = nil
+    }
+}

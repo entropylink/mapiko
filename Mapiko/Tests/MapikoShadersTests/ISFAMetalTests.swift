@@ -112,3 +112,20 @@ func errorEnLibreria() throws {
         "\($0)".contains("Rota.glsl, line 2")
     }
 }
+
+private let ejemplosDeLaApp = prototipo.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("App/Shaders/Ejemplos")
+
+@Test("los shaders de cámara llegan a Metal, leen la cámara y caben en Metal",
+      arguments: ["Body Pixels.fs", "Body Particles.fs", "Body Echo.fs", "Camera.fs"])
+func shadersDeCamara(_ archivo: String) throws {
+    let fuente = try String(contentsOf: ejemplosDeLaApp.appendingPathComponent(archivo), encoding: .utf8)
+    let (isf, s) = try aMetal(fuente)
+    #expect(isf.usaCamara)
+    #expect(isf.entradaDeEfecto == nil, "\(archivo) debe ser un generador, no un efecto")
+    #expect(s.fragmento.texturas["cameraMask"] != nil, "\(archivo): sin la silueta")
+    for etapa in [s.vertice, s.fragmento] {
+        if let b = etapa.buferDeUniformes { #expect(b < 31, "\(archivo): búfer en \(b)") }
+        for (nombre, t) in etapa.texturas { #expect(t < 31, "\(archivo): \(nombre) en \(t)") }
+    }
+}

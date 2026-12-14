@@ -267,3 +267,16 @@ func efectos() throws {
     #expect(try analizarISF(try leerShader("rayas.fs")).entradaDeEfecto == nil)
     #expect(try analizarISF("/*{}*/ vec4 fxColorForPixel(vec2 p) { return FX_NORM_PIXEL(p); }").entradaDeEfecto == entradaDelFX)
 }
+
+@Test("la cámara llena solo las imágenes camera y cameraMask")
+func entradasDeCamara() throws {
+    #expect(EntradaDeCamara("camera") == .imagen)
+    #expect(EntradaDeCamara("cameraMask") == .silueta)
+    #expect(EntradaDeCamara("CAMERAMASK") == .silueta)
+    #expect(EntradaDeCamara("inputImage") == nil)
+    let con = try analizarISF(#"/*{ "INPUTS": [ { "NAME": "cameraMask", "TYPE": "image" } ] }*/ void main() { gl_FragColor = IMG_NORM_PIXEL(cameraMask, isf_FragNormCoord); }"#)
+    #expect(con.usaCamara)
+    #expect(con.entradaDeEfecto == nil)
+    let sin = try analizarISF(#"/*{ "INPUTS": [ { "NAME": "foto", "TYPE": "image" } ] }*/ void main() { gl_FragColor = vec4(1.0); }"#)
+    #expect(!sin.usaCamara)
+}

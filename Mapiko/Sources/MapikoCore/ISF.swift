@@ -111,6 +111,25 @@ extension ShaderISF {
         if clase == .fx { return entradaDelFX }
         return entradas.contains { $0.nombre == "inputImage" && $0.tipo == .image } ? "inputImage" : nil
     }
+
+    /// Lee la cámara: tiene una entrada "image" llamada `camera` o `cameraMask`.
+    public var usaCamara: Bool {
+        entradas.contains { $0.tipo == .image && EntradaDeCamara($0.nombre) != nil }
+    }
+}
+
+/// Las entradas "image" que llena la cámara (la Brio, o la del iPad): `camera` es lo que ve y `cameraMask`, la
+/// silueta de las personas (blanco donde hay alguien). Sin cámara llegan en negro.
+public enum EntradaDeCamara: Sendable, Equatable {
+    case imagen, silueta
+
+    public init?(_ nombre: String) {
+        switch nombre.lowercased() {
+        case "camera": self = .imagen
+        case "cameramask": self = .silueta
+        default: return nil
+        }
+    }
 }
 
 // MARK: Análisis del encabezado

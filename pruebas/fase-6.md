@@ -131,6 +131,23 @@ En modo Preset, con "Map only to the controller that sent it" prendido. Asigna y
 | Cool Mode y Preview | Modo show, "Heat" | El pad los prende y apaga | |
 | Respaldo por calor | Escena de playlist con su pad | Con la escena de videos la Bitácora baja de "serious" | |
 
+## Con la cámara (Brio 500)
+
+La Brio en el hub USB-C junto con el HDMI del proyector. Alguien bailando frente a ella.
+
+| Qué | Cómo | Qué debe pasar | ¿Pasa? |
+|---|---|---|---|
+| Permiso | Primer shader de cámara | iPadOS pide la cámara una vez; la Bitácora dice "Camera: Brio 500." | |
+| Apuntar | Shader "Camera" | Se ve lo que ve la Brio y la silueta verde encima de la persona | |
+| Espejo | "Mirror Camera" | La silueta se mueve hacia el mismo lado que la persona | |
+| Body Pixels | Bailar | Pixeles amarillos al centro, rojos en la orilla, estela morada; laten con la música | |
+| Body Particles | Bailar y quedarse quieto | Sale más polvo al moverse; quieto, casi nada | |
+| Body Echo | Bailar | Contorno de neón con ecos | |
+| Con poca luz | Bajar la luz del lugar | Anotar con cuánta luz deja de encontrar a la persona | |
+| Desconectar | Quitar y poner la Brio | Pasa a la cámara del iPad y regresa a la Brio sola | |
+| Apagado solo | Escena sin shaders de cámara, 10 s | La Bitácora dice "Camera off" | |
+| Calor | 30 min con Body Pixels | Anotar el estado de calor de la Bitácora | |
+
 ## Tres eventos reales
 
 Al terminar cada uno, copia de la bitácora las notas y las fallas.

@@ -428,3 +428,30 @@ Todo esto se asigna con MIDI Learn (prender, tocar el control, mover la perilla 
 - **Calor:** Cool Mode y la vista previa del iPad con un pad (modo show, sección "Heat").
 - **Respaldo por calor:** ten una escena con una playlist de videos. Si el iPad se calienta con los shaders,
   mándala al aire con su pad, deja que baje la temperatura y regresa a la de shaders.
+
+## Cámara: quien baila hecho de luz
+
+Una cámara apuntada a quien baila y la proyección que le responde. La cámara se enciende sola cuando un shader la
+pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
+
+- **Qué cámara:** una cámara USB (la Logitech Brio 500) conectada al iPad; si no hay, la de atrás del iPad. Al
+  conectar o quitar la Brio se vuelve a escoger sola. La Brio va en un hub USB-C que tenga HDMI (proyector), un
+  puerto USB y carga: el iPad tiene un solo puerto. Para ponerla cerca del escenario, una extensión USB activa.
+- **La silueta:** Vision (`VNGeneratePersonSegmentationRequest`) separa a las personas del fondo, aunque les caiga
+  la proyección encima. Necesita algo de luz: en oscuridad total no las encuentra. En Modo Frío se calcula uno sí
+  y uno no y con la calidad rápida.
+- **En los shaders:** una entrada `image` llamada `camera` recibe lo que ve la cámara, y una llamada `cameraMask`
+  la silueta (blanco donde hay alguien). Sin cámara llegan en negro. Cualquier ISF puede usarlas.
+- **Los incluidos** (categoría Camera, todos 2D y ligeros):
+  - **Body Pixels:** la persona hecha de pixeles de luz, amarillos al centro y rojos en la orilla, con estela que
+    se apaga en morado; laten con la música. Pixel Size, Trail, Roundness, Gap, Colors (Fire, Ice, Neon, White).
+  - **Body Particles:** polvo de luz que sale del cuerpo, más donde se mueve y con los golpes; el remolino se lo
+    lleva. Amount, From Movement, Particle Size, Life, Swirl, Rise, Colors.
+  - **Body Echo:** la silueta en neón con ecos que se alejan y cambian de color.
+  - **Camera:** la imagen de la cámara con la silueta encima, para apuntarla y alinear. "Only People" proyecta
+    solo a las personas.
+- **Alinear:** todos traen Camera Zoom y Camera Position, y "Mirror Camera" en su panel (voltea de lado a lado:
+  con la cámara de frente a quien baila y la proyección detrás, la silueta se mueve hacia el mismo lado). Lo más
+  fácil es proyectar en la pared o pantalla detrás o al lado de quien baila. Para caerle encima del cuerpo, la
+  cámara va junto al lente del proyector y se ajusta con Zoom y Position.
+- Todos los deslizadores se asignan al Oxygen con MIDI Learn, como cualquier shader.
