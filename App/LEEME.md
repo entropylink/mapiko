@@ -406,3 +406,25 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   él solo, normalizado a 1920×1080 y 60 cps. Más de 40 % es *Heavy* y más de 130 % *Very Heavy*. Sale en la
   galería (etiqueta en la miniatura), en los controles del shader y en la Bitácora. Se guarda por nombre de
   archivo; un shader se mide la primera vez que se usa.
+
+## En vivo con el Oxygen: escenas, videos y playlists
+
+Todo esto se asigna con MIDI Learn (prender, tocar el control, mover la perilla o apretar el pad).
+
+- **Escenas:** cada escena (en MIDI Learn, tócala en la tira de abajo), y **siguiente / anterior** con los botones
+  ◀ ▶ abajo de "Go Live". Si el editor estaba en la escena al aire, se va con la nueva: las perillas siguen
+  moviendo lo que está saliendo (`Proyecto.ponerAlAire`). Si estabas preparando otra escena, esa se queda.
+- **Videos** (sección "Video" del panel de la superficie, y en modo show una por superficie con video):
+  - Botones: anterior, atrasar 10 s, pausa, adelantar 10 s, siguiente. "Anterior" con el video ya avanzado
+    primero lo regresa al principio.
+  - **Position** (perilla): recorre el video de principio a fin. **Speed** (perilla): de ¼× a 4×, 1× a la mitad.
+  - **When It Ends:** Loop, Next (siguiente de la playlist), Random (otro al azar) o Stop (último cuadro).
+  - **Playlist:** "Add Video to Playlist"; tocar uno lo pone ya; dejarlo presionado para subirlo, bajarlo o
+    quitarlo. El video de la superficie es el de inicio.
+  - Las superficies de una escena que empiezan con el mismo video comparten reproductor (los recortes siguen en
+    sincronía). Lo que va sonando no se guarda: al abrir la app empieza otra vez del video de inicio.
+- **Por superficie:** Hue, Tint y Zoom con perilla (también como destino de un loop), y mostrar/esconder con un
+  pad (modo show, "Show or Hide").
+- **Calor:** Cool Mode y la vista previa del iPad con un pad (modo show, sección "Heat").
+- **Respaldo por calor:** ten una escena con una playlist de videos. Si el iPad se calienta con los shaders,
+  mándala al aire con su pad, deja que baje la temperatura y regresa a la de shaders.

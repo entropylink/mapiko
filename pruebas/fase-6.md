@@ -113,6 +113,24 @@ Lo que puede pasar en un evento.
 | Cuarto caliente | Corre la prueba de resistencia sin ventilación o al sol indirecto | La bitácora anota el calor y lo que hizo Mapiko; la salida no pierde cuadros | |
 | Toques accidentales | En modo show, toca y arrastra sobre el editor | Nada se mueve | |
 
+## Con el Oxygen Pro Mini (antes de congelar)
+
+En modo Preset, con "Map only to the controller that sent it" prendido. Asigna y prueba:
+
+| Qué | Cómo se asigna | Qué debe pasar | ¿Pasa? |
+|---|---|---|---|
+| Escena directa | MIDI Learn, tocar la escena en la tira, apretar un pad | El pad la manda al aire con su transición | |
+| Siguiente / anterior escena | ◀ ▶ abajo de "Go Live" | Recorren las escenas y dan la vuelta | |
+| Perillas siguen la escena | Con el editor en la escena al aire, cambia de escena con un pad | Las perillas de sliders mueven la escena nueva | |
+| Video: botones | Sección "Video": anterior, ±10 s, pausa, siguiente | Cada pad hace lo suyo una vez por golpe | |
+| Video: posición | Perilla en "Position" | Recorre el video sin trabarse | |
+| Video: velocidad | Perilla en "Speed" | ¼× a 4×, 1× con la perilla a la mitad | |
+| Playlist | 3 videos, When It Ends = Next, luego Random | Al acabar pasa al siguiente / a otro | |
+| Hue, Tint, Zoom | Tocar su deslizador en el panel | La perilla los mueve en vivo | |
+| Mostrar/esconder | Modo show, "Show or Hide" | El pad esconde y enseña la superficie | |
+| Cool Mode y Preview | Modo show, "Heat" | El pad los prende y apaga | |
+| Respaldo por calor | Escena de playlist con su pad | Con la escena de videos la Bitácora baja de "serious" | |
+
 ## Tres eventos reales
 
 Al terminar cada uno, copia de la bitácora las notas y las fallas.

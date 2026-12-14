@@ -72,6 +72,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var colorDeTinte = [1.0, 0.2, 0.6]
     /// Cómo entra el contenido en la superficie; `nil` estirado, como siempre.
     public var acomodo: Acomodo?
+    /// Playlist, qué pasa al acabar y velocidad del video; `nil` es en loop a velocidad normal.
+    public var video: AjustesDeVideo?
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -105,6 +107,7 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         tenido = try c.decodeIfPresent(Double.self, forKey: .tenido) ?? 0
         colorDeTinte = try c.decodeIfPresent([Double].self, forKey: .colorDeTinte) ?? [1, 0.2, 0.6]
         acomodo = try c.decodeIfPresent(Acomodo.self, forKey: .acomodo)
+        video = try c.decodeIfPresent(AjustesDeVideo.self, forKey: .video)
     }
 }
 

@@ -259,6 +259,21 @@ struct TiraDeEscenas: View {
                         .font(.caption)
                         .foregroundStyle(proyecto.editandoAlAire ? Color.red : Marca.tenue)
                 }
+                // La escena de antes o la que sigue de la que está al aire, directo al aire.
+                HStack(spacing: 6) {
+                    BotonMIDI(.escenaAnterior) {
+                        Label("Previous Scene", systemImage: "chevron.left").labelStyle(.iconOnly)
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                    }
+                    BotonMIDI(.escenaSiguiente) {
+                        Label("Next Scene", systemImage: "chevron.right").labelStyle(.iconOnly)
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .frame(width: 132)
+                .disabled(escenas.lista.count < 2 && !proyecto.aprendiendoMIDI)
             }
             Divider().frame(height: 96)
             ScrollView(.horizontal) {
@@ -354,8 +369,10 @@ struct TiraDeEscenas: View {
             }
             .frame(width: 112, alignment: .leading)
         }
+        .background(proyecto.porAprender == .escena(e.id) ? Marca.aprendiendo : Color.clear, in: .rect(cornerRadius: 10))
         .contentShape(Rectangle())
-        .onTapGesture { proyecto.editar(e.id) }
+        // Con "Aprender MIDI", tocarla la elige para mandarla al aire con un pad.
+        .onTapGesture { proyecto.eligiendoControl ? proyecto.elegir(.escena(e.id)) : proyecto.editar(e.id) }
         .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = e.id })
         .contextMenu { acciones(e) }
         .popover(isPresented: Binding(get: { menuDe == e.id }, set: { if !$0 { menuDe = nil } })) {

@@ -145,6 +145,20 @@ struct PanelDelShow: View {
                     Label(proyecto.congelado ? "Frozen (Release)" : "Freeze", systemImage: "snowflake")
                 }
             }
+            Section("Scenes") {
+                control(.escenaSiguiente) { Label("Next Scene", systemImage: "chevron.right") }
+                    .disabled(proyecto.escenas.lista.count < 2 && !proyecto.aprendiendoMIDI)
+                control(.escenaAnterior) { Label("Previous Scene", systemImage: "chevron.left") }
+                    .disabled(proyecto.escenas.lista.count < 2 && !proyecto.aprendiendoMIDI)
+                ForEach(proyecto.escenas.lista) { e in
+                    control(.escena(e.id), activo: proyecto.escenas.alAire == e.id) {
+                        Label(e.nombre, systemImage: proyecto.escenas.alAire == e.id ? "dot.radiowaves.left.and.right" : "play")
+                    }
+                }
+            }
+            ForEach(proyecto.mapeo.capas.reversed().filter { if case .video = $0.contenido { true } else { false } }) { c in
+                ControlesDeVideo(capa: c, completo: false)
+            }
             Section("Cues") {
                 ForEach(show.cues) { cue in
                     control(.cue(cue.id), activo: show.actual == cue.id) { Text(cue.nombre) }
@@ -154,6 +168,17 @@ struct PanelDelShow: View {
                 ForEach(proyecto.mapeo.capas.reversed().filter { $0.superficie.forma != .mascara }) { c in
                     opacidad(c)
                 }
+            }
+            Section("Show or Hide") {
+                ForEach(proyecto.mapeo.capas.reversed()) { c in
+                    control(.mostrar(c.id), activo: !c.oculta) {
+                        Label(c.nombre, systemImage: c.oculta ? "eye.slash" : "eye")
+                    }
+                }
+            }
+            Section("Heat") {
+                control(.modoFrio, activo: vigilante.modoFrio) { Label("Cool Mode", systemImage: "thermometer.snowflake") }
+                control(.vistaPrevia, activo: proyecto.vistaPrevia) { Label("iPad Preview", systemImage: proyecto.vistaPrevia ? "eye" : "eye.slash") }
             }
             SeccionDeTempo()
             SeccionDeMIDI()

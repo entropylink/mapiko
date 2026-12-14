@@ -333,14 +333,40 @@ public enum AccionMIDI: Hashable, Sendable, Codable {
     case oscilador(Int)
     /// La velocidad de un oscilador, con una perilla.
     case velocidad(Int)
+    /// Manda una escena al aire.
+    case escena(Int)
+    /// La escena que sigue o la de antes de la que está al aire, en el orden de la tira.
+    case escenaSiguiente, escenaAnterior
+    /// Un botón del video de una superficie: siguiente, anterior, reiniciar, adelantar, atrasar o pausa.
+    case ordenDeVideo(capa: Int, OrdenDeVideo)
+    /// Algo de una superficie con una perilla: velocidad o posición del video, tono, tinte o zoom.
+    case ajusteDeCapa(capa: Int, AjusteDeCapa)
+    /// Esconde o enseña una superficie.
+    case mostrar(Int)
+    /// Prende o apaga el Modo Frío y la vista previa del iPad.
+    case modoFrio, vistaPrevia
 
     /// Las que se disparan al apretar; la opacidad, las entradas de los shaders y el tempo siguen el valor.
     public var esBoton: Bool {
         switch self {
-        case .opacidad, .parametro, .tempo, .velocidad: false
+        case .opacidad, .parametro, .tempo, .velocidad, .ajusteDeCapa: false
         default: true
         }
     }
+}
+
+public enum OrdenDeVideo: String, CaseIterable, Hashable, Sendable, Codable {
+    case siguiente, anterior, reiniciar, adelantar, atrasar, pausa
+}
+
+public enum AjusteDeCapa: String, CaseIterable, Hashable, Sendable, Codable {
+    /// Del video: velocidad de ¼ a 4 (1 a la mitad) y en qué parte va, de principio a fin.
+    case velocidadDeVideo, posicionDeVideo
+    /// El giro del tono (una vuelta entera), cuánto se tiñe y el zoom del contenido (¼ a 4, 1 a la mitad).
+    case matiz, tenido, zoom
+
+    /// Si un oscilador puede moverlo: lo que es parte del mapeo, no el lugar del video.
+    public var conOscilador: Bool { self != .posicionDeVideo }
 }
 
 public struct AsignacionMIDI: Hashable, Sendable, Codable {

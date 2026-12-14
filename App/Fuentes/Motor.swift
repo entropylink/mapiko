@@ -321,7 +321,8 @@ final class Motor {
             case .imagen(let nombre):
                 t = medios.textura(imagen: nombre, revision: revision).map { ($0, false) }
             case .video(let nombre):
-                t = medios.textura(video: nombre, revision: revision, hora: hora).map { ($0, false) }
+                t = medios.textura(video: nombre, llave: Medios.llave(escena: escena.id, video: nombre), ajustes: c.video ?? AjustesDeVideo(),
+                                   revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, tamano: tamano) {
@@ -389,7 +390,10 @@ final class Motor {
         var nombres = Set<String>()
         for c in mapeos.flatMap(\.capas) {
             switch c.contenido {
-            case .imagen(let n), .video(let n): nombres.insert(n)
+            case .imagen(let n): nombres.insert(n)
+            case .video(let n):
+                nombres.insert(n)
+                nombres.formUnion(c.video?.lista ?? [])
             default: break
             }
         }
@@ -477,34 +481,53 @@ final class Motor {
     }
 }
 
-/// Imágenes y videos convertidos en texturas de Metal. Cada archivo se abre una vez aunque lo usen
-/// varias superficies, y cada video lleva su propio reproductor en bucle.
+/// Imágenes y videos convertidos en texturas de Metal. Cada imagen se abre una vez aunque la usen varias
+/// superficies. Cada video lleva su reproductor por escena: las superficies de una escena que empiezan con el
+/// mismo video comparten el suyo (así un video repartido entre superficies con recortes sigue en sincronía), y
+/// ese reproductor recorre su playlist, a su velocidad, y obedece siguiente, anterior, adelantar y pausa.
 final class Medios {
     private final class Video {
         let clave: String
+        /// El archivo que suena ahora (cambia con la playlist).
+        let archivo: String
         let reproductor: AVPlayer
         let salida: AVPlayerItemVideoOutput
         var alTerminar: (any NSObjectProtocol)?
         var cuadro: MTLTexture?
         /// Las texturas del video se guardan unos cuadros: la GPU puede seguir leyendo la anterior.
         var enUso: [CVMetalTexture] = []
+        /// Lo que pidió la superficie en el último cuadro: con eso se decide qué sigue al terminar.
+        var ajustes = AjustesDeVideo()
+        var dela = ""
+        /// Pausado a mano (no por no verse).
+        var enPausa = false
+        /// Se acabó con "Stop at End": se queda en el último cuadro.
+        var detenido = false
+        /// Para mover la posición con una perilla sin amontonar búsquedas: la que falta y si hay una en camino.
+        var buscando = false
+        var pendiente: Double?
 
-        init(clave: String, reproductor: AVPlayer, salida: AVPlayerItemVideoOutput) {
-            (self.clave, self.reproductor, self.salida) = (clave, reproductor, salida)
+        init(clave: String, archivo: String, reproductor: AVPlayer, salida: AVPlayerItemVideoOutput) {
+            (self.clave, self.archivo, self.reproductor, self.salida) = (clave, archivo, reproductor, salida)
         }
     }
 
     private let gpu: MTLDevice
     private var cache: CVMetalTextureCache?
     private var imagenes: [String: MTLTexture?] = [:]
+    /// Por llave (escena y primer video), no por archivo.
     private var videos: [String: Video] = [:]
     /// Cuándo pidió un cuadro cada video, para pausar los que ninguna salida dibuja.
     private var pedidos: [String: CFTimeInterval] = [:]
+    private var revisionDeVideos = 0
 
     init(gpu: MTLDevice) {
         self.gpu = gpu
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, gpu, nil, &cache)
     }
+
+    /// El reproductor de una superficie: el de su escena y el video con el que empieza.
+    static func llave(escena: Int, video: String) -> String { "\(escena) \(video)" }
 
     func textura(imagen nombre: String, revision: Int) -> MTLTexture? {
         let clave = "\(nombre)#\(revision)"
@@ -523,12 +546,26 @@ final class Medios {
         return t
     }
 
-    func textura(video nombre: String, revision: Int, hora: CFTimeInterval) -> MTLTexture? {
-        let clave = "\(nombre)#\(revision)"
-        if videos[nombre]?.clave != clave { abrirVideo(nombre, clave: clave) }
-        guard let v = videos[nombre] else { return nil }
-        pedidos[nombre] = hora
-        if v.reproductor.rate == 0 { v.reproductor.play() }
+    /// El cuadro del video de una superficie. `nombre` es el video con el que empieza; lo que suena puede ser
+    /// otro de su playlist.
+    func textura(video nombre: String, llave: String, ajustes: AjustesDeVideo, revision: Int, hora: CFTimeInterval) -> MTLTexture? {
+        revisionDeVideos = revision
+        if let v = videos[llave], v.clave != "\(v.archivo)#\(revision)" {
+            abrirVideo(v.archivo, llave: llave, revision: revision)
+        } else if videos[llave] == nil {
+            abrirVideo(nombre, llave: llave, revision: revision)
+        }
+        guard let v = videos[llave] else { return nil }
+        v.ajustes = ajustes
+        v.dela = nombre
+        pedidos[llave] = hora
+        let rapidez = Float(min(max(ajustes.velocidad, AjustesDeVideo.velocidades.lowerBound), AjustesDeVideo.velocidades.upperBound))
+        if v.enPausa || v.detenido {
+            if v.reproductor.rate != 0 { v.reproductor.pause() }
+        } else if v.reproductor.rate != rapidez {
+            v.reproductor.defaultRate = rapidez
+            v.reproductor.rate = rapidez
+        }
         let t = v.salida.itemTime(forHostTime: hora)
         if v.salida.hasNewPixelBuffer(forItemTime: t),
            let pb = v.salida.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil),
@@ -545,10 +582,92 @@ final class Medios {
         return v.cuadro
     }
 
+    // MARK: Mandar sobre el video
+
+    /// Lo que suena en una superficie, para la interfaz: qué archivo, en qué segundo, cuánto dura y si está en pausa.
+    func estado(_ llave: String) -> (archivo: String, segundo: Double, duracion: Double, enPausa: Bool)? {
+        guard let v = videos[llave] else { return nil }
+        let d = v.reproductor.currentItem?.duration.seconds ?? 0
+        return (v.archivo, v.reproductor.currentTime().seconds, d.isFinite ? d : 0, v.enPausa)
+    }
+
+    func ordenar(_ o: OrdenDeVideo, _ llave: String) {
+        guard let v = videos[llave] else { return }
+        let ahora = v.reproductor.currentTime().seconds
+        switch o {
+        case .siguiente:
+            cambiar(v, a: v.ajustes.vecino(de: v.archivo, paso: 1, dela: v.dela), llave: llave)
+        case .anterior:
+            // Como en cualquier reproductor: ya avanzado, primero vuelve al principio.
+            if ahora > 3 {
+                reiniciar(v)
+            } else {
+                cambiar(v, a: v.ajustes.vecino(de: v.archivo, paso: -1, dela: v.dela), llave: llave)
+            }
+        case .reiniciar:
+            reiniciar(v)
+        case .adelantar, .atrasar:
+            let d = v.reproductor.currentItem?.duration.seconds ?? 0
+            let t = ahora + (o == .adelantar ? 10 : -10)
+            v.detenido = false
+            v.reproductor.seek(to: CMTime(seconds: d.isFinite && d > 0 ? min(max(t, 0), d - 0.1) : max(t, 0), preferredTimescale: 600))
+        case .pausa:
+            v.enPausa.toggle()
+            v.detenido = false
+        }
+    }
+
+    /// Salta a un video de la playlist.
+    func irA(_ archivo: String, _ llave: String) {
+        guard let v = videos[llave] else { return }
+        cambiar(v, a: archivo, llave: llave)
+    }
+
+    /// La posición con una perilla o un deslizador: 0 el principio, 1 el final. Mientras una búsqueda va en
+    /// camino, solo se guarda la última que se pidió.
+    func buscar(_ fraccion: Double, _ llave: String) {
+        guard let v = videos[llave] else { return }
+        v.pendiente = min(max(fraccion, 0), 1)
+        v.detenido = false
+        seguirBuscando(v)
+    }
+
+    private func seguirBuscando(_ v: Video) {
+        guard !v.buscando, let f = v.pendiente, let d = v.reproductor.currentItem?.duration.seconds, d.isFinite, d > 0 else { return }
+        v.pendiente = nil
+        v.buscando = true
+        let margen = CMTime(seconds: 0.1, preferredTimescale: 600)
+        v.reproductor.seek(to: CMTime(seconds: f * (d - 0.05), preferredTimescale: 600), toleranceBefore: margen, toleranceAfter: margen) { [weak self, weak v] _ in
+            Task { @MainActor in
+                guard let v else { return }
+                v.buscando = false
+                self?.seguirBuscando(v)
+            }
+        }
+    }
+
+    private func reiniciar(_ v: Video) {
+        v.detenido = false
+        v.reproductor.seek(to: .zero)
+    }
+
+    private func cambiar(_ v: Video, a archivo: String, llave: String) {
+        guard archivo != v.archivo else {
+            reiniciar(v)
+            return
+        }
+        let (ajustes, dela, enPausa) = (v.ajustes, v.dela, v.enPausa)
+        abrirVideo(archivo, llave: llave, revision: revisionDeVideos)
+        if let n = videos[llave] {
+            (n.ajustes, n.dela, n.enPausa) = (ajustes, dela, enPausa)
+            Bitacora.compartido.anotar("Video: \(archivo).")
+        }
+    }
+
     /// Con poca memoria: se sueltan las imágenes y los videos que no están en `nombres`.
     func liberar(dejando nombres: Set<String>) {
         imagenes = imagenes.filter { k, _ in nombres.contains { k.hasPrefix("\($0)#") } }
-        for (n, v) in videos where !nombres.contains(n) {
+        for (n, v) in videos where !nombres.contains(v.archivo) {
             v.reproductor.pause()
             if let o = v.alTerminar { NotificationCenter.default.removeObserver(o) }
             videos[n] = nil
@@ -564,8 +683,8 @@ final class Medios {
         }
     }
 
-    private func abrirVideo(_ nombre: String, clave: String) {
-        if let viejo = videos[nombre] {
+    private func abrirVideo(_ nombre: String, llave: String, revision: Int) {
+        if let viejo = videos[llave] {
             viejo.reproductor.pause()
             if let o = viejo.alTerminar { NotificationCenter.default.removeObserver(o) }
         }
@@ -579,15 +698,26 @@ final class Medios {
         // Sin sonido por ahora: el audio del show llega en la Fase 5.
         reproductor.isMuted = true
         reproductor.actionAtItemEnd = .none
-        let v = Video(clave: clave, reproductor: reproductor, salida: salida)
+        let v = Video(clave: "\(nombre)#\(revision)", archivo: nombre, reproductor: reproductor, salida: salida)
         v.alTerminar = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.videos[nombre]?.reproductor.seek(to: .zero)
-            }
+            MainActor.assumeIsolated { self?.termino(llave) }
         }
-        videos[nombre] = v
+        videos[llave] = v
         reproductor.play()
+    }
+
+    /// Se acabó el video de `llave`: se repite, pasa a otro de la playlist o se queda quieto.
+    private func termino(_ llave: String) {
+        guard let v = videos[llave] else { return }
+        if v.ajustes.alTerminar == .detener {
+            v.detenido = true
+            v.reproductor.pause()
+        } else if let otro = v.ajustes.alAcabar(v.archivo, dela: v.dela, azar: Double.random(in: 0..<1)), otro != v.archivo {
+            cambiar(v, a: otro, llave: llave)
+        } else {
+            v.reproductor.seek(to: .zero)
+        }
     }
 }

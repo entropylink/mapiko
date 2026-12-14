@@ -66,6 +66,13 @@ public struct Escenas: Equatable, Sendable, Codable {
         indice(id).map { lista[$0] }
     }
 
+    /// La escena `paso` lugares después de la que está al aire (-1 la de antes), dando la vuelta.
+    public func vecinaDelAire(_ paso: Int) -> Int {
+        guard let i = indice(alAire) else { return alAire }
+        let n = lista.count
+        return lista[((i + paso) % n + n) % n].id
+    }
+
     /// Guarda el mapeo de una escena (el de la editada vive en el proyecto mientras se edita).
     public mutating func guardar(_ mapeo: Mapeo, en id: Int) {
         if let i = indice(id) { lista[i].mapeo = mapeo }

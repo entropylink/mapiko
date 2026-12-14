@@ -38,6 +38,87 @@ func nombreDeAccion(_ a: AccionMIDI) -> String {
         return "Turn on or off: " + (p.show.osciladores.first { $0.id == id }?.nombre ?? "a deleted oscillator")
     case .velocidad(let id):
         return "Speed: " + (p.show.osciladores.first { $0.id == id }?.nombre ?? "a deleted oscillator")
+    case .escena(let id): return "Go live: " + (p.escenas.escena(id)?.nombre ?? "a deleted scene")
+    case .escenaSiguiente: return "Next scene"
+    case .escenaAnterior: return "Previous scene"
+    case .ordenDeVideo(let id, let o): return "\(capa(id)) · video \(o.nombre.lowercased())"
+    case .ajusteDeCapa(let id, let a): return "\(capa(id)) · \(a.nombre.lowercased())"
+    case .mostrar(let id): return "\(capa(id)) · show or hide"
+    case .modoFrio: return "Cool Mode on or off"
+    case .vistaPrevia: return "iPad preview on or off"
+    }
+}
+
+extension OrdenDeVideo {
+    var nombre: String {
+        switch self {
+        case .siguiente: "Next"
+        case .anterior: "Previous"
+        case .reiniciar: "Restart"
+        case .adelantar: "Forward 10 s"
+        case .atrasar: "Back 10 s"
+        case .pausa: "Pause"
+        }
+    }
+
+    var icono: String {
+        switch self {
+        case .siguiente: "forward.end.fill"
+        case .anterior: "backward.end.fill"
+        case .reiniciar: "arrow.counterclockwise"
+        case .adelantar: "goforward.10"
+        case .atrasar: "gobackward.10"
+        case .pausa: "playpause.fill"
+        }
+    }
+}
+
+extension AjusteDeCapa {
+    var nombre: String {
+        switch self {
+        case .velocidadDeVideo: "Video Speed"
+        case .posicionDeVideo: "Video Position"
+        case .matiz: "Hue"
+        case .tenido: "Tint"
+        case .zoom: "Zoom"
+        }
+    }
+}
+
+extension AlTerminarVideo {
+    var nombre: String {
+        switch self {
+        case .repetir: "Loop"
+        case .siguiente: "Next"
+        case .alAzar: "Random"
+        case .detener: "Stop"
+        }
+    }
+}
+
+/// Un botón que hace su acción o, con "Aprender MIDI", la elige para asignarle un control. Se pone cian
+/// mientras espera su control, y enseña si ya tiene uno. Sirve fuera de las listas (barras, tiras).
+struct BotonMIDI<Etiqueta: View>: View {
+    let accion: AccionMIDI
+    let etiqueta: () -> Etiqueta
+    private let proyecto = Proyecto.compartido
+
+    init(_ accion: AccionMIDI, @ViewBuilder _ etiqueta: @escaping () -> Etiqueta) {
+        (self.accion, self.etiqueta) = (accion, etiqueta)
+    }
+
+    var body: some View {
+        let asignada = proyecto.show.midi.contains { $0.accion == accion }
+        Button { proyecto.tocar(accion) } label: {
+            etiqueta()
+                .overlay(alignment: .topTrailing) {
+                    if proyecto.aprendiendoMIDI && asignada {
+                        Circle().fill(Marca.cian).frame(width: 7, height: 7).offset(x: 4, y: -4)
+                    }
+                }
+        }
+        .background(proyecto.porAprender == accion ? Marca.aprendiendo : Color.clear, in: .rect(cornerRadius: 8))
+        .disabled(proyecto.destinoDe != nil)
     }
 }
 
@@ -111,7 +192,7 @@ struct SeccionDeMIDI: View {
                         }
                     }
                 } else {
-                    Text("Tap something in Mapiko, then move or press the MIDI control that will drive it. You can map the show's buttons and cues, opacity, every shader control, the timeline buttons, each marker's \"Go\", the tempo, tap, and turning each oscillator on or off.")
+                    Text("Tap something in Mapiko, then move or press the MIDI control that will drive it. You can map scenes (each one, next and previous), the show's buttons and cues, opacity, hue, tint, zoom and showing or hiding each surface, every shader control, each video's buttons, speed and position, the timeline buttons, each marker's \"Go\", the tempo, tap, each oscillator, Cool Mode and the preview.")
                         .foregroundStyle(.secondary)
                 }
             }

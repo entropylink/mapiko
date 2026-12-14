@@ -262,7 +262,7 @@ struct PanelDelIPad: View {
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
             Toggle(isOn: Binding(get: { Vigilante.compartido.modoFrio }, set: { Vigilante.compartido.modoFrio = $0 })) {
-                Label("Cool Mode", systemImage: "snowflake")
+                Label("Cool Mode", systemImage: "thermometer.snowflake")
             }
             .toggleStyle(.button)
             .tint(Marca.cian)
@@ -649,6 +649,7 @@ struct PanelDelIPad: View {
         if let c = proyecto.elegida, c.superficie.forma != .mascara {
             List {
                 contenido(c)
+                ControlesDeVideo(capa: c)
                 if Self.llevaAcomodo(c.contenido) {
                     acomodo(c)
                 }
@@ -736,6 +737,7 @@ struct PanelDelIPad: View {
     /// Lo que se cambia aquí va a todas las superficies elegidas.
     private func color(_ c: CapaDeMapeo) -> some View {
         Section {
+            Aprendible(.ajusteDeCapa(capa: c.id, .tenido), "\(c.nombre) Tint") {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text("Colorize")
@@ -755,6 +757,8 @@ struct PanelDelIPad: View {
                     proyecto.cambiarElegidas(clave: "tenido \(c.id)") { $0.tenido = v }
                 }), in: 0...1)
             }
+            }
+            Aprendible(.ajusteDeCapa(capa: c.id, .matiz), "\(c.nombre) Hue") {
             VStack(alignment: .leading, spacing: 2) {
                 LabeledContent("Hue Shift") {
                     Text("\(Int((c.matiz * 360).rounded()))°").monospacedDigit()
@@ -762,6 +766,7 @@ struct PanelDelIPad: View {
                 Deslizador(value: Binding(get: { c.matiz }, set: { v in
                     proyecto.cambiarElegidas(clave: "matiz \(c.id)") { $0.matiz = v }
                 }), in: 0...1)
+            }
             }
             Picker("Changes With", selection: Binding(get: { c.colorConAudio ?? .ninguna }, set: { s in
                 proyecto.cambiarElegidas { $0.colorConAudio = s == .ninguna ? nil : s }
@@ -812,7 +817,9 @@ struct PanelDelIPad: View {
             }
             .pickerStyle(.segmented)
             // El zoom va de ¼ a 4 en escala logarítmica: el centro del deslizador es 1.
-            fila("Zoom", String(format: "%.2f×", a.zoom), log2(a.zoom), -2...2, "zoom") { $0.zoom = pow(2, ($1 * 20).rounded() / 20) }
+            Aprendible(.ajusteDeCapa(capa: c.id, .zoom), "\(c.nombre) Zoom") {
+                fila("Zoom", String(format: "%.2f×", a.zoom), log2(a.zoom), -2...2, "zoom") { $0.zoom = pow(2, ($1 * 20).rounded() / 20) }
+            }
             fila("Move Sideways", "\(Int((a.x * 100).rounded())) %", a.x, -1...1, "acomodo x") { $0.x = $1 }
             fila("Move Up/Down", "\(Int((a.y * 100).rounded())) %", a.y, -1...1, "acomodo y") { $0.y = $1 }
             fila("Rotate", "\(Int(a.giro.rounded()))°", a.giro, -180...180, "acomodo giro") { n, v in

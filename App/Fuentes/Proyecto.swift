@@ -1116,16 +1116,25 @@ final class Proyecto {
         guardar()
     }
 
-    /// Manda una escena al proyector con su transición.
+    /// Manda una escena al proyector con su transición. Si en el editor estaba la que se va, el editor se va con
+    /// la nueva: así lo que se mueve en vivo (perillas, sliders, videos) le toca a lo que está saliendo. Si se
+    /// estaba preparando otra escena aparte, esa se queda abierta.
     func ponerAlAire(_ id: Int) {
         guard id != escenas.alAire, let e = escenas.escena(id) else { return }
         let ahora = CACurrentMediaTime()
+        let seguia = editandoAlAire
         // La de antes sale como se estaba viendo; si ya iba a la mitad de otra transición, esa se termina de golpe.
         let antes = alAire(ahora).escena
         escenas.guardar(mapeo, en: escenas.editada)
         escenas.alAire = id
         cambioDeEscena = e.transicion.avance(0) != nil ? (antes, ahora, e.transicion) : nil
         Bitacora.compartido.anotar("On air: \(e.nombre).")
+        if seguia {
+            // La superficie elegida sigue elegida si la nueva escena también la tiene (las copias de una escena sí).
+            let elegida = seleccion?.id
+            editar(id)
+            if let elegida, mapeo.capa(elegida) != nil { seleccion = Toque(elegida) }
+        }
         guardar()
     }
 
@@ -1299,7 +1308,35 @@ final class Proyecto {
             cambiarShow { s in
                 if let i = s.osciladores.firstIndex(where: { $0.id == id }) { s.osciladores[i].ponerVelocidad(valor) }
             }
+        case .escena(let id):
+            ponerAlAire(id)
+        case .escenaSiguiente:
+            ponerAlAire(escenas.vecinaDelAire(1))
+        case .escenaAnterior:
+            ponerAlAire(escenas.vecinaDelAire(-1))
+        case .ordenDeVideo(let id, let o):
+            if let llave = llaveDeVideo(id) { Motor.compartido?.medios.ordenar(o, llave) }
+        case .ajusteDeCapa(let id, .posicionDeVideo):
+            if let llave = llaveDeVideo(id) { Motor.compartido?.medios.buscar(valor, llave) }
+        case .ajusteDeCapa(let id, let a):
+            cambiar(clave: "\(a.rawValue) \(id)") { m in
+                if let i = m.indice(id) { ajustar(&m.capas[i], a, valor) }
+            }
+        case .mostrar(let id):
+            cambiar { m in
+                if let i = m.indice(id) { m.capas[i].oculta.toggle() }
+            }
+        case .modoFrio:
+            Vigilante.compartido.modoFrio.toggle()
+        case .vistaPrevia:
+            vistaPrevia.toggle()
         }
+    }
+
+    /// El reproductor del video de una superficie de la escena editada.
+    func llaveDeVideo(_ id: Int) -> String? {
+        guard let c = mapeo.capa(id), case .video(let nombre) = c.contenido else { return nil }
+        return Medios.llave(escena: escenas.editada, video: nombre)
     }
 
     /// El shader del contenido de la superficie, o el de su efecto.
@@ -1327,6 +1364,7 @@ final class Proyecto {
         }
         guard !accion.esBoton, accion != .tempo else { return }
         if case .velocidad = accion { return }
+        if case .ajusteDeCapa(_, let a) = accion, !a.conOscilador { return }
         cambiarShow { s in
             if let i = s.osciladores.firstIndex(where: { $0.id == o }) { s.osciladores[i].destino = accion }
         }
@@ -1407,6 +1445,8 @@ final class Proyecto {
                 let actual = (efecto ? m.capas[i].parametrosDelEfecto : m.capas[i].parametros)[nombre] ?? []
                 guard let nuevo = valorMIDI(v, para: e, componente: k, actual: actual) else { continue }
                 if efecto { m.capas[i].parametrosDelEfecto[nombre] = nuevo } else { m.capas[i].parametros[nombre] = nuevo }
+            case .ajusteDeCapa(let id, let a) where a.conOscilador:
+                if let i = m.indice(id) { ajustar(&m.capas[i], a, v) }
             default:
                 continue
             }
