@@ -729,8 +729,31 @@ struct PanelDelIPad: View {
                 Button { viendoEfectos = true } label: {
                     Opcion("Effect on Top", value: c.efecto.map(nombreDeShader) ?? "none")
                 }
+                Button("Random Effect", systemImage: "dice") { efectoAlAzar(c) }
+                    .foregroundStyle(Marca.lima)
             }
         }
+    }
+
+    /// Una base de un toque: un efecto al azar, con sus sliders movidos al azar y cada uno con un sonido (kick,
+    /// snare, hats, bass, melody o el nivel) por uno de los presets. Otro toque, otra combinación.
+    private func efectoAlAzar(_ c: CapaDeMapeo) {
+        let actual = c.efecto.map(nombreDeShader)
+        let opciones = (Proyecto.incluidos + proyecto.biblioteca).filter { $0.efecto && $0.nombre != actual }
+        guard let s = opciones.randomElement() else { return }
+        ponerIncluido(s)
+        guard let ruta = proyecto.elegida?.efecto,
+              case .success(let isf)? = Motor.compartido?.isf.encabezado(ruta, revision: proyecto.revision) else { return }
+        let semilla = UInt64.random(in: 0...UInt64.max)
+        let valores = valoresAlAzar(isf.entradas, semilla: semilla)
+        proyecto.cambiarElegidas { $0.parametrosDelEfecto = valores }
+        let preset = [PresetDeFabrica.mezcla, .suaveAlAzar, .golpes].randomElement() ?? .mezcla
+        let ajustes = preset.ajustes(entradas: isf.entradas, valores: valores, semilla: semilla)
+        let etiquetas = Dictionary(isf.entradas.map { ($0.nombre, $0.etiqueta ?? $0.nombre) }) { a, _ in a }
+        for id in proyecto.idsElegidos {
+            proyecto.aplicar(ajustes, capa: id, efecto: true, etiquetas: etiquetas)
+        }
+        Bitacora.compartido.anotar("Random Effect: \(s.nombre) with \(preset.nombre).")
     }
 
     /// El color de todo lo que muestra la superficie: teñido, con el tono girado, y moviéndose con la música.
@@ -1023,9 +1046,7 @@ private struct EstadoDelProyector: View {
                     .padding(.vertical, 2)
                     .background(Marca.tenue.opacity(0.25), in: Capsule())
             }
-            if !vigilante.medidas.isEmpty {
-                Image(systemName: "thermometer.high").foregroundStyle(.orange)
-            }
+            TermometroDelIPad(vigilante: vigilante)
             Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Marca.tenue)
         }
         .font(.subheadline.weight(.medium))
@@ -1034,6 +1055,25 @@ private struct EstadoDelProyector: View {
         .frame(minHeight: 36)
         .background(Marca.fila, in: Capsule())
         .contentShape(Capsule())
+    }
+}
+
+/// El calor del iPad en la barra: el termómetro sube con los cuatro niveles de iPadOS (normal, tibio, serio,
+/// crítico) y una flecha dice si va calentándose o enfriándose.
+private struct TermometroDelIPad: View {
+    let vigilante: Vigilante
+
+    var body: some View {
+        let t = vigilante.termico
+        HStack(spacing: 1) {
+            Image(systemName: t == .nominal ? "thermometer.low" : t == .fair ? "thermometer.medium" : "thermometer.high")
+            if vigilante.tendenciaTermica != 0 {
+                Image(systemName: vigilante.tendenciaTermica > 0 ? "arrow.up" : "arrow.down")
+                    .font(.caption2.weight(.bold))
+            }
+        }
+        .foregroundStyle(t == .nominal ? Marca.tenue : t == .fair ? Color.yellow : t == .serious ? Color.orange : Color.red)
+        .accessibilityLabel("iPad temperature: \(vigilante.textoTermico)")
     }
 }
 
@@ -1079,10 +1119,7 @@ private struct PanelDeEstado: View {
             .monospacedDigit()
             Section("iPad") {
                 LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
-                // Se refresca cada 2 segundos para que la temperatura esté al día.
-                TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    LabeledContent("Temperature", value: Self.termico)
-                }
+                LabeledContent("Temperature", value: Vigilante.compartido.textoTermico)
                 if !Vigilante.compartido.medidas.isEmpty {
                     Text(Vigilante.compartido.medidas).foregroundStyle(.orange)
                 }
@@ -1099,16 +1136,6 @@ private struct PanelDeEstado: View {
 
     private static func tam(_ s: CGSize) -> String {
         "\(Int(s.width))×\(Int(s.height))"
-    }
-
-    private static var termico: String {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: "normal"
-        case .fair: "warm"
-        case .serious: "serious"
-        case .critical: "critical"
-        @unknown default: "unknown"
-        }
     }
 
     private static let bc: String = {

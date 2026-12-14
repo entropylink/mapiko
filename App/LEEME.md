@@ -146,6 +146,9 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
   - Elige la carpeta de un Material, o el `.fs` junto con sus `.vs`, `.glsl` e imágenes.
   - Las librerías MadCommon, MadNoise y MadSDF ya vienen en la app.
 - **Efectos:** los Surface FX y los filtros ISF (los que reciben `inputImage`) van en "Efecto", encima de una imagen, un video o un shader.
+  - Vienen 24 efectos para video: RGB Split, Glitch, LED Pixels, Echo Trails, Neon Edges, Mirror, Ripple, Zoom Pulse, Tunnel, Hue Cycle, Duotone, Strobe, VHS, Slices, Twirl, Glow, Video Particles, Halftone, Shake, Wave Warp, Heat Vision, Blur, Posterize y el caleidoscopio.
+  - Se configuran igual que un shader: Motion Presets, el sonido de cada slider (kick, snare, hats, bass, melody, level) y su loop. Master › Mix mezcla el efecto con el video y ningún preset lo mueve.
+  - **Random Effect** (el dado, abajo de Effect on Top): un efecto al azar, sus sliders movidos al azar y un sonido para cada uno con Smart Mix, Smooth Random o Punchy. Es una base: cada toque da otra.
 - **Controles:** cada entrada del shader sale abajo, en "Shader" o "Efecto": deslizadores, interruptores, menús, colores y botones.
   - Mover uno se deshace como cualquier cambio.
   - Los generadores de los Materials (animadores, filtros, contadores) corren solos.
@@ -395,6 +398,10 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
 - **Music Amount** (en el botón de curva de cada slider): cuánto del camino hasta el máximo lo lleva la música.
 
 ## Calor en shows largos: Modo Frío, Preview y shaders pesados
+
+- **Temperatura:** iPadOS no les da los grados a las apps, solo cuatro niveles: normal, warm, serious y critical. El
+  termómetro de la barra cambia de color con el nivel y una flecha dice si el último cambio fue a más calor o a menos.
+  En la sección iPad del panel dice el nivel, desde qué hora y si se está calentando o enfriando.
 
 - **Cool Mode** (copo de nieve, arriba a la derecha): todo sale a 30 cuadros por segundo y los shaders pueden
   ocupar 35 % de la GPU en vez de 60 %. Se queda prendido entre sesiones. Ver `Vigilante.modoFrio`.

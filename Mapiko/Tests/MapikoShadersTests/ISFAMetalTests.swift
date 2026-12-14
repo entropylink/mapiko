@@ -144,3 +144,23 @@ func fuenteDeLaSilueta(_ archivo: String) throws {
         #expect(s.fragmento.texturas["camera"] != nil || conIA, "\(archivo), opción \(opcion): sin la imagen")
     }
 }
+
+@Test("los efectos para video llegan a Metal, son efectos y Smart Mix le da música a sus sliders",
+      arguments: ["RGB Split.fs", "Glitch.fs", "LED Pixels.fs", "Echo Trails.fs", "Neon Edges.fs", "Mirror.fs",
+                  "Ripple.fs", "Zoom Pulse.fs", "Tunnel.fs", "Hue Cycle.fs", "Duotone.fs", "Strobe.fs", "VHS.fs",
+                  "Slices.fs", "Twirl.fs", "Glow.fs", "Video Particles.fs", "Halftone.fs", "Shake.fs",
+                  "Wave Warp.fs", "Heat Vision.fs", "Blur.fs", "Posterize.fs"])
+func efectosParaVideo(_ archivo: String) throws {
+    let fuente = try String(contentsOf: ejemplosDeLaApp.appendingPathComponent(archivo), encoding: .utf8)
+    let (isf, s) = try aMetal(fuente)
+    #expect(isf.entradaDeEfecto == "inputImage", "\(archivo) debe ser un efecto")
+    #expect(s.fragmento.texturas["inputImage"] != nil, "\(archivo): no lee el video")
+    for etapa in [s.vertice, s.fragmento] {
+        if let b = etapa.buferDeUniformes { #expect(b < 31, "\(archivo): búfer en \(b)") }
+        for (nombre, t) in etapa.texturas { #expect(t < 31, "\(archivo): \(nombre) en \(t)") }
+    }
+    // Mix es maestro: ningún preset lo mueve. Los demás sliders sí reciben un sonido.
+    let mezcla = PresetDeFabrica.mezcla.ajustes(entradas: isf.entradas, valores: [:])
+    #expect(mezcla["mezcla"] == nil, "\(archivo): Mix no debe moverse con la música")
+    #expect(mezcla.values.contains { $0.senal != nil }, "\(archivo): Smart Mix no le dio música a nada")
+}

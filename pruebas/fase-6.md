@@ -146,9 +146,21 @@ La Brio en el hub USB-C junto con el HDMI del proyector. Alguien bailando frente
 | Bright UV | Traje fluorescente, luz negra, "Silhouette From" = Bright UV | El traje sale limpio; ajustar Threshold con perilla | |
 | Dark Backlight | Persona a contraluz frente a tela iluminada, Dark Backlight | La silueta sale limpia; la Bitácora no dice nada de IA | |
 | Con poca luz | Bajar la luz del lugar | Anotar con cuánta luz deja de encontrar a la persona | |
+| Hub | La Brio en el hub, Camera > "Look for Cameras Again" | El menú Camera la enseña como "(USB)"; la Bitácora dice qué cámaras ve el iPad | |
+| Hub vs. directo | Si no aparece: la Brio directo al iPad, y en FaceTime | Si en FaceTime tampoco sale, es el hub o su puerto; si sí, es Mapiko | |
 | Desconectar | Quitar y poner la Brio | Pasa a la cámara del iPad y regresa a la Brio sola | |
 | Apagado solo | Escena sin shaders de cámara, 10 s | La Bitácora dice "Camera off" | |
 | Calor | 30 min con Body Pixels | Anotar el estado de calor de la Bitácora | |
+
+## Efectos en video
+
+| Prueba | Cómo | Debe pasar | Resultado |
+|---|---|---|---|
+| Random Effect | Un video, tocar el dado 10 veces con música | Cada vez otro efecto, y se mueve con la música | |
+| Strobe | Strobe, Motion Presets > Punchy | Destella con el kick, no se queda blanco | |
+| Tunnel y Echo Trails | 5 min cada uno | Sin parpadeos ni manchas que crezcan | |
+| Mix | Master › Mix a la mitad | Mitad video limpio, mitad efecto | |
+| Termómetro | Ver la barra al calentarse y al enfriarse | Cambia de color y la flecha apunta hacia donde va | |
 
 ## Tres eventos reales
 

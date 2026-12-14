@@ -162,6 +162,13 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     }
 }
 
+/// Una cámara que ve el iPad, para la lista del panel.
+struct CamaraVista: Hashable {
+    let id: String
+    let nombre: String
+    let externa: Bool
+}
+
 @Observable
 final class Camara {
     static let compartida = Camara()
@@ -172,6 +179,15 @@ final class Camara {
     private(set) var nombre = ""
     private(set) var externa = false
     private(set) var falla: String?
+    /// Las cámaras que ve el iPad ahora, para escoger a mano.
+    private(set) var disponibles: [CamaraVista] = []
+    /// La que se escogió a mano (su uniqueID); `nil` escoge sola: la USB si hay, si no la de atrás.
+    var escogida = UserDefaults.standard.string(forKey: "camaraEscogida") {
+        didSet {
+            UserDefaults.standard.set(escogida, forKey: "camaraEscogida")
+            escoger()
+        }
+    }
     /// Voltea la imagen de lado a lado: con la cámara viendo de frente a quien baila y la proyección detrás de
     /// esa persona, así la silueta se mueve hacia el mismo lado que ella.
     var espejo = UserDefaults.standard.bool(forKey: "camaraEspejo") {
@@ -190,6 +206,8 @@ final class Camara {
     @ObservationIgnored private var siluetaEncendida = false
     @ObservationIgnored private var reloj: Timer?
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
+    /// La que está conectada ahora, para no reconectar si no cambió.
+    @ObservationIgnored private var conectada: String?
 
     private init() {}
 
@@ -232,23 +250,52 @@ final class Camara {
                     MainActor.assumeIsolated { Camara.compartida.escoger() }
                 })
             }
+            // Si iPadOS le quita la cámara a la app (otra app la usa, o el iPad la apaga), que quede en la bitácora.
+            avisos.append(centro.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: c.sesion, queue: .main) { n in
+                let razon = (n.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init(rawValue:))
+                MainActor.assumeIsolated { Camara.compartida.interrumpida(razon) }
+            })
+            avisos.append(centro.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: c.sesion, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    Camara.compartida.falla = nil
+                    Bitacora.compartido.anotar("Camera is back.")
+                }
+            })
+            avisos.append(centro.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: c.sesion, queue: .main) { n in
+                let e = (n.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "unknown error"
+                MainActor.assumeIsolated {
+                    Bitacora.compartido.anotar("Camera error: \(e)")
+                    Camara.compartida.conectada = nil
+                    Camara.compartida.escoger()
+                }
+            })
             escoger()
         }
     }
 
-    /// La cámara USB si hay una; si no, la de atrás del iPad.
-    private func escoger() {
-        guard let c = captura else { return }
+    /// La escogida a mano si está; si no, la cámara USB si hay una, y si no, la de atrás del iPad. Si es la misma
+    /// que ya está conectada, no hace nada. También es "Look Again": vuelve a ver qué cámaras hay.
+    func escoger() {
         let todas = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
                                                      mediaType: .video, position: .unspecified).devices
-        guard let d = todas.first(where: { $0.deviceType == .external })
+        let vistas = todas.map { CamaraVista(id: $0.uniqueID, nombre: Self.nombre($0), externa: $0.deviceType == .external) }
+        if vistas != disponibles {
+            disponibles = vistas
+            Bitacora.compartido.anotar("Cameras the iPad sees: \(vistas.isEmpty ? "none" : vistas.map(\.nombre).joined(separator: ", ")).")
+        }
+        guard let c = captura else { return }
+        guard let d = todas.first(where: { $0.uniqueID == escogida })
+                ?? todas.first(where: { $0.deviceType == .external })
                 ?? todas.first(where: { $0.position == .back }) ?? todas.first else {
             nombre = ""
+            conectada = nil
             falla = "No camera found. Connect a USB camera."
             return
         }
+        guard d.uniqueID != conectada else { return }
+        conectada = d.uniqueID
         let esExterna = d.deviceType == .external
-        let n = esExterna ? d.localizedName : "iPad camera"
+        let n = Self.nombre(d)
         let (id, e) = (d.uniqueID, espejo)
         c.cola.async {
             let error = c.conectar(id, espejo: e)
@@ -257,6 +304,7 @@ final class Camara {
                 guard cam.captura === c else { return }
                 cam.falla = error
                 if let error {
+                    cam.conectada = nil
                     Bitacora.compartido.anotar("Camera: \(error)")
                 } else if n != cam.nombre {
                     Bitacora.compartido.anotar("Camera: \(n).")
@@ -267,10 +315,30 @@ final class Camara {
         }
     }
 
+    private static func nombre(_ d: AVCaptureDevice) -> String {
+        if d.deviceType == .external { return d.localizedName }
+        return d.position == .front ? "iPad front camera" : "iPad camera"
+    }
+
+    private func interrumpida(_ r: AVCaptureSession.InterruptionReason?) {
+        let porque: String = switch r {
+        case .videoDeviceNotAvailableWithMultipleForegroundApps: "another app on screen is in the way. Use Mapiko full screen."
+        case .videoDeviceInUseByAnotherClient: "another app is using it."
+        case .videoDeviceNotAvailableDueToSystemPressure: "the iPad is too hot."
+        case .videoDeviceNotAvailableInBackground: "Mapiko is in the background."
+        default: "iPadOS paused it."
+        }
+        falla = "Camera paused: \(porque)"
+        Bitacora.compartido.anotar("Camera paused: \(porque)")
+    }
+
     /// Cada 2 segundos: si ningún shader la pidió en 8, se apaga; si ninguno leyó la silueta en 3, la IA se
     /// detiene. También pasa el Modo Frío a la silueta.
     private func revisarUso() {
         captura?.modoFrio(Vigilante.compartido.modoFrio)
+        // Por si el aviso de "se conectó una cámara" no llega (pasa con algunos hubs): mientras se usa la del iPad,
+        // se vuelve a buscar la USB.
+        if encendida, !externa, escogida == nil { escoger() }
         if siluetaEncendida, CACurrentMediaTime() - ultimaSilueta > 3 {
             siluetaEncendida = false
             captura?.usarSilueta(false)
@@ -289,6 +357,7 @@ final class Camara {
         captura = nil
         if !nombre.isEmpty { Bitacora.compartido.anotar("Camera off: no shader is using it.") }
         nombre = ""
+        conectada = nil
         falla = nil
     }
 }

@@ -82,3 +82,29 @@ func profundidadDeAudio() {
     }()
     #expect(v["pattern"]![0] > 2 && v["pattern"]![0] < sinLimite)
 }
+
+@Test("valores al azar de un efecto: cerca del defecto, dentro del rango, sin tocar Mix ni lo que descansa en 0")
+func valoresDeEfectoAlAzar() {
+    var zoom = entrada("zoom", "Zoom", min: 0, max: 2)
+    zoom.defecto = [1]
+    var destello = entrada("destello", "Flash")
+    destello.defecto = [0]
+    var mezcla = entrada("mezcla", "Master/Mix")
+    mezcla.defecto = [1]
+    var modo = EntradaISF(nombre: "modo", tipo: .long)
+    modo.valores = [0, 1, 2]
+    var fuente = modo
+    fuente.nombre = "fuente"
+    fuente.comoDefine = true
+    let es = [zoom, destello, mezcla, modo, fuente]
+    var distintos = Set<Double>()
+    for semilla in UInt64(0)..<20 {
+        let v = valoresAlAzar(es, semilla: semilla)
+        let z = v["zoom"]?.first ?? -1
+        #expect(z >= 0.5 && z <= 1.5)
+        distintos.insert(z)
+        #expect(v["destello"] == nil && v["mezcla"] == nil && v["fuente"] == nil)
+        #expect([0, 1, 2].contains(v["modo"]?.first ?? -1))
+    }
+    #expect(distintos.count > 10)
+}

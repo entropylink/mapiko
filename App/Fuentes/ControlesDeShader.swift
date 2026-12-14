@@ -486,6 +486,13 @@ struct ControlesDeCamara: View {
             Image(systemName: c.falla != nil || c.sinPermiso ? "video.slash" : "video")
         }
         .foregroundStyle(c.falla != nil || c.sinPermiso ? Color.orange : Color.secondary)
+        Picker("Camera", selection: $c.escogida) {
+            Text("Automatic (USB first)").tag(String?.none)
+            ForEach(c.disponibles, id: \.id) { v in
+                Text(v.externa ? "\(v.nombre) (USB)" : v.nombre).tag(Optional(v.id))
+            }
+        }
+        Button("Look for Cameras Again", systemImage: "arrow.clockwise") { c.escoger() }
         Toggle("Mirror Camera", isOn: $c.espejo)
     }
 

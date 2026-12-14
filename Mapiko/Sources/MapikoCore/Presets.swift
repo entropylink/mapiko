@@ -188,6 +188,29 @@ public enum PresetDeFabrica: String, CaseIterable, Sendable {
     }
 }
 
+/// Valores al azar para un efecto, como base para empezar: cada slider a medio camino entre su valor por defecto
+/// y uno al azar, y cada menú en una opción al azar. No toca los maestros (Mix), los que descansan en su mínimo
+/// para que la música los suba (un destello, una inversión), ni los menús que recompilan el shader.
+public func valoresAlAzar(_ entradas: [EntradaISF], semilla: UInt64) -> [String: [Double]] {
+    var azar = Azar(semilla)
+    var r: [String: [Double]] = [:]
+    for e in entradas where !e.oculta {
+        switch e.tipo {
+        case .float:
+            guard papel(de: e) != nil, let lo = e.minimo?.first, let hi = e.maximo?.first, hi > lo else { continue }
+            let d = e.defecto?.first ?? lo
+            guard d > lo else { continue }
+            r[e.nombre] = [(d + azar.entre(lo, hi)) / 2]
+        case .long:
+            guard !e.comoDefine, let vs = e.valores, vs.count > 1 else { continue }
+            r[e.nombre] = [Double(vs[azar.entero(vs.count)])]
+        default:
+            continue
+        }
+    }
+    return r
+}
+
 /// Números al azar repetibles (splitmix64): la misma semilla da el mismo reparto.
 private struct Azar {
     var estado: UInt64

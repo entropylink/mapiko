@@ -14,6 +14,10 @@ final class Vigilante {
     static let compartido = Vigilante()
 
     private(set) var termico = ProcessInfo.processInfo.thermalState
+    /// Desde cuándo está en el nivel de calor de ahora.
+    private(set) var desdeTermico = Date.now
+    /// 1 si el último cambio fue a más calor, -1 si se está enfriando, 0 si no ha cambiado desde que abrió.
+    private(set) var tendenciaTermica = 0
     /// Cuántas veces avisó iOS que faltaba memoria desde que se abrió la app.
     private(set) var avisosDeMemoria = 0
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
@@ -41,7 +45,11 @@ final class Vigilante {
         avisos.append(centro.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 let t = ProcessInfo.processInfo.thermalState
-                Vigilante.compartido.termico = t
+                let v = Vigilante.compartido
+                guard t != v.termico else { return }
+                v.tendenciaTermica = t.rawValue > v.termico.rawValue ? 1 : -1
+                v.termico = t
+                v.desdeTermico = .now
                 Bitacora.compartido.anotar("Heat: \(Vigilante.nombre(t)).")
             }
         })
@@ -193,6 +201,18 @@ final class Vigilante {
         avisosDeMemoria += 1
         Motor.compartido?.liberar(dejando: Proyecto.compartido.mapeosEnUso)
         Bitacora.compartido.anotar("iOS warned that memory is low; unused resources were released. \(Bitacora.megas(Int64(os_proc_available_memory()))) left.")
+    }
+
+    /// iPadOS no les da los grados a las apps: solo cuatro niveles. Este dice cuál, desde qué hora y si va
+    /// subiendo o bajando, para saber si el iPad se está enfriando.
+    var textoTermico: String {
+        let n = "\(Self.nombre(termico)), \(termico.rawValue + 1) of 4"
+        let hora = desdeTermico.formatted(date: .omitted, time: .shortened)
+        switch tendenciaTermica {
+        case 1: return "\(n) · heating up since \(hora)"
+        case -1: return "\(n) · cooling down since \(hora)"
+        default: return "\(n) · since \(hora)"
+        }
     }
 
     static func nombre(_ t: ProcessInfo.ThermalState) -> String {
