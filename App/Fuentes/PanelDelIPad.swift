@@ -693,7 +693,7 @@ struct PanelDelIPad: View {
                         Button(g.nombre) { asignar(.generador(g), a: c.id) }
                     }
                 }
-                Button("Shaders…", systemImage: "sparkles") { viendoShaders = true }
+                Button("Gallery…", systemImage: "square.grid.2x2") { viendoShaders = true }
                 if !proyecto.medios.isEmpty {
                     Section("Imported") {
                         ForEach(proyecto.medios, id: \.self) { m in
@@ -705,7 +705,7 @@ struct PanelDelIPad: View {
                 Opcion("Content", value: c.contenido.nombre)
             }
             Button { viendoShaders = true } label: {
-                Opcion("Shader", value: { if case .shader(let r) = c.contenido { return nombreDeShader(r) } else { return "pick with previews" } }())
+                Opcion("Gallery", value: "videos, images and shaders")
             }
             HStack(spacing: 8) {
                 Button {
@@ -1006,6 +1006,7 @@ struct PanelDelIPad: View {
         switch e {
         case .delProyecto(let ruta): proyecto.ponerShader(ruta)
         case .incluido(let s): ponerIncluido(s)
+        case .medio(let m): asignar(m, a: id)
         case .ninguno:
             if let k = proyecto.efectoEnGaleria {
                 proyecto.cambiarElegidas { $0.quitarEfecto(k) }

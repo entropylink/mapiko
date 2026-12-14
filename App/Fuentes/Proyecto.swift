@@ -556,6 +556,7 @@ final class Proyecto {
             try fm.removeItem(at: destino)
         }
         try fm.copyItem(at: url, to: destino)
+        Miniaturas.compartido.olvidar(destino)
         revision += 1
         leerMedios()
         // Un audio no es contenido de una superficie: va a las pistas de audio de la timeline.
@@ -1237,6 +1238,37 @@ final class Proyecto {
             falla = "Couldn't remove \(s.nombre): \(error.localizedDescription)"
         }
         leerBiblioteca()
+    }
+
+    /// Borra un video o una imagen del show. Las superficies que lo mostraban se quedan en negro.
+    func borrarMedio(_ nombre: String) {
+        borrar(Self.carpetaDeMedios.appending(path: nombre), nombre)
+    }
+
+    /// Borra un shader del show (su carpeta en medios/shaders). Si está en My Shaders, ahí se queda.
+    func borrarShaderDelProyecto(_ ruta: String) {
+        borrar(Self.carpetaDeMedios.appending(path: (ruta as NSString).deletingLastPathComponent, directoryHint: .isDirectory),
+               nombreDeShader(ruta))
+    }
+
+    private func borrar(_ url: URL, _ nombre: String) {
+        do {
+            try FileManager.default.removeItem(at: url)
+            Bitacora.compartido.anotar("Deleted from the show: \(nombre).")
+        } catch {
+            falla = "Couldn't delete \(nombre): \(error.localizedDescription)"
+        }
+        Miniaturas.compartido.olvidar(url)
+        revision += 1
+        leerMedios()
+    }
+
+    /// Los favoritos de la galería, para cualquier show: "shader:<nombre>" o "medio:<archivo>".
+    private(set) var favoritos = Set(UserDefaults.standard.stringArray(forKey: "favoritos") ?? [])
+
+    func alternarFavorito(_ clave: String) {
+        if favoritos.remove(clave) == nil { favoritos.insert(clave) }
+        UserDefaults.standard.set(favoritos.sorted(), forKey: "favoritos")
     }
 
     /// Lo que va al proyector en este cuadro: negro, a la mitad de un fundido o el mapeo tal cual, y encima

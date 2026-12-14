@@ -363,8 +363,15 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
 - **Color.** En Content, cada superficie tiene Hue Shift (gira el tono de lo que muestre: shader, video o foto)
   y Changes With: Kick, Snare, Hats, Bass, Melody o Level giran el tono hasta How Far It Turns. Las entradas de
   color de un shader también tienen el menú de audio: la señal les gira el tono hasta el color opuesto.
-- **Galería.** Shader… y Effect on Top abren la galería en la columna de la derecha, sin tapar la vista previa.
-  Se queda abierta para probar uno tras otro; Done la cierra.
+- **Galería.** Gallery (en Content) y Add Effect abren la galería en la columna de la derecha, sin tapar la vista
+  previa. Se queda abierta para probar uno tras otro; Done la cierra. La de contenido trae también los videos e
+  imágenes importados al show (Videos & Images), con un cuadro de miniatura.
+- **Favoritos.** La estrella de cada tarjeta (o dejarla presionada > Add to Favorites) la pone en Favorites, hasta
+  arriba de la galería. Valen para cualquier show: un shader se guarda por nombre y un video o una imagen por su
+  archivo.
+- **Borrar.** Dejar presionada una tarjeta borra lo propio: un video o una imagen del show, un shader del show
+  (Shaders in This Show; si está en My Shaders, ahí se queda) o uno de My Shaders. Las superficies que lo usaban
+  se quedan en negro. Los que trae Mapiko no se borran.
 - **My Shaders.** Lo que llega de Archivos (un .fs o la carpeta de un Material) se guarda también en
   Documentos/Shaders y aparece en My Shaders en cualquier show, hasta borrarlo (dejar presionado > Delete from
   My Shaders). Los shows que ya lo usan conservan su copia. La carpeta se ve en Archivos > En mi iPad > Mapiko >

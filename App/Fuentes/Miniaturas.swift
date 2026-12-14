@@ -1,11 +1,13 @@
 // Las miniaturas de los shaders, para ver qué se elige antes de ponerlo: si la carpeta del shader trae una
 // (thumbnail.jpg, como los Materials que exporta MadMapper) se usa esa; si no, MotorISF lo dibuja un par de
 // segundos en chico. Se hacen de una en una, en segundo plano, y se guardan en Caches para la próxima vez.
+import AVFoundation
 import Metal
 import MapikoCore
 import Observation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @Observable
 final class Miniaturas {
@@ -25,6 +27,15 @@ final class Miniaturas {
 
     func pedir(_ fs: URL) {
         guard imagenes[fs] == nil, !fallidas.contains(fs), !pendientes.contains(fs) else { return }
+        // Un video o una imagen: su cuadro, sin la GPU.
+        if fs.pathExtension.lowercased() != "fs" {
+            pendientes.append(fs)
+            Task {
+                if let img = await Self.cuadro(de: fs) { imagenes[fs] = img } else { fallidas.insert(fs) }
+                pendientes.removeAll { $0 == fs }
+            }
+            return
+        }
         if let img = Self.incluida(fs) ?? Self.guardada(fs) {
             imagenes[fs] = img
             return
@@ -121,6 +132,29 @@ final class Miniaturas {
         return t
     }
 
+    /// Un archivo que cambió o se borró: la próxima vez se vuelve a hacer su miniatura.
+    func olvidar(_ url: URL) {
+        imagenes[url] = nil
+        fallidas.remove(url)
+    }
+
+    /// Un cuadro del video (al segundo, o a la mitad si dura menos) o la imagen en chico.
+    private nonisolated static func cuadro(de url: URL) async -> UIImage? {
+        let maximo = CGSize(width: 512, height: 288)
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .audiovisualContent) == true {
+            let asset = AVURLAsset(url: url)
+            let duracion = (try? await asset.load(.duration).seconds) ?? 0
+            let g = AVAssetImageGenerator(asset: asset)
+            g.appliesPreferredTrackTransform = true
+            g.maximumSize = maximo
+            guard let r = try? await g.image(at: CMTime(seconds: min(1, duracion / 2), preferredTimescale: 600)) else { return nil }
+            return UIImage(cgImage: r.image)
+        }
+        guard let img = UIImage(contentsOfFile: url.path(percentEncoded: false)), img.size.width > 0, img.size.height > 0 else { return nil }
+        let f = min(maximo.width / img.size.width, maximo.height / img.size.height, 1)
+        return await img.byPreparingThumbnail(ofSize: CGSize(width: img.size.width * f, height: img.size.height * f))
+    }
+
     // MARK: Archivos
 
     /// La que trae la carpeta del shader: thumbnail.jpg o .png, o una imagen con el nombre del .fs.
@@ -158,22 +192,31 @@ final class Miniaturas {
     }
 }
 
-/// Elegir un shader viéndolo: los del proyecto, los ejemplos de Mapiko y los Materials de MadMapper, en
-/// tarjetas con su miniatura. Con `efecto`, los que van encima de otro contenido, más "Sin efecto".
+/// Elegir viendo: los videos e imágenes del show, los shaders del proyecto, los ejemplos de Mapiko y los
+/// Materials de MadMapper, en tarjetas con su miniatura; los favoritos hasta arriba. Con `efecto`, solo los que
+/// van encima de otro contenido, más "Quitar este efecto".
 /// Va en la columna de la derecha, junto a la vista previa: se queda abierta para probar uno tras otro.
 struct GaleriaDeShaders: View {
     let efecto: Bool
     let elegido: String?
     let alElegir: (Eleccion) -> Void
     let alCerrar: () -> Void
-    @State private var porBorrar: ShaderIncluido?
+    @State private var porBorrar: Tarjeta?
     private let proyecto = Proyecto.compartido
     private let miniaturas = Miniaturas.compartido
 
     enum Eleccion {
         case delProyecto(String)
         case incluido(ShaderIncluido)
+        case medio(Contenido)
         case ninguno
+    }
+
+    /// Qué se borra al borrar una tarjeta. Los que trae la app no se borran.
+    private enum Borrable {
+        case deBiblioteca(ShaderIncluido)
+        case shaderDelShow(String)
+        case medio(String)
     }
 
     private struct Tarjeta: Identifiable {
@@ -181,33 +224,50 @@ struct GaleriaDeShaders: View {
         let nombre: String
         let eleccion: Eleccion
         let actual: Bool
-        /// Si es de la biblioteca, se puede borrar.
-        var deBiblioteca: ShaderIncluido?
+        /// Con qué se guarda entre los favoritos.
+        let favorito: String
+        var borrable: Borrable?
     }
 
     private var secciones: [(titulo: String, tarjetas: [Tarjeta])] {
+        let carpeta = Proyecto.carpetaDeMedios
+        let actual = proyecto.elegida?.contenido
+        let medios: [Tarjeta] = efecto ? [] : proyecto.medios.compactMap { m in
+            let n: String
+            switch m {
+            case .video(let x), .imagen(let x): n = x
+            default: return nil
+            }
+            return Tarjeta(id: carpeta.appending(path: n), nombre: n, eleccion: .medio(m), actual: m == actual,
+                           favorito: "medio:" + n, borrable: .medio(n))
+        }
         let propios = proyecto.shaders.filter { $0.efecto == efecto }.map { s in
-            Tarjeta(id: Proyecto.carpetaDeMedios.appending(path: s.ruta), nombre: s.nombre,
-                    eleccion: .delProyecto(s.ruta), actual: s.ruta == elegido)
+            Tarjeta(id: carpeta.appending(path: s.ruta), nombre: s.nombre, eleccion: .delProyecto(s.ruta),
+                    actual: s.ruta == elegido, favorito: "shader:" + s.nombre, borrable: .shaderDelShow(s.ruta))
         }
         let incluidos = Proyecto.incluidos.filter { $0.efecto == efecto }
         func tarjetas(_ l: [ShaderIncluido]) -> [Tarjeta] {
-            l.map { Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false) }
+            l.map { Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, favorito: "shader:" + $0.nombre) }
         }
         let guardados = proyecto.biblioteca.filter { $0.efecto == efecto }.map {
-            Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, deBiblioteca: $0)
+            Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, favorito: "shader:" + $0.nombre,
+                    borrable: .deBiblioteca($0))
         }
-        return [("In This Project", propios),
-                ("My Shaders", guardados),
-                ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
-                ("MadMapper Materials", tarjetas(incluidos.filter { $0.carpeta != nil }))]
-            .filter { !$0.tarjetas.isEmpty }
+        let resto: [(titulo: String, tarjetas: [Tarjeta])] = [("Videos & Images", medios),
+                     ("Shaders in This Show", propios),
+                     ("My Shaders", guardados),
+                     ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
+                     ("MadMapper Materials", tarjetas(incluidos.filter { $0.carpeta != nil }))]
+        // El mismo shader puede estar en el show, en My Shaders y entre los ejemplos: sale una vez.
+        var vistos = Set<String>()
+        let favoritas = resto.flatMap { $0.tarjetas }.filter { proyecto.favoritos.contains($0.favorito) && vistos.insert($0.favorito).inserted }
+        return ([(titulo: "Favorites", tarjetas: favoritas)] + resto).filter { !$0.tarjetas.isEmpty }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(efecto ? "Effects" : "Shaders").font(.headline)
+                Text(efecto ? "Effects" : "Content").font(.headline)
                 Spacer()
                 Button("Done", action: alCerrar).fontWeight(.semibold)
             }
@@ -235,14 +295,14 @@ struct GaleriaDeShaders: View {
                         } header: {
                             Text(s.titulo)
                                 .font(.headline)
-                                .foregroundStyle(Marca.tenue)
+                                .foregroundStyle(s.titulo == "Favorites" ? Color.yellow : Marca.tenue)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 8)
                         }
                     }
                 }
                 .padding(16)
-                Text("Shaders you add from Files stay in My Shaders for every show until you delete them (touch and hold one). They're also in Files > On My iPad > Mapiko > Shaders.")
+                Text("Tap the star to add one to Favorites, at the top. Touch and hold to delete your own videos, images and shaders (the ones that come with Mapiko stay). Shaders you add from Files stay in My Shaders for every show; they're also in Files > On My iPad > Mapiko > Shaders.")
                     .font(.footnote)
                     .foregroundStyle(Marca.tenue)
                     .padding([.horizontal, .bottom], 16)
@@ -250,18 +310,34 @@ struct GaleriaDeShaders: View {
         }
         .background(Marca.fondo)
         .confirmationDialog("Delete \(porBorrar?.nombre ?? "")?", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete from My Shaders", role: .destructive) {
-                if let s = porBorrar { proyecto.borrarDeBiblioteca(s) }
+                            titleVisibility: .visible, presenting: porBorrar?.borrable) { b in
+            Button(textoDeBorrar(b), role: .destructive) {
+                switch b {
+                case .deBiblioteca(let s): proyecto.borrarDeBiblioteca(s)
+                case .shaderDelShow(let r): proyecto.borrarShaderDelProyecto(r)
+                case .medio(let n): proyecto.borrarMedio(n)
+                }
                 porBorrar = nil
             }
-        } message: {
-            Text("Shows that already use it keep their own copy.")
+        } message: { b in
+            switch b {
+            case .deBiblioteca: Text("Shows that already use it keep their own copy.")
+            case .shaderDelShow: Text("Surfaces in this show that use it go dark. If it's in My Shaders, it stays there.")
+            case .medio: Text("Surfaces in this show that use it go dark. The original in Photos or Files isn't touched.")
+            }
+        }
+    }
+
+    private func textoDeBorrar(_ b: Borrable) -> String {
+        switch b {
+        case .deBiblioteca: "Delete from My Shaders"
+        case .shaderDelShow, .medio: "Delete from This Show"
         }
     }
 
     private func tarjeta(_ t: Tarjeta) -> some View {
-        Button {
+        let favorito = proyecto.favoritos.contains(t.favorito)
+        return Button {
             alElegir(t.eleccion)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -270,7 +346,7 @@ struct GaleriaDeShaders: View {
                     if let img = miniaturas.imagenes[t.id] {
                         Image(uiImage: img).resizable().scaledToFill()
                     } else if miniaturas.fallidas.contains(t.id) {
-                        Label("Doesn't Compile", systemImage: "exclamationmark.triangle")
+                        Label(t.id.pathExtension.lowercased() == "fs" ? "Doesn't Compile" : "No Preview", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.orange)
                     } else {
                         ProgressView()
@@ -278,6 +354,12 @@ struct GaleriaDeShaders: View {
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(alignment: .topTrailing) { EtiquetaDePeso(ruta: t.id.lastPathComponent) }
+                .overlay(alignment: .bottomTrailing) {
+                    if case .medio(.video) = t.eleccion {
+                        Image(systemName: "film").font(.caption).foregroundStyle(.white).padding(6)
+                            .shadow(radius: 2)
+                    }
+                }
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(t.actual ? Marca.lima : Color.white.opacity(0.1),
                                                                     lineWidth: t.actual ? 3 : 1))
@@ -289,9 +371,27 @@ struct GaleriaDeShaders: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // La estrella va encima del botón (no adentro), para que tocarla no elija la tarjeta.
+        .overlay(alignment: .topLeading) {
+            Button {
+                proyecto.alternarFavorito(t.favorito)
+            } label: {
+                Image(systemName: favorito ? "star.fill" : "star")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(favorito ? Color.yellow : Color.white.opacity(0.8))
+                    .shadow(color: .black, radius: 2)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(favorito ? "Remove from Favorites" : "Add to Favorites")
+        }
         .contextMenu {
-            if let s = t.deBiblioteca {
-                Button("Delete from My Shaders", systemImage: "trash", role: .destructive) { porBorrar = s }
+            Button(favorito ? "Remove from Favorites" : "Add to Favorites", systemImage: favorito ? "star.slash" : "star") {
+                proyecto.alternarFavorito(t.favorito)
+            }
+            if let b = t.borrable {
+                Button(textoDeBorrar(b), systemImage: "trash", role: .destructive) { porBorrar = t }
             }
         }
         .onAppear { miniaturas.pedir(t.id) }
