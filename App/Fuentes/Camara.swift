@@ -8,7 +8,7 @@ import Observation
 import Vision
 import os
 
-private let registroDeCamara = Logger(subsystem: "mx.entropy.mapiko", category: "camara")
+nonisolated private let registroDeCamara = Logger(subsystem: "mx.entropy.mapiko", category: "camara")
 
 /// Lo último que vio la cámara y su silueta, como texturas. Lo escribe la cola de la cámara y lo lee el dibujo.
 nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
