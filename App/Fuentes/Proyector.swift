@@ -7,6 +7,7 @@ import os
 
 private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "proyector")
 
+#if !targetEnvironment(macCatalyst)
 final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var salida: ControlDeSalida?
@@ -43,6 +44,7 @@ final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
         registro.info("proyector desconectado")
     }
 }
+#endif
 
 /// Lo que el sistema dice de la salida, para mostrarlo en el iPad.
 @Observable
@@ -62,6 +64,7 @@ final class EstadoSalida {
 
     private(set) var info: Info?
 
+    #if !targetEnvironment(macCatalyst)
     func conectar(_ p: UIScreen) {
         info = Info(
             pixeles: p.nativeBounds.size,
@@ -75,12 +78,20 @@ final class EstadoSalida {
         )
     }
 
-    func desconectar() {
-        info = nil
-    }
-
     private static func texto(_ m: UIScreenMode?) -> String {
         guard let m else { return "?" }
         return "\(Int(m.size.width))×\(Int(m.size.height))"
+    }
+    #endif
+
+    /// En la Mac: la ventana Projector, del tamaño que tenga (en pantalla completa, el del proyector).
+    func conectar(ventana pixeles: CGSize, puntos: CGSize, escala: CGFloat, hz: Int) {
+        let modo = "\(Int(pixeles.width))×\(Int(pixeles.height))"
+        info = Info(pixeles: pixeles, puntos: puntos, escala: escala, hzMax: hz, modoActual: modo, modoPreferido: modo,
+                    modos: [modo], overscan: "off")
+    }
+
+    func desconectar() {
+        info = nil
     }
 }

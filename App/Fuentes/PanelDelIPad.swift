@@ -1179,9 +1179,21 @@ private struct PanelDeEstado: View {
     @Bindable private var proyecto = Proyecto.compartido
     private let estado = EstadoSalida.compartido
     private let medidor = Medidor.compartido
+    @Environment(\.openWindow) private var abrirVentana
 
     var body: some View {
         List {
+            #if targetEnvironment(macCatalyst)
+            Section {
+                Button("Open Projector Window", systemImage: "macwindow.on.rectangle") {
+                    abrirVentana(id: VentanaDeSalida.id)
+                }
+            } header: {
+                Text("Projector")
+            } footer: {
+                Text("Drag the window to the projector's screen and press Control-Command-F (or its green button) to fill it. Close it to stop the output.")
+            }
+            #endif
             Section {
                 Picker("Output", selection: $proyecto.salida) {
                     ForEach(ModoDeSalida.allCases, id: \.self) { Text($0.nombre) }
@@ -1190,7 +1202,7 @@ private struct PanelDeEstado: View {
             } header: {
                 Text("What the projector shows")
             } footer: {
-                if estado.info == nil {
+                if estado.info == nil, !ProcessInfo.processInfo.isMacCatalystApp {
                     Text("No projector. You can map using the preview, and output resumes on its own when one is connected. If the projector shows the iPad screen, turn on screen mirroring in Settings > Display & Brightness and reopen Mapiko.")
                 }
             }

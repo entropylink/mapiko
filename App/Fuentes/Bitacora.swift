@@ -12,7 +12,7 @@ import os
 final class Bitacora {
     static let compartido = Bitacora()
 
-    static var carpeta: URL { URL.documentsDirectory.appending(path: "Bitácora", directoryHint: .isDirectory) }
+    static var carpeta: URL { URL.documentosDeMapiko.appending(path: "Bitácora", directoryHint: .isDirectory) }
     /// Existe mientras la app está al frente: si al abrir sigue ahí, la vez anterior se cerró sola.
     private static var marca: URL { carpeta.appending(path: ".abierta") }
 
@@ -96,7 +96,7 @@ final class Bitacora {
 
     /// Bytes libres en el iPad para lo importante (lo que la app puede guardar).
     static func espacioLibre() -> Int64? {
-        try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        try? URL.documentosDeMapiko.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
     }
 
     static func megas(_ bytes: Int64) -> String {

@@ -1,0 +1,60 @@
+# Compila la app para la Mac (Mac Catalyst: el mismo código del iPad) en un Mac de GitHub y deja un .zip con
+# Mapiko.app firmado "ad hoc" (sin cuenta de Apple). Solo para Macs con Apple Silicon (M1 en adelante) y macOS 26.
+# La primera vez macOS no la deja abrir: Ajustes del Sistema > Privacidad y seguridad > Abrir de todos modos.
+name: App para la Mac
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App/**"
+      - "Mapiko/Package.swift"
+      - "Mapiko/Sources/**"
+      - ".github/workflows/mac.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generar el proyecto de Xcode
+        run: |
+          brew install xcodegen
+          cd App && xcodegen generate
+
+      - name: Compilar para la Mac
+        run: |
+          xcodebuild build \
+            -project App/MapikoApp.xcodeproj \
+            -scheme MapikoApp \
+            -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      # En Apple Silicon todo programa necesita firma; la "ad hoc" no pide cuenta. Sin "hardened runtime", así
+      # la cámara y el micrófono solo piden el permiso de siempre. ditto guarda los permisos y los enlaces del
+      # paquete, que el zip de upload-artifact pierde.
+      - name: Firmar y empaquetar
+        run: |
+          mv build/Build/Products/Release-maccatalyst/MapikoApp.app build/Mapiko.app
+          codesign --force --deep --sign - build/Mapiko.app
+          codesign --verify --deep --strict --verbose=2 build/Mapiko.app
+          ditto -c -k --keepParent build/Mapiko.app Mapiko-Mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mapiko-mac
+          path: Mapiko-Mac.zip
+          retention-days: 14

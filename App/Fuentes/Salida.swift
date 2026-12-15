@@ -1,6 +1,6 @@
 // Lo que va dentro de la ventana del proyector: el mapeo en Metal, o el patrón de prueba de la Fase 0.
 // Lo mueve un CADisplayLink de la pantalla del proyector, así que dibuja a la frecuencia del proyector,
-// no a la del iPad.
+// no a la del iPad. En la Mac va en una ventana (VentanaDeSalida) y sigue a la pantalla donde esté la ventana.
 import MapikoCore
 import Observation
 import QuartzCore
@@ -8,7 +8,8 @@ import SwiftUI
 import UIKit
 
 final class ControlDeSalida: UIViewController {
-    private let pantalla: UIScreen
+    /// La pantalla externa del iPad; `nil` en la ventana Projector de la Mac.
+    private let pantalla: UIScreen?
     private let lienzo = VistaMetal()
     private let patron = UIHostingController(rootView: PatronDePrueba())
     /// La mira del editor, encima del mapeo: dos líneas que cruzan la pared por el punto que se mueve.
@@ -18,7 +19,7 @@ final class ControlDeSalida: UIViewController {
     /// Cuándo se conectó, para anotar cuánto tardó el primer cuadro (pruebas de desconexión y de reanudar).
     private var conectadoEn: CFTimeInterval?
 
-    init(pantalla: UIScreen) {
+    init(pantalla: UIScreen?) {
         self.pantalla = pantalla
         super.init(nibName: nil, bundle: nil)
     }
@@ -36,7 +37,7 @@ final class ControlDeSalida: UIViewController {
         lienzo.capa.device = Motor.compartido?.gpu
         lienzo.capa.pixelFormat = Motor.formato
         lienzo.capa.framebufferOnly = true
-        lienzo.capa.contentsScale = pantalla.scale
+        lienzo.capa.contentsScale = escala
         view.addSubview(lienzo)
 
         mira.strokeColor = UIColor(Marca.cian).cgColor
@@ -58,13 +59,44 @@ final class ControlDeSalida: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let s = pantalla.scale
-        lienzo.capa.drawableSize = CGSize(width: lienzo.bounds.width * s, height: lienzo.bounds.height * s)
+        let s = escala
+        lienzo.capa.contentsScale = s
+        lienzo.capa.drawableSize = CGSize(width: max(lienzo.bounds.width * s, 1), height: max(lienzo.bounds.height * s, 1))
+        if pantalla == nil {
+            EstadoSalida.compartido.conectar(ventana: lienzo.capa.drawableSize, puntos: lienzo.bounds.size, escala: s, hz: hzMax)
+        }
+    }
+
+    // En la Mac la ventana arranca y se detiene sola: al abrirla y al cerrarla.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard pantalla == nil, enlace == nil else { return }
+        arrancar()
+        Bitacora.compartido.anotar("Projector window opened: \(Int(lienzo.capa.drawableSize.width))×\(Int(lienzo.capa.drawableSize.height)).")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard pantalla == nil else { return }
+        detener()
+        EstadoSalida.compartido.desconectar()
+        Bitacora.compartido.anotar("Projector window closed.")
+    }
+
+    /// Pixeles por punto de la pantalla donde se ve.
+    private var escala: CGFloat {
+        pantalla?.scale ?? view.window?.traitCollection.displayScale ?? 2
+    }
+
+    private var hzMax: Int {
+        (pantalla ?? view.window?.windowScene?.screen)?.maximumFramesPerSecond ?? 60
     }
 
     func arrancar() {
-        guard enlace == nil, let e = pantalla.displayLink(withTarget: self, selector: #selector(cuadro(_:))) else { return }
-        let hz = Float(pantalla.maximumFramesPerSecond)
+        guard enlace == nil else { return }
+        let e = pantalla?.displayLink(withTarget: self, selector: #selector(cuadro(_:)))
+            ?? CADisplayLink(target: self, selector: #selector(cuadro(_:)))
+        let hz = Float(hzMax)
         e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
         e.add(to: .main, forMode: .common)
         enlace = e
@@ -81,7 +113,7 @@ final class ControlDeSalida: UIViewController {
     @objc private func cuadro(_ e: CADisplayLink) {
         let inicio = CACurrentMediaTime()
         // En Modo Frío va a 30.
-        let objetivo = Vigilante.compartido.cuadrosPorSegundo(pantalla.maximumFramesPerSecond)
+        let objetivo = Vigilante.compartido.cuadrosPorSegundo(hzMax)
         if Int(e.preferredFrameRateRange.preferred ?? 0) != objetivo {
             let hz = Float(objetivo)
             e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
@@ -132,6 +164,20 @@ extension ControlDeSalida {
         mira.path = path.cgPath
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// La salida en la Mac: una ventana que se arrastra a la pantalla del proyector y se pone en pantalla completa
+/// (Control-Comando-F o el botón verde). Dibuja lo mismo que la pantalla externa del iPad.
+struct VentanaDeSalida: UIViewControllerRepresentable {
+    static let id = "salida"
+
+    func makeUIViewController(context: Context) -> ControlDeSalida {
+        ControlDeSalida(pantalla: nil)
+    }
+
+    func updateUIViewController(_ c: ControlDeSalida, context: Context) {}
+}
+#endif
 
 class VistaMetal: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }

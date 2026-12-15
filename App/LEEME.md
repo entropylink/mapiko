@@ -31,6 +31,20 @@ Los minutos del Mac de GitHub salen de la misma bolsa gratis mensual que todos t
 - Si Sideloadly da el error `0xe8008024` ("banned provisioning profile"), crea otro Apple ID gratis.
 - Mientras dure la Fase 0, no actualices el iPad a iPadOS 27: cambia la forma de pedir la pantalla externa, y esta app está hecha para iPadOS 26.
 
+## En la Mac
+
+El mismo código corre en la Mac con Mac Catalyst (la interfaz del iPad, escalada). Pide Apple Silicon (M1 en
+adelante) y macOS 26. GitHub la compila con `.github/workflows/mac.yml` y deja `Mapiko-Mac.zip` (artefacto
+`Mapiko-mac`), firmada "ad hoc": no hace falta Sideloadly ni cuenta de Apple, y no caduca.
+
+- Descomprime el zip y arrastra Mapiko.app a Aplicaciones. La primera vez macOS no la deja abrir: Ajustes del
+  Sistema > Privacidad y seguridad > "Abrir de todos modos". (O en Terminal: `xattr -dr com.apple.quarantine
+  /Applications/Mapiko.app`.)
+- La salida es una ventana: en la píldora de arriba, Open Projector Window. Se arrastra a la pantalla del
+  proyector y se pone en pantalla completa con Control-Comando-F. Cerrarla detiene la salida. El lienzo no
+  cambia de resolución con la ventana: se estira a lo que mida.
+- Lo de Mapiko vive en Documentos/Mapiko (el proyecto, la biblioteca de shaders, la bitácora).
+
 ## Las pruebas de la Fase 0
 
 En el panel, pon "Salida" en "Patrón de prueba".

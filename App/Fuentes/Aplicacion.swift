@@ -1,4 +1,5 @@
-// La app: en el iPad, el editor y el panel; en el proyector, la salida (ver Proyector.swift).
+// La app: en el iPad, el editor y el panel; en el proyector, la salida (ver Proyector.swift). En la Mac, la salida
+// es una ventana más, Projector, que se arrastra a la pantalla del proyector (ver Salida.swift).
 import SwiftUI
 import UIKit
 
@@ -8,6 +9,9 @@ struct Aplicacion: App {
     @Environment(\.scenePhase) private var fase
 
     init() {
+        #if targetEnvironment(macCatalyst)
+        try? FileManager.default.createDirectory(at: .documentosDeMapiko, withIntermediateDirectories: true)
+        #endif
         Bitacora.compartido.abrir()
         Marca.aplicar()
     }
@@ -26,6 +30,13 @@ struct Aplicacion: App {
             }
             if f == .active { Bitacora.compartido.alFrente(true) }
         }
+        #if targetEnvironment(macCatalyst)
+        WindowGroup("Projector", id: VentanaDeSalida.id) {
+            VentanaDeSalida()
+                .ignoresSafeArea()
+                .preferredColorScheme(.dark)
+        }
+        #endif
     }
 }
 
@@ -37,9 +48,11 @@ final class Delegado: NSObject, UIApplicationDelegate {
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
         let config = UISceneConfiguration(name: nil, sessionRole: sesion.role)
+        #if !targetEnvironment(macCatalyst)
         if sesion.role == .windowExternalDisplayNonInteractive {
             config.delegateClass = EscenaDelProyector.self
         }
+        #endif
         return config
     }
 }

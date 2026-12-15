@@ -79,6 +79,18 @@ extension Generador {
     }
 }
 
+extension URL {
+    /// Donde vive todo lo de Mapiko: Documentos en el iPad (lo que se ve en Archivos); en la Mac, Documentos/Mapiko,
+    /// para no regar sus carpetas entre los documentos de la persona.
+    static var documentosDeMapiko: URL {
+        #if targetEnvironment(macCatalyst)
+        URL.documentsDirectory.appending(path: "Mapiko", directoryHint: .isDirectory)
+        #else
+        URL.documentsDirectory
+        #endif
+    }
+}
+
 extension Mezcla {
     var nombre: String {
         switch self {
@@ -226,13 +238,13 @@ final class Proyecto {
         var fondoOpacidad: Double?
     }
 
-    static var carpeta: URL { URL.documentsDirectory.appending(path: "Proyecto.mapiko", directoryHint: .isDirectory) }
+    static var carpeta: URL { URL.documentosDeMapiko.appending(path: "Proyecto.mapiko", directoryHint: .isDirectory) }
     static var archivo: URL { carpeta.appending(path: "mapeo.json") }
     static var archivoDelShow: URL { carpeta.appending(path: "show.json") }
     static var carpetaDeMedios: URL { carpeta.appending(path: "medios", directoryHint: .isDirectory) }
     static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
     /// La biblioteca de shaders: se ve en Archivos > En mi iPad > Mapiko > Shaders.
-    static var carpetaDeBiblioteca: URL { URL.documentsDirectory.appending(path: "Shaders", directoryHint: .isDirectory) }
+    static var carpetaDeBiblioteca: URL { URL.documentosDeMapiko.appending(path: "Shaders", directoryHint: .isDirectory) }
     /// Los shaders que trae la app. Se leen la primera vez que se piden.
     static var incluidos: [ShaderIncluido] {
         if let l = listaDeIncluidos { return l }
@@ -303,7 +315,7 @@ final class Proyecto {
     static var archivoDeFondo: URL { carpeta.appending(path: "fondo.jpg") }
     static var carpetaDeVersiones: URL { carpeta.appending(path: "versiones", directoryHint: .isDirectory) }
     /// Al abrir otro show, el de ahora se pasa aquí entero, para no perder nada.
-    static var carpetaDeAnteriores: URL { URL.documentsDirectory.appending(path: "Anteriores", directoryHint: .isDirectory) }
+    static var carpetaDeAnteriores: URL { URL.documentosDeMapiko.appending(path: "Anteriores", directoryHint: .isDirectory) }
 
     private init() {
         var m = Mapeo(lienzo: Punto(1920, 1080))
@@ -371,7 +383,7 @@ final class Proyecto {
             registro.error("no se pudo crear la carpeta del proyecto: \(error.localizedDescription, privacy: .public)")
         }
         for nombre in ["mapeo.json", "medios"] {
-            let viejo = URL.documentsDirectory.appending(path: nombre)
+            let viejo = URL.documentosDeMapiko.appending(path: nombre)
             let nuevo = carpeta.appending(path: nombre)
             guard fm.fileExists(atPath: viejo.path(percentEncoded: false)),
                   !fm.fileExists(atPath: nuevo.path(percentEncoded: false)) else { continue }
@@ -721,7 +733,7 @@ final class Proyecto {
               (try? JSONDecoder().decode(Guardado.self, from: datos)) != nil
         else { throw Falla("That isn't a Mapiko show, or it's from a newer version of the app.") }
         let fm = FileManager.default
-        let entrando = URL.documentsDirectory.appending(path: ".entrando.mapiko", directoryHint: .isDirectory)
+        let entrando = URL.documentosDeMapiko.appending(path: ".entrando.mapiko", directoryHint: .isDirectory)
         try? fm.removeItem(at: entrando)
         try fm.copyItem(at: url, to: entrando)
         try fm.createDirectory(at: Self.carpetaDeAnteriores, withIntermediateDirectories: true)
@@ -1027,7 +1039,7 @@ final class Proyecto {
 
     // MARK: Presets de movimiento
 
-    private static var archivoDePresets: URL { URL.documentsDirectory.appending(path: "Motion Presets.json") }
+    private static var archivoDePresets: URL { URL.documentosDeMapiko.appending(path: "Motion Presets.json") }
 
     private static func leerPresets() -> [PresetDeMovimiento] {
         guard let d = try? Data(contentsOf: archivoDePresets) else { return [] }
