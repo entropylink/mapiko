@@ -211,6 +211,7 @@ final class Camara {
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
     /// La que está conectada ahora, para no reconectar si no cambió.
     @ObservationIgnored private var conectada: String?
+    @ObservationIgnored private var otrasAnotadas: [String] = []
 
     private init() {}
 
@@ -279,12 +280,22 @@ final class Camara {
     /// La escogida a mano si está; si no, la cámara USB si hay una, y si no, la de atrás del iPad. Si es la misma
     /// que ya está conectada, no hace nada. También es "Look Again": vuelve a ver qué cámaras hay.
     func escoger() {
-        let todas = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
-                                                     mediaType: .video, position: .unspecified).devices
+        // Sin tipo de medio: una cámara USB que el iPad anuncia como video con audio ("muxed") también cuenta.
+        // Se quedan las que dan video.
+        let encontradas = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera],
+                                                           mediaType: nil, position: .unspecified).devices
+        let todas = encontradas.filter { $0.hasMediaType(.video) || $0.hasMediaType(.muxed) }
         let vistas = todas.map { CamaraVista(id: $0.uniqueID, nombre: Self.nombre($0), externa: $0.deviceType == .external) }
         if vistas != disponibles {
             disponibles = vistas
             Bitacora.compartido.anotar("Cameras the iPad sees: \(vistas.isEmpty ? "none" : vistas.map(\.nombre).joined(separator: ", ")).")
+        }
+        // Para la bitácora: los aparatos USB que el iPad ve aunque no den video (si la Brio sale aquí, el iPad la ve
+        // pero no como cámara).
+        let otras = encontradas.filter { !todas.contains($0) }.map { "\($0.localizedName) (\($0.deviceType.rawValue))" }
+        if !otras.isEmpty, otras != otrasAnotadas {
+            otrasAnotadas = otras
+            Bitacora.compartido.anotar("Other capture devices without video: \(otras.joined(separator: ", ")).")
         }
         guard let c = captura else { return }
         guard let d = todas.first(where: { $0.uniqueID == escogida })
