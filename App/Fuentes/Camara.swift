@@ -82,7 +82,10 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         }
         // 720p basta para la silueta y pesa la mitad que 1080p.
         if sesion.canSetSessionPreset(.hd1280x720) { sesion.sessionPreset = .hd1280x720 }
+        // En la Mac la cámara no se apaga al cambiar de ventana: esto es solo del iPad.
+        #if !targetEnvironment(macCatalyst)
         if sesion.isMultitaskingCameraAccessSupported { sesion.isMultitaskingCameraAccessEnabled = true }
+        #endif
         let s = AVCaptureVideoDataOutput()
         s.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         s.alwaysDiscardsLateVideoFrames = true
