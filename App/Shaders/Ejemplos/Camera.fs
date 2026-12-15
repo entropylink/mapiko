@@ -43,12 +43,12 @@ float siluetaEn(vec2 c) {
 void main() {
 	vec2 c = aCamara(isf_FragNormCoord);
 	if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) {
-		gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+		gl_FragColor = vec4(0.0, 0.0, 0.0, soloPersonas ? 0.0 : 1.0);
 		return;
 	}
 	vec3 imagen = IMG_NORM_PIXEL(camera, c).rgb * brillo;
 	float m = siluetaEn(c);
-	if (soloPersonas) imagen *= m;
 	if (verSilueta) imagen = mix(imagen, vec3(0.2, 1.0, 0.6), m * 0.35);
-	gl_FragColor = vec4(imagen, 1.0);
+	// Only People: fuera de la persona, transparente (se ve lo que haya abajo).
+	gl_FragColor = vec4(imagen, soloPersonas ? m : 1.0);
 }

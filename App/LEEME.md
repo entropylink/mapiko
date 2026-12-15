@@ -431,6 +431,12 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   puntos que lo calcan), y una máscara pasa a figura (de tres puntos, triángulo; de más, cuadro con sus cuatro
   esquinas en las orillas y los demás como puntos agregados). El contenido se queda guardado: al regresarla,
   vuelve con su shader o video. Un nombre de fábrica cambia ("Quad 3" a "Mask 3"); uno puesto a mano no.
+- **Scale to Screen.** En Surfaces, en la forma de la elegida: la estira para que llene todo el cuadro del
+  proyector. Un cuadro de cuatro esquinas queda justo en las cuatro esquinas; las demás formas (triángulo,
+  círculo, máscara) se agrandan a lo ancho y a lo alto hasta tocar las orillas, con su malla y sus asas. Las
+  líneas y las superficies con candado no cambian. Se deshace como todo.
+- **Reacomodar arrastrando.** En la lista "On the Wall" de Surfaces: deja el dedo sobre una y arrástrala hacia
+  arriba o hacia abajo. La de arriba de la lista es la que queda adelante.
 - **Round Corners.** Cuadros, triángulos y máscaras: de 0 a 1, cada esquina dura se vuelve un arco que llega
   hasta la mitad del más corto de sus dos lados (en 1, un cuadro queda en píldora). Las esquinas de una figura
   no se mueven (dan la perspectiva): la orilla redondeada se dibuja en una textura del lienzo y recorta el
@@ -551,7 +557,10 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
       una prueba a 1920 × 1080 tardó 1.1 ms por cuadro contra 2.8 de la versión anterior.
   - **Body Echo:** la silueta en neón con ecos que se alejan y cambian de color.
   - **Camera:** la imagen de la cámara con la silueta encima, para apuntarla y alinear. "Only People" proyecta
-    solo a las personas.
+    solo a las personas, con lo demás transparente.
+- **Sin cuadro negro:** Body Pixels, Body Particles y Body Echo dejan transparente todo lo que no brilla, así que
+  se ponen arriba de otro shader o video y solo se ven la figura y sus partículas. Los shaders que usan la cámara
+  no pasan por el agrandado de MetalFX (Heat Saver), que no respeta la transparencia; se dibujan a su tamaño.
 - **Alinear:** todos traen Camera Zoom y Camera Position, y "Mirror Camera" en su panel (voltea de lado a lado:
   con la cámara de frente a quien baila y la proyección detrás, la silueta se mueve hacia el mismo lado). Lo más
   fácil es proyectar en la pared o pantalla detrás o al lado de quien baila. Para caerle encima del cuerpo, la

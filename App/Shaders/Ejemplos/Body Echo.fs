@@ -78,6 +78,9 @@ void main() {
 		vec3 c = tono(matiz + TIME * ciclo * 0.2) * (linea + m * relleno) * (1.0 + pulso * bajo * 1.5);
 		gl_FragColor = vec4(max(antes, c), 1.0);
 	} else {
-		gl_FragColor = vec4(IMG_NORM_PIXEL(eco, uv).rgb * brillo, 1.0);
+		vec3 c = IMG_NORM_PIXEL(eco, uv).rgb * brillo;
+		// Transparente donde no hay luz: solo se ve lo que sale de la persona, encima de lo que haya abajo.
+		float a = min(max(max(c.r, c.g), c.b), 1.0);
+		gl_FragColor = vec4(a > 0.001 ? c / max(max(c.r, c.g), c.b) : vec3(0.0), a);
 	}
 }

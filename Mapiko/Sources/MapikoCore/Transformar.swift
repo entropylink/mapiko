@@ -113,6 +113,33 @@ extension Superficie {
     }
 }
 
+extension Superficie {
+    /// Scale to Screen: la misma superficie estirada para que lo que la encierra sea el lienzo entero. Un cuadro
+    /// queda con sus cuatro esquinas en las de la pantalla, aunque estuviera en perspectiva o girado; las demás
+    /// formas se estiran a lo ancho y a lo alto. Sus puntos agregados, asas y malla se estiran con ella.
+    public func aPantalla(_ lienzo: Punto) -> Superficie {
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max(),
+              x1 - x0 > 1e-6, y1 - y0 > 1e-6 else { return self }
+        let f = Punto(lienzo.x / (x1 - x0), lienzo.y / (y1 - y0))
+        let o = Punto(x0, y0)
+        func punto(_ p: Punto) -> Punto { (p - o) * f }
+        var r = self
+        r.pts = pts.map(punto)
+        r.nodos = nodos?.map { lado in lado.map { Nodo(punto($0.p), asa: $0.asa.map { $0 * f }) } }
+        r.asas = asas?.map { $0.map { $0 * f } }
+        if var m = malla {
+            m.off = m.off.map { $0 * f }
+            r.malla = m
+        }
+        // Las esquinas van arriba a la izquierda, arriba a la derecha, abajo a la derecha y abajo a la izquierda.
+        if forma == .cuadro, pts.count == 4 {
+            r.pts = [Punto(0, 0), Punto(lienzo.x, 0), lienzo, Punto(0, lienzo.y)]
+        }
+        return r
+    }
+}
+
 /// Cuánto gira la manija al pasar de `a` a `b` (relativos al centro), en radianes. Cerca de un múltiplo de 15°
 /// se queda en él: así es fácil dejar una superficie derecha.
 public func giroDeManija(_ a: Punto, _ b: Punto) -> Double {

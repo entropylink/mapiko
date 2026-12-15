@@ -374,7 +374,13 @@ final class Motor {
                 }
                 t = base
             }
-            if let u = t, u.deAbajo, tamano != completo,
+            // Los shaders de cámara dejan transparente lo que no es la persona, y no se puede confiar en que MetalFX
+            // conserve el alfa al agrandar: esos se dejan chicos y la superficie los suaviza al dibujarlos.
+            var conTransparencia = false
+            if case .shader(let ruta) = c.contenido, case .success(let i) = isf.encabezado(ruta, revision: revision) {
+                conTransparencia = i.usaCamara
+            }
+            if let u = t, u.deAbajo, tamano != completo, !conTransparencia,
                let grande = reescalador.agrandar(u.textura, a: completo.0, completo.1, llave: "\(escena.id) \(c.id)",
                                                  hora: hora, comandos: comandos) {
                 t = (grande, true)

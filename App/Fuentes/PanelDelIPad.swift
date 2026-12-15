@@ -416,10 +416,17 @@ struct PanelDelIPad: View {
                 ForEach(proyecto.mapeo.capas.reversed()) { c in
                     fila(c)
                 }
+                // Dejar presionada una fila y arrastrarla la cambia de lugar. La lista va de arriba hacia abajo,
+                // al revés del orden de dibujo.
+                .onMove { desde, hacia in
+                    var ids = proyecto.mapeo.capas.reversed().map(\.id)
+                    ids.move(fromOffsets: desde, toOffset: hacia)
+                    proyecto.cambiar { $0.ordenar(ids.reversed()) }
+                }
             } header: {
                 Text("On the Wall (\(proyecto.mapeo.capas.count))")
             } footer: {
-                Text("Tap one to select it. The eye hides it and the lock keeps it from being moved by accident.")
+                Text("Tap one to select it. Touch and hold one, then drag it up or down to change what's in front. The eye hides it and the lock keeps it from being moved by accident.")
             }
             if let c = proyecto.elegida {
                 forma(c)
@@ -589,6 +596,15 @@ struct PanelDelIPad: View {
             if c.superficie.forma == .triangulo {
                 Text("Drag its three corners on the canvas, or fine-tune them with the arrows below.")
                     .foregroundStyle(Marca.tenue)
+            }
+            // Toda la pantalla de un toque: un cuadro queda con sus esquinas en las de la salida; lo demás se estira.
+            if c.superficie.forma != .linea {
+                Button {
+                    proyecto.cambiar { m in m.aPantalla(c.id) }
+                } label: {
+                    Label("Scale to Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(c.bloqueada)
             }
             // Con la misma forma: una figura pasa a máscara (guarda su contenido para cuando regrese) y una
             // máscara a figura (de tres puntos, triángulo; de más, cuadro).

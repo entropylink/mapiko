@@ -402,6 +402,15 @@ public struct Mapeo: Equatable, Sendable, Codable {
         capas = arriba ? resto + elegidas : elegidas + resto
     }
 
+    /// Pone las superficies en el orden de `ids` (de abajo hacia arriba), como queda al arrastrarlas en la lista.
+    /// Las que no vienen en `ids` se quedan al final, en su orden.
+    public mutating func ordenar(_ ids: [Int]) {
+        let porId = Dictionary(capas.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let primero = ids.compactMap { porId[$0] }
+        let vistos = Set(primero.map(\.id))
+        capas = primero + capas.filter { !vistos.contains($0.id) }
+    }
+
     /// Sube (+1) o baja (-1) una superficie en el orden de dibujo.
     public mutating func mover(_ id: Int, _ dir: Int) {
         guard let i = indice(id) else { return }
@@ -471,6 +480,17 @@ public struct Mapeo: Equatable, Sendable, Codable {
         guard let c = capa(id) else { return [] }
         guard let g = c.grupo else { return [id] }
         return capas.filter { $0.grupo == g }.map(\.id)
+    }
+
+    /// Scale to Screen: la superficie ocupa todo el lienzo (ver `Superficie.aPantalla`). Una línea o una
+    /// superficie bloqueada se quedan como están. Devuelve si cambió.
+    @discardableResult
+    public mutating func aPantalla(_ id: Int) -> Bool {
+        guard let i = indice(id), !capas[i].bloqueada, capas[i].superficie.forma != .linea else { return false }
+        let s = capas[i].superficie.aPantalla(lienzo)
+        guard s != capas[i].superficie else { return false }
+        capas[i].superficie = s
+        return true
     }
 
     /// Al conectar un proyector de otra resolución, todo se escala para quedar en el mismo lugar.

@@ -111,6 +111,9 @@ void main() {
 
 		vec3 c = girarMatiz(colores(t), matiz) * brillo * (0.3 + 0.7 * v) * (1.0 + pulso * bajo * 1.5);
 		vec3 vacio = girarMatiz(vec3(0.35, 0.2, 0.6), matiz) * fondo;
-		gl_FragColor = vec4(mix(vacio, c, smoothstep(0.02, 0.08, v)) * forma, 1.0);
+		c = mix(vacio, c, smoothstep(0.02, 0.08, v)) * forma;
+		// Transparente donde no hay luz: solo se ve lo que sale de la persona, encima de lo que haya abajo.
+		float a = min(max(max(c.r, c.g), c.b), 1.0);
+		gl_FragColor = vec4(a > 0.001 ? c / max(max(c.r, c.g), c.b) : vec3(0.0), a);
 	}
 }
