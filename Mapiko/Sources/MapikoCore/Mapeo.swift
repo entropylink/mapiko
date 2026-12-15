@@ -12,6 +12,8 @@ public enum Contenido: Equatable, Hashable, Sendable, Codable {
     case generador(Generador)
     /// Un shader ISF o un Material de MadMapper: la ruta de su .fs dentro de la carpeta de medios.
     case shader(String)
+    /// Una pintura de Live Paint: su nombre en la carpeta de pinturas.
+    case pintura(String)
 }
 
 /// Los generadores incluidos. Cada uno es un shader que solo depende de la posición en la superficie y del tiempo.

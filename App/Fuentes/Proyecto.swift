@@ -36,6 +36,7 @@ extension Contenido {
         case .generador(let g): g.nombre
         case .imagen(let a), .video(let a): a
         case .shader(let ruta): nombreDeShader(ruta)
+        case .pintura(let n): n
         }
     }
 }
@@ -731,6 +732,7 @@ final class Proyecto {
         puedeRehacer = false
         revision += 1
         cargar()
+        Pinturas.compartido.recargar()
         if let pantalla { ajustarLienzo(pantalla) }
     }
 

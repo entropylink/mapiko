@@ -47,6 +47,8 @@ struct PanelDelIPad: View {
     @State private var viendoEstado = false
     @State private var antesDelShow = false
     @State private var sinCues = false
+    /// La pintura abierta en Live Paint, a pantalla completa.
+    @State private var pintando: PinturaAbierta?
 
     var body: some View {
         NavigationStack {
@@ -118,6 +120,12 @@ struct PanelDelIPad: View {
             }
             .sheet(isPresented: $exportando) {
                 Exportador(url: Proyecto.carpeta) { exportando = false }
+            }
+            .fullScreenCover(item: $pintando) { p in
+                PantallaDePintura(nombre: p.id, superficie: p.superficie) {
+                    Miniaturas.compartido.olvidar(Pinturas.compartido.url(p.id))
+                    pintando = nil
+                }
             }
             .sheet(isPresented: $antesDelShow) {
                 GuiaDelOperador { entrar in
@@ -280,6 +288,13 @@ struct PanelDelIPad: View {
             .tint(Marca.cian)
             .help("MIDI Learn: tap a Mapiko control, then move one on your controller")
             if !proyecto.show.modoShow {
+                Button { pintar() } label: {
+                    Label("Paint", systemImage: "paintbrush.pointed.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .tint(Marca.lima)
+                .disabled(!puedePintar)
+                .help("Live Paint: paint on the selected surface and it's projected as you paint")
                 menuDelProyecto
                 Button {
                     if proyecto.show.cues.isEmpty { sinCues = true } else { antesDelShow = true }
@@ -707,6 +722,14 @@ struct PanelDelIPad: View {
             Button { viendoShaders = true } label: {
                 Opcion("Gallery", value: "videos, images and shaders")
             }
+            Button { pintar() } label: {
+                Label(Self.esPintura(c.contenido) ? "Paint on It" : "Live Paint", systemImage: "paintbrush.pointed.fill")
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Marca.lima)
+            .foregroundStyle(Marca.fondo)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             HStack(spacing: 8) {
                 Button {
                     abriendoShow = false
@@ -977,7 +1000,7 @@ struct PanelDelIPad: View {
     /// Lo que se dibuja en una textura (imagen, video o shader) se puede acomodar dentro de la figura.
     private static func llevaAcomodo(_ c: Contenido) -> Bool {
         switch c {
-        case .imagen, .video, .shader: true
+        case .imagen, .video, .shader, .pintura: true
         case .alineacion, .blanco, .generador: false
         }
     }
@@ -985,14 +1008,14 @@ struct PanelDelIPad: View {
     private static func esArchivo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video: true
-        case .alineacion, .blanco, .generador, .shader: false
+        case .alineacion, .blanco, .generador, .shader, .pintura: false
         }
     }
 
     /// Un efecto va encima de una imagen, un video o un shader.
     private static func llevaEfecto(_ c: Contenido) -> Bool {
         switch c {
-        case .imagen, .video, .shader: true
+        case .imagen, .video, .shader, .pintura: true
         case .alineacion, .blanco, .generador: false
         }
     }
@@ -1034,6 +1057,29 @@ struct PanelDelIPad: View {
     private static func nombreDeMalla(_ m: Malla?) -> String {
         guard let m else { return "no mesh" }
         return "\(m.nx)×\(m.ny)"
+    }
+
+    private var puedePintar: Bool {
+        guard let c = proyecto.elegida else { return false }
+        return c.superficie.forma != .mascara
+    }
+
+    private static func esPintura(_ c: Contenido) -> Bool {
+        if case .pintura = c { true } else { false }
+    }
+
+    /// Live Paint en la superficie elegida: la pintura que ya tiene o una nueva con su forma.
+    private func pintar() {
+        guard let c = proyecto.elegida, c.superficie.forma != .mascara else { return }
+        let pinturas = Pinturas.compartido
+        if case .pintura(let n) = c.contenido, pinturas.pintura(n) != nil {
+            pintando = PinturaAbierta(id: n, superficie: c.nombre)
+            return
+        }
+        let t = c.superficie.tamanoNatural
+        let n = pinturas.nueva(aspecto: t.y > 0 && t.x > 0 ? t.x / t.y : 16.0 / 9.0)
+        asignar(.pintura(n), a: c.id)
+        pintando = PinturaAbierta(id: n, superficie: c.nombre)
     }
 
     /// En todas las superficies elegidas.
@@ -1256,4 +1302,10 @@ private struct Opcion: View {
         }
         .contentShape(.rect)
     }
+}
+
+/// Una pintura abierta en Live Paint y la superficie donde se ve.
+private struct PinturaAbierta: Identifiable {
+    let id: String
+    let superficie: String
 }

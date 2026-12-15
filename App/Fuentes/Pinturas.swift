@@ -1,0 +1,1030 @@
+// Live Paint en el iPad: el lienzo donde se pinta con el dedo o el Pencil, y lo que lleva cada pintura al
+// proyector mientras se pinta. Cómo se ve cada trazo en cada instante sale de MapikoCore (Pintura.swift);
+// aquí se pinta con Core Graphics en segundo plano y se sube a la GPU como una imagen más, así que la
+// superficie que la lleva acepta efectos, color y música como cualquier video.
+import Accelerate
+import CoreGraphics
+import CoreText
+import MapikoCore
+import Metal
+import Observation
+import QuartzCore
+import SwiftUI
+import UIKit
+
+// MARK: Pintar con Core Graphics
+
+/// Un cuadro pintado: la imagen para el lienzo del iPad y, para la GPU, los mismos pixeles sin premultiplicar
+/// (el shader de las superficies multiplica por la alfa él solo).
+nonisolated struct CuadroPintado: @unchecked Sendable {
+    let imagen: CGImage
+    let bytes: Data?
+    let fila: Int
+    let ancho: Int
+    let alto: Int
+    let base: BaseDePintura?
+}
+
+/// Qué cuadro de qué versión de una pintura.
+nonisolated struct ClaveDeCuadro: Equatable, Sendable {
+    let version: Int
+    let cuadro: Int
+}
+
+/// Los trazos quietos del principio, ya pintados: no se vuelven a pintar en cada cuadro.
+nonisolated struct BaseDePintura: @unchecked Sendable {
+    let trazos: [Trazo]
+    let fondo: [Double]?
+    let ancho: Int
+    let alto: Int
+    let imagen: CGImage
+}
+
+nonisolated enum PintorCG {
+    /// A lo más 1920 × 1080, con el aspecto de la pintura.
+    static func tamano(aspecto: Double, ancho maximo: Double = 1920, alto altoMaximo: Double = 1080) -> (Int, Int) {
+        let a = max(aspecto, 0.05)
+        var h = altoMaximo
+        var w = h * a
+        if w > maximo {
+            w = maximo
+            h = w / a
+        }
+        return (max(Int(w.rounded()), 8), max(Int(h.rounded()), 8))
+    }
+
+    private static func contexto(_ w: Int, _ h: Int) -> CGContext? {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    /// De aquí en adelante se pinta en unidades del lienzo (alto = 1) con y hacia abajo.
+    private static func mirar(_ ctx: CGContext, alto h: Int) {
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: CGFloat(h), y: -CGFloat(h))
+    }
+
+    private static func color(_ c: [Double]) -> CGColor {
+        let v = (c + [1, 1, 1, 1]).prefix(4).map { CGFloat(min(max($0, 0), 1)) }
+        return CGColor(srgbRed: v[0], green: v[1], blue: v[2], alpha: v[3])
+    }
+
+    private static func punto(_ p: Punto) -> CGPoint { CGPoint(x: p.x, y: p.y) }
+
+    static func pintar(_ trazos: [TrazoPintado], en ctx: CGContext) {
+        for t in trazos {
+            ctx.saveGState()
+            if t.borra { ctx.setBlendMode(.clear) }
+            let capa = !t.borra && t.opacidad < 0.999
+            if capa {
+                ctx.setAlpha(CGFloat(max(t.opacidad, 0)))
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            for p in t.primitivas { pintar(p, en: ctx) }
+            if capa { ctx.endTransparencyLayer() }
+            ctx.restoreGState()
+        }
+    }
+
+    private static func pintar(_ p: Primitiva, en ctx: CGContext) {
+        switch p {
+        case .linea(let q, let g, let c):
+            guard let a = q.first else { return }
+            ctx.setStrokeColor(color(c))
+            ctx.setLineWidth(CGFloat(g))
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.beginPath()
+            ctx.move(to: punto(a))
+            if q.count == 1 { ctx.addLine(to: punto(a)) }
+            for x in q.dropFirst() { ctx.addLine(to: punto(x)) }
+            ctx.strokePath()
+        case .poligono(let q, let c):
+            guard q.count > 2 else { return }
+            ctx.setFillColor(color(c))
+            ctx.beginPath()
+            ctx.addLines(between: q.map(punto))
+            ctx.closePath()
+            ctx.fillPath()
+        case .circulos(let q, let r, let c):
+            guard !q.isEmpty else { return }
+            ctx.setFillColor(color(c))
+            ctx.beginPath()
+            for (x, radio) in zip(q, r) {
+                ctx.addEllipse(in: CGRect(x: x.x - radio, y: x.y - radio, width: 2 * radio, height: 2 * radio))
+            }
+            ctx.fillPath()
+        }
+    }
+
+    /// La pintura en `tiempo`. Reusa `vieja` si los trazos quietos del principio no cambiaron; el último trazo
+    /// nunca va en la base (puede ser el que se está pintando).
+    static func cuadro(_ p: Pintura, tiempo: Double, senales: [Senal: Double], ancho w: Int, alto h: Int,
+                       base vieja: BaseDePintura?, paraGPU: Bool) -> CuadroPintado? {
+        guard let ctx = contexto(w, h) else { return nil }
+        let quietos = p.trazos.prefix { $0.estatico }.count
+        let k = min(quietos, max(p.trazos.count - 1, 0))
+        var base = vieja
+        if let b = base, !(b.ancho == w && b.alto == h && b.fondo == p.fondo && b.trazos.count == k && b.trazos[...] == p.trazos.prefix(k)) {
+            base = nil
+        }
+        if base == nil, k > 0, let c = contexto(w, h) {
+            if let f = p.fondo {
+                c.setFillColor(color(f))
+                c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            mirar(c, alto: h)
+            pintar(p.trazos.prefix(k).map { primitivas(de: $0, en: 0) }, en: c)
+            if let img = c.makeImage() {
+                base = BaseDePintura(trazos: Array(p.trazos.prefix(k)), fondo: p.fondo, ancho: w, alto: h, imagen: img)
+            }
+        }
+        if let b = base {
+            ctx.draw(b.imagen, in: CGRect(x: 0, y: 0, width: w, height: h))
+        } else if let f = p.fondo {
+            ctx.setFillColor(color(f))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        mirar(ctx, alto: h)
+        let resto = p.trazos.dropFirst(base == nil ? 0 : k)
+        pintar(resto.map { primitivas(de: $0, en: tiempo, senales: senales) }, en: ctx)
+        guard let imagen = ctx.makeImage() else { return nil }
+        let fila = ctx.bytesPerRow
+        var bytes: Data?
+        if paraGPU, let datos = ctx.data {
+            var d = Data(count: fila * h)
+            d.withUnsafeMutableBytes { destino in
+                var origen = vImage_Buffer(data: datos, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: fila)
+                var salida = vImage_Buffer(data: destino.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: fila)
+                _ = vImageUnpremultiplyData_BGRA8888(&origen, &salida, vImage_Flags(kvImageNoFlags))
+            }
+            bytes = d
+        }
+        return CuadroPintado(imagen: imagen, bytes: bytes, fila: fila, ancho: w, alto: h, base: base)
+    }
+
+    /// Una muestra del pincel en una onda, para la barra del lienzo.
+    static func muestra(_ pincel: Pincel, tiempo: Double, color c: [Double], escala: CGFloat) -> CGImage? {
+        var t = Trazo(pincel: pincel == .goma ? .pluma : pincel, puntos: (0...60).map { i in
+            let x = Double(i) / 60
+            return Punto(0.25 + x * 2.5, 0.5 + 0.22 * sin(x * 2 * .pi))
+        }, presiones: (0...60).map { i in 0.4 + 0.6 * sin(Double(i) / 60 * .pi) }, color: c, grosor: 0.1, semilla: 7)
+        if pincel == .goma { t.color = [0.5, 0.5, 0.5, 1] }
+        let p = Pintura(aspecto: 3, trazos: [t])
+        let (w, h) = (Int(150 * escala), Int(50 * escala))
+        return cuadro(p, tiempo: tiempo, senales: [:], ancho: w, alto: h, base: nil, paraGPU: false)?.imagen
+    }
+}
+
+// MARK: Las pinturas del show
+
+/// Cada pintura es un JSON en medios/pinturas. Lo que se está pintando vive aquí en memoria, y de aquí lo toma
+/// el motor en cada cuadro: por eso el proyector lo ve mientras se pinta.
+@Observable
+final class Pinturas {
+    static let compartido = Pinturas()
+    static var carpeta: URL { Proyecto.carpetaDeMedios.appending(path: "pinturas", directoryHint: .isDirectory) }
+
+    private(set) var nombres: [String] = []
+    @ObservationIgnored private var cargadas: [String: Pintura] = [:]
+    @ObservationIgnored private var versiones: [String: Int] = [:]
+    @ObservationIgnored private var renders: [String: Render] = [:]
+    /// Lo que se escribe a disco va en fila, para que una versión vieja no tape a una nueva.
+    @ObservationIgnored private var guardando: Task<Void, Never>?
+
+    private final class Render {
+        var hecha: ClaveDeCuadro?
+        var trabajando = false
+        var imagen: CGImage?
+        var base: BaseDePintura?
+        var porSubir: CuadroPintado?
+        var texturas: [any MTLTexture] = []
+        var siguiente = 0
+        var textura: (any MTLTexture)?
+    }
+
+    private init() { leer() }
+
+    func url(_ n: String) -> URL { Self.carpeta.appending(path: n + ".json") }
+
+    func leer() {
+        let l = (try? FileManager.default.contentsOfDirectory(atPath: Self.carpeta.path(percentEncoded: false))) ?? []
+        nombres = l.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.map { String($0.dropLast(5)) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Con otro show abierto: las de antes ya no son.
+    func recargar() {
+        cargadas = [:]
+        renders = [:]
+        for n in versiones.keys { versiones[n, default: 0] += 1 }
+        leer()
+    }
+
+    func pintura(_ n: String) -> Pintura? {
+        if let p = cargadas[n] { return p }
+        guard let d = try? Data(contentsOf: url(n)), let p = try? JSONDecoder().decode(Pintura.self, from: d) else { return nil }
+        cargadas[n] = p
+        return p
+    }
+
+    /// Alguno de sus trazos se mueve con la música.
+    func oye(_ n: String) -> Bool {
+        pintura(n)?.trazos.contains { $0.senal != nil } ?? false
+    }
+
+    /// Cambia la pintura en vivo (el proyector la ve en el siguiente cuadro); con `guardar`, también en su archivo.
+    func poner(_ p: Pintura, en n: String, guardar: Bool) {
+        cargadas[n] = p
+        versiones[n, default: 0] += 1
+        if guardar { enFila { [url = url(n)] in
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let d = try? JSONEncoder().encode(p) { try? d.write(to: url, options: .atomic) }
+        } }
+    }
+
+    private func enFila(_ trabajo: @escaping @Sendable () -> Void) {
+        let anterior = guardando
+        guardando = Task.detached(priority: .utility) {
+            await anterior?.value
+            trabajo()
+        }
+    }
+
+    /// Una pintura vacía con el aspecto de la superficie donde va. Da su nombre.
+    func nueva(aspecto: Double) -> String {
+        var i = 1
+        while nombres.contains("Paint \(i)") || cargadas["Paint \(i)"] != nil { i += 1 }
+        let n = "Paint \(i)"
+        poner(Pintura(aspecto: aspecto), en: n, guardar: true)
+        nombres = (nombres + [n]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Bitacora.compartido.anotar("New painting: \(n)")
+        return n
+    }
+
+    func borrar(_ n: String) {
+        let u = url(n)
+        cargadas[n] = nil
+        renders[n] = nil
+        versiones[n, default: 0] += 1
+        nombres.removeAll { $0 == n }
+        Miniaturas.compartido.olvidar(u)
+        enFila { try? FileManager.default.removeItem(at: u) }
+        Bitacora.compartido.anotar("Deleted painting: \(n)")
+    }
+
+    /// Pide el cuadro de ahora si no está ya (se pinta en segundo plano) y da el último que quedó listo.
+    private func render(_ n: String, hora: CFTimeInterval, senales: [Senal: Double]) -> Render? {
+        guard let p = pintura(n) else { return nil }
+        let r: Render
+        if let x = renders[n] { r = x } else {
+            r = Render()
+            renders[n] = r
+        }
+        let fps = p.cuadrosPorSegundo
+        let cuadro = fps > 0 ? Int((hora * fps).rounded(.down)) : 0
+        let clave = ClaveDeCuadro(version: versiones[n, default: 0], cuadro: cuadro)
+        guard r.hecha != clave, !r.trabajando else { return r }
+        r.trabajando = true
+        let (w, h) = PintorCG.tamano(aspecto: p.aspecto)
+        let tiempo = fps > 0 ? Double(cuadro) / fps : 0
+        let base = r.base
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let c = PintorCG.cuadro(p, tiempo: tiempo, senales: senales, ancho: w, alto: h, base: base, paraGPU: true)
+            await self?.recibir(c, clave: clave, de: n)
+        }
+        return r
+    }
+
+    private func recibir(_ c: CuadroPintado?, clave: ClaveDeCuadro, de n: String) {
+        guard let r = renders[n] else { return }
+        r.trabajando = false
+        r.hecha = clave
+        guard let c else { return }
+        r.imagen = c.imagen
+        r.base = c.base
+        r.porSubir = c
+    }
+
+    /// Para el motor: la textura del último cuadro listo.
+    func textura(_ n: String, gpu: any MTLDevice, hora: CFTimeInterval, senales: [Senal: Double]) -> (any MTLTexture)? {
+        guard let r = render(n, hora: hora, senales: senales) else { return nil }
+        if let c = r.porSubir, let bytes = c.bytes {
+            r.porSubir = nil
+            if r.texturas.first.map({ $0.width != c.ancho || $0.height != c.alto }) ?? true {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: c.ancho, height: c.alto, mipmapped: false)
+                d.usage = .shaderRead
+                d.storageMode = .shared
+                // Tres que se turnan: la GPU puede seguir leyendo la de hace un cuadro.
+                r.texturas = (0..<3).compactMap { _ in gpu.makeTexture(descriptor: d) }
+            }
+            if !r.texturas.isEmpty {
+                let t = r.texturas[r.siguiente % r.texturas.count]
+                r.siguiente += 1
+                bytes.withUnsafeBytes { b in
+                    if let base = b.baseAddress {
+                        t.replace(region: MTLRegionMake2D(0, 0, c.ancho, c.alto), mipmapLevel: 0, withBytes: base, bytesPerRow: c.fila)
+                    }
+                }
+                r.textura = t
+            }
+        }
+        return r.textura
+    }
+
+    /// Para el lienzo del iPad.
+    func imagen(_ n: String, hora: CFTimeInterval, senales: [Senal: Double]) -> CGImage? {
+        render(n, hora: hora, senales: senales)?.imagen
+    }
+}
+
+// MARK: Texto
+
+nonisolated enum Letras {
+    /// Los contornos de `texto` en unidades del lienzo, con la esquina de arriba a la izquierda en `origen`.
+    static func contornos(_ texto: String, alto: Double, en origen: Punto) -> [[Punto]] {
+        let fuente = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 100, nil)
+        let linea = CTLineCreateWithAttributedString(NSAttributedString(string: texto, attributes: [.font: fuente]))
+        let k = alto / 100
+        let renglon = origen.y + alto * 0.8
+        var r: [[Punto]] = []
+        for run in (CTLineGetGlyphRuns(linea) as? [CTRun]) ?? [] {
+            let n = CTRunGetGlyphCount(run)
+            guard n > 0 else { continue }
+            var glifos = [CGGlyph](repeating: 0, count: n)
+            var posiciones = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: n), &glifos)
+            CTRunGetPositions(run, CFRange(location: 0, length: n), &posiciones)
+            for i in 0..<n {
+                var m = CGAffineTransform(translationX: posiciones[i].x, y: posiciones[i].y)
+                guard let camino = CTFontCreatePathForGlyph(fuente, glifos[i], &m) else { continue }
+                r += aplanar(camino).map { $0.map { Punto(origen.x + Double($0.x) * k, renglon - Double($0.y) * k) } }
+            }
+        }
+        return r
+    }
+
+    private static func aplanar(_ c: CGPath) -> [[CGPoint]] {
+        var r: [[CGPoint]] = []
+        var actual: [CGPoint] = []
+        c.applyWithBlock { e in
+            let el = e.pointee
+            let p = el.points
+            switch el.type {
+            case .moveToPoint:
+                if actual.count > 1 { r.append(actual) }
+                actual = [p[0]]
+            case .addLineToPoint:
+                actual.append(p[0])
+            case .addQuadCurveToPoint:
+                let a = actual.last ?? p[0]
+                for k in 1...6 {
+                    let t = CGFloat(k) / 6, u = 1 - t
+                    actual.append(CGPoint(x: u * u * a.x + 2 * u * t * p[0].x + t * t * p[1].x,
+                                          y: u * u * a.y + 2 * u * t * p[0].y + t * t * p[1].y))
+                }
+            case .addCurveToPoint:
+                let a = actual.last ?? p[0]
+                for k in 1...8 {
+                    let t = CGFloat(k) / 8, u = 1 - t
+                    let (b0, b1, b2, b3) = (u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t)
+                    actual.append(CGPoint(x: b0 * a.x + b1 * p[0].x + b2 * p[1].x + b3 * p[2].x,
+                                          y: b0 * a.y + b1 * p[0].y + b2 * p[1].y + b3 * p[2].y))
+                }
+            case .closeSubpath:
+                if actual.count > 1 { r.append(actual) }
+                actual = []
+            @unknown default:
+                break
+            }
+        }
+        if actual.count > 1 { r.append(actual) }
+        return r
+    }
+}
+
+// MARK: El editor
+
+enum Herramienta: Hashable, CaseIterable {
+    case pincel, goma, figura, texto
+
+    var nombre: String {
+        switch self {
+        case .pincel: "Brush"
+        case .goma: "Eraser"
+        case .figura: "Shapes"
+        case .texto: "Text"
+        }
+    }
+
+    var icono: String {
+        switch self {
+        case .pincel: "paintbrush.pointed.fill"
+        case .goma: "eraser.fill"
+        case .figura: "square.on.circle"
+        case .texto: "textformat"
+        }
+    }
+}
+
+extension Pincel {
+    var nombre: String {
+        switch self {
+        case .pluma: "Pen"
+        case .marcador: "Marker"
+        case .aerosol: "Spray"
+        case .neon: "Neon"
+        case .rayitas: "Dashes"
+        case .sangre: "Blood"
+        case .doble: "Double"
+        case .particulas: "Particles"
+        case .goma: "Eraser"
+        }
+    }
+
+    static let paraPintar: [Pincel] = [.pluma, .marcador, .aerosol, .neon, .rayitas, .sangre, .doble, .particulas]
+}
+
+extension Movimiento {
+    var nombre: String {
+        switch self {
+        case .quieto: "Still"
+        case .hervir: "Boil"
+        case .ondular: "Wiggle"
+        case .avanzar: "March"
+        case .latir: "Pulse"
+        case .flotar: "Float"
+        }
+    }
+}
+
+extension Figura {
+    var nombre: String {
+        switch self {
+        case .linea: "Line"
+        case .rectangulo: "Rectangle"
+        case .elipse: "Ellipse"
+        case .triangulo: "Triangle"
+        case .estrella: "Star"
+        }
+    }
+
+    var icono: String {
+        switch self {
+        case .linea: "line.diagonal"
+        case .rectangulo: "rectangle"
+        case .elipse: "circle"
+        case .triangulo: "triangle"
+        case .estrella: "star"
+        }
+    }
+}
+
+@Observable
+final class EditorDePintura {
+    let nombre: String
+    private(set) var pintura: Pintura
+    var herramienta = Herramienta.pincel
+    var pincel = Pincel.pluma {
+        didSet { if pincel != oldValue { movimiento = pincel.movimientoNatural } }
+    }
+    var figura = Figura.rectangulo
+    var relleno = false
+    var color = Color.white
+    var grosor = 0.012
+    var opacidad = 1.0
+    var movimiento = Movimiento.quieto
+    var velocidad = 1.0
+    var intensidad = 1.0
+    var senal: Senal?
+    private(set) var atras: [Pintura] = []
+    private(set) var adelante: [Pintura] = []
+    @ObservationIgnored private var enCurso: Trazo?
+    @ObservationIgnored private var inicio: Punto?
+
+    init(nombre: String) {
+        self.nombre = nombre
+        pintura = Pinturas.compartido.pintura(nombre) ?? Pintura()
+    }
+
+    private var rgba: [Double] {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (1, 1, 1, 1)
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b].map { min(max(Double($0), 0), 1) } + [opacidad * Double(a)]
+    }
+
+    private func nuevo(_ puntos: [Punto], presiones: [Double]?) -> Trazo {
+        let borra = herramienta == .goma
+        var t = Trazo(pincel: borra ? .goma : pincel, puntos: puntos, presiones: presiones, color: rgba,
+                      grosor: borra ? grosor * 2.5 : grosor, movimiento: movimiento,
+                      semilla: UInt32.random(in: 0...UInt32.max))
+        t.velocidad = velocidad
+        t.intensidad = intensidad
+        t.senal = borra ? nil : senal
+        return t
+    }
+
+    private func deFigura(_ a: Punto, _ b: Punto) -> Trazo {
+        let c = figura.contorno(de: a, a: b)
+        var t = nuevo(c.puntos, presiones: nil)
+        t.cerrado = c.cerrado
+        t.relleno = relleno && c.cerrado
+        return t
+    }
+
+    func empezar(_ p: Punto, presion: Double) {
+        switch herramienta {
+        case .pincel, .goma:
+            enCurso = nuevo([p], presiones: [presion])
+        case .figura:
+            inicio = p
+            enCurso = deFigura(p, p)
+        case .texto:
+            return
+        }
+        publicar()
+    }
+
+    func seguir(_ ps: [(Punto, Double)]) {
+        guard var t = enCurso else { return }
+        if herramienta == .figura, let a = inicio, let b = ps.last?.0 {
+            enCurso = deFigura(a, b)
+        } else {
+            for (p, presion) in ps {
+                // Sin puntos casi encimados: con el Pencil llegan 240 por segundo.
+                guard let u = t.puntos.last, ((p - u) * (p - u)).sum() > 0.0006 * 0.0006 else { continue }
+                t.puntos.append(p)
+                t.presiones?.append(presion)
+            }
+            enCurso = t
+        }
+        publicar()
+    }
+
+    func terminar() {
+        guard let t = enCurso else { return }
+        enCurso = nil
+        inicio = nil
+        var p = pintura
+        p.trazos.append(t)
+        confirmar(p)
+    }
+
+    func cancelar() {
+        enCurso = nil
+        inicio = nil
+        publicar()
+    }
+
+    private func publicar() {
+        var p = pintura
+        if let t = enCurso { p.trazos.append(t) }
+        Pinturas.compartido.poner(p, en: nombre, guardar: false)
+    }
+
+    private func confirmar(_ nueva: Pintura) {
+        atras.append(pintura)
+        if atras.count > 80 { atras.removeFirst() }
+        adelante = []
+        pintura = nueva
+        Pinturas.compartido.poner(nueva, en: nombre, guardar: true)
+    }
+
+    func deshacer() {
+        guard let p = atras.popLast() else { return }
+        adelante.append(pintura)
+        pintura = p
+        Pinturas.compartido.poner(p, en: nombre, guardar: true)
+    }
+
+    func rehacer() {
+        guard let p = adelante.popLast() else { return }
+        atras.append(pintura)
+        pintura = p
+        Pinturas.compartido.poner(p, en: nombre, guardar: true)
+    }
+
+    func borrarTodo() {
+        var p = pintura
+        p.trazos = []
+        confirmar(p)
+    }
+
+    func ponerFondo(_ f: [Double]?) {
+        var p = pintura
+        p.fondo = f
+        confirmar(p)
+    }
+
+    /// El movimiento, la velocidad, la fuerza y la música de ahora, a todo lo pintado.
+    func moverTodo() {
+        var p = pintura
+        for i in p.trazos.indices where p.trazos[i].pincel != .goma {
+            p.trazos[i].movimiento = movimiento
+            p.trazos[i].velocidad = velocidad
+            p.trazos[i].intensidad = intensidad
+            p.trazos[i].senal = senal
+        }
+        confirmar(p)
+    }
+
+    func escribir(_ texto: String, en origen: Punto) {
+        let limpio = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !limpio.isEmpty else { return }
+        let alto = max(grosor * 9, 0.05)
+        let trazos = Letras.contornos(limpio, alto: alto, en: origen).map { c -> Trazo in
+            var t = nuevo(c, presiones: nil)
+            t.cerrado = true
+            return t
+        }
+        guard !trazos.isEmpty else { return }
+        var p = pintura
+        p.trazos += trazos
+        confirmar(p)
+    }
+}
+
+// MARK: El lienzo
+
+/// Lo que se ve en el lienzo es el mismo cuadro que va al proyector, y aquí llegan los toques y el Pencil.
+final class VistaDeLienzo: UIView {
+    var nombre = ""
+    var alEmpezar: ((Punto, Double) -> Void)?
+    var alSeguir: (([(Punto, Double)]) -> Void)?
+    var alTerminar: (() -> Void)?
+    var alCancelar: (() -> Void)?
+    /// Con la herramienta de texto: un toque dice dónde va.
+    var alTocar: ((Punto) -> Void)?
+    var soloToque = false
+    private var enlace: CADisplayLink?
+    private weak var tocando: UITouch?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        backgroundColor = .black
+        layer.contentsGravity = .resize
+        layer.magnificationFilter = .linear
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        enlace?.invalidate()
+        enlace = nil
+        guard window != nil else { return }
+        let e = CADisplayLink(target: self, selector: #selector(cuadro))
+        e.add(to: .main, forMode: .common)
+        enlace = e
+    }
+
+    @objc private func cuadro() {
+        let pinturas = Pinturas.compartido
+        let senales = pinturas.oye(nombre) ? (Motor.compartido?.isf.senalesDeAudio() ?? [:]) : [:]
+        if let img = pinturas.imagen(nombre, hora: CACurrentMediaTime(), senales: senales) {
+            layer.contents = img
+        }
+    }
+
+    private func puntos(_ t: UITouch, _ e: UIEvent?) -> [(Punto, Double)] {
+        let h = max(Double(bounds.height), 1)
+        return (e?.coalescedTouches(for: t) ?? [t]).map { c in
+            let p = c.location(in: self)
+            let presion = c.type == .pencil && c.maximumPossibleForce > 0
+                ? min(Double(c.force / c.maximumPossibleForce) * 1.6, 1) : 1
+            return (Punto(Double(p.x) / h, Double(p.y) / h), presion)
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard tocando == nil, let t = touches.first else { return }
+        guard let primero = puntos(t, event).first else { return }
+        if soloToque {
+            alTocar?(primero.0)
+            return
+        }
+        tocando = t
+        alEmpezar?(primero.0, primero.1)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = tocando, touches.contains(t) else { return }
+        alSeguir?(puntos(t, event))
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = tocando, touches.contains(t) else { return }
+        alSeguir?(puntos(t, event))
+        tocando = nil
+        alTerminar?()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = tocando, touches.contains(t) else { return }
+        tocando = nil
+        alCancelar?()
+    }
+}
+
+private struct Lienzo: UIViewRepresentable {
+    let editor: EditorDePintura
+    let alTocar: (Punto) -> Void
+
+    func makeUIView(context: Context) -> VistaDeLienzo {
+        let v = VistaDeLienzo(frame: .zero)
+        v.nombre = editor.nombre
+        v.alEmpezar = { [editor] in editor.empezar($0, presion: $1) }
+        v.alSeguir = { [editor] in editor.seguir($0) }
+        v.alTerminar = { [editor] in editor.terminar() }
+        v.alCancelar = { [editor] in editor.cancelar() }
+        return v
+    }
+
+    func updateUIView(_ v: VistaDeLienzo, context: Context) {
+        v.soloToque = editor.herramienta == .texto
+        v.alTocar = alTocar
+    }
+}
+
+// MARK: La pantalla
+
+/// Pantalla completa: herramientas a la izquierda, el lienzo al centro (con la forma de la superficie) y los
+/// ajustes del pincel a la derecha. Lo que se pinta sale por el proyector al momento.
+struct PantallaDePintura: View {
+    let superficie: String
+    let alCerrar: () -> Void
+    @State private var editor: EditorDePintura
+    @State private var textoEn: Punto?
+    @State private var texto = ""
+    @State private var limpiando = false
+
+    init(nombre: String, superficie: String, alCerrar: @escaping () -> Void) {
+        _editor = State(initialValue: EditorDePintura(nombre: nombre))
+        self.superficie = superficie
+        self.alCerrar = alCerrar
+    }
+
+    private static let colores: [Color] = [.white, Color(red: 1, green: 0.16, blue: 0.2), .orange, .yellow, Marca.lima,
+                                           Marca.cian, Color(red: 0.2, green: 0.4, blue: 1), Color(red: 1, green: 0.2, blue: 0.8), .black]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            barra
+            Divider()
+            HStack(spacing: 0) {
+                herramientas
+                Divider()
+                lienzo
+                Divider()
+                ScrollView { ajustes.padding(16) }
+                    .frame(width: 320)
+                    .background(Marca.fondo)
+            }
+        }
+        .background(Marca.lienzo)
+        .preferredColorScheme(.dark)
+        .alert("Add Text", isPresented: Binding(get: { textoEn != nil }, set: { if !$0 { textoEn = nil } })) {
+            TextField("Text", text: $texto)
+            Button("Add") {
+                if let p = textoEn { editor.escribir(texto, en: p) }
+                textoEn = nil
+            }
+            Button("Cancel", role: .cancel) { textoEn = nil }
+        } message: {
+            Text("It's drawn with the brush you have selected, and moves like it.")
+        }
+        .confirmationDialog("Clear the whole painting?", isPresented: $limpiando, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { editor.borrarTodo() }
+        } message: {
+            Text("You can undo it.")
+        }
+    }
+
+    private var barra: some View {
+        HStack(spacing: 14) {
+            Button("Done", action: alCerrar)
+                .font(.headline)
+                .foregroundStyle(Marca.lima)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(editor.nombre).font(.headline)
+                HStack(spacing: 5) {
+                    Circle().fill(Marca.lima).frame(width: 7, height: 7)
+                    Text("Live on \(superficie)").font(.caption).foregroundStyle(Marca.tenue)
+                }
+            }
+            Spacer()
+            Button { editor.deshacer() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(editor.atras.isEmpty)
+                .keyboardShortcut("z", modifiers: .command)
+            Button { editor.rehacer() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(editor.adelante.isEmpty)
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            Menu {
+                Button("Transparent") { editor.ponerFondo(nil) }
+                Button("Black") { editor.ponerFondo([0, 0, 0, 1]) }
+                Button("White") { editor.ponerFondo([1, 1, 1, 1]) }
+                Button("Current Color") { editor.ponerFondo(colorActual) }
+            } label: {
+                Label("Background", systemImage: "square.fill.on.square")
+            }
+            Button(role: .destructive) { limpiando = true } label: { Label("Clear", systemImage: "trash") }
+                .disabled(editor.pintura.trazos.isEmpty)
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(.horizontal, 16)
+        .frame(height: 56)
+        .background(Marca.alto)
+    }
+
+    private var colorActual: [Double] {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (1, 1, 1, 1)
+        UIColor(editor.color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [Double(r), Double(g), Double(b), 1]
+    }
+
+    private var herramientas: some View {
+        VStack(spacing: 6) {
+            ForEach(Herramienta.allCases, id: \.self) { h in
+                Button { editor.herramienta = h } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: h.icono).font(.title3)
+                        Text(h.nombre).font(.caption2)
+                    }
+                    .frame(width: 64, height: 58)
+                    .background(editor.herramienta == h ? Marca.elegido : .clear, in: .rect(cornerRadius: 10))
+                    .foregroundStyle(editor.herramienta == h ? Marca.lima : .white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(editor.herramienta == h ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(8)
+        .background(Marca.fondo)
+    }
+
+    private var lienzo: some View {
+        GeometryReader { g in
+            let a = max(editor.pintura.aspecto, 0.05)
+            let caja = CGSize(width: g.size.width - 32, height: g.size.height - 32)
+            let ancho = min(caja.width, caja.height * a)
+            Lienzo(editor: editor) { p in
+                texto = ""
+                textoEn = p
+            }
+            .frame(width: ancho, height: ancho / a)
+            .overlay(Rectangle().strokeBorder(Marca.fila, lineWidth: 1).allowsHitTesting(false))
+            .position(x: g.size.width / 2, y: g.size.height / 2)
+        }
+        .background(Marca.lienzo)
+    }
+
+    @ViewBuilder
+    private var ajustes: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            switch editor.herramienta {
+            case .goma:
+                titulo("Eraser")
+                Text("Erases anything below it, even what moves.").font(.callout).foregroundStyle(Marca.tenue)
+                tamano
+            case .figura:
+                titulo("Shape")
+                HStack(spacing: 6) {
+                    ForEach(Figura.allCases, id: \.self) { f in
+                        Button { editor.figura = f } label: {
+                            Image(systemName: f.icono)
+                                .font(.title3)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(editor.figura == f ? Marca.elegido : Marca.fila, in: .rect(cornerRadius: 8))
+                                .foregroundStyle(editor.figura == f ? Marca.lima : .white)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(f.nombre)
+                    }
+                }
+                Toggle("Fill", isOn: $editor.relleno).tint(Marca.lima)
+                pinceles("Outline Brush")
+                comun
+            case .texto:
+                Text("Tap the canvas where the text goes.").font(.callout).foregroundStyle(Marca.tenue)
+                pinceles("Letter Brush")
+                comun
+            case .pincel:
+                pinceles("Brush")
+                comun
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var comun: some View {
+        titulo("Color")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+            ForEach(Array(Self.colores.enumerated()), id: \.offset) { _, c in
+                Button { editor.color = c } label: {
+                    Circle().fill(c)
+                        .frame(width: 40, height: 40)
+                        .overlay(Circle().strokeBorder(editor.color == c ? Marca.lima : Marca.fila, lineWidth: editor.color == c ? 3 : 1))
+                }
+                .buttonStyle(.plain)
+            }
+            ColorPicker("Any Color", selection: $editor.color, supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: 40, height: 40)
+        }
+        tamano
+        deslizador("Opacity", $editor.opacidad, 0.05...1, texto: "\(Int((editor.opacidad * 100).rounded())) %")
+        titulo("Motion")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(Movimiento.allCases, id: \.self) { m in
+                Button { editor.movimiento = m } label: {
+                    Text(m.nombre)
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(editor.movimiento == m ? Marca.elegido : Marca.fila, in: .rect(cornerRadius: 8))
+                        .foregroundStyle(editor.movimiento == m ? Marca.lima : .white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        deslizador("Speed", $editor.velocidad, 0.1...4, texto: String(format: "%.1f×", editor.velocidad))
+        deslizador("Amount", $editor.intensidad, 0...3, texto: String(format: "%.1f×", editor.intensidad))
+        Menu {
+            Button("Off") { editor.senal = nil }
+            ForEach(Senal.allCases.filter { $0 != .ninguna }, id: \.self) { s in
+                Button(s.titulo) {
+                    editor.senal = s
+                    if editor.movimiento == .quieto { editor.movimiento = .latir }
+                }
+            }
+        } label: {
+            HStack {
+                Label("Music", systemImage: "waveform").foregroundStyle(.white)
+                Spacer()
+                Text(editor.senal?.titulo ?? "Off").foregroundStyle(editor.senal == nil ? Marca.tenue : Marca.lima)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Marca.tenue)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Marca.fila, in: .rect(cornerRadius: 8))
+        }
+        Text("With Music on, the motion and the thickness follow that sound.")
+            .font(.caption).foregroundStyle(Marca.tenue)
+        Button {
+            editor.moverTodo()
+        } label: {
+            Label("Apply Motion to Whole Painting", systemImage: "wand.and.stars")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(Marca.lima)
+        .disabled(editor.pintura.trazos.isEmpty)
+        Text("New strokes use the brush, color and motion above. For effects, color shifts and audio on the whole painting, use the surface's Content tab, like with a video.")
+            .font(.caption).foregroundStyle(Marca.tenue)
+    }
+
+    private var tamano: some View {
+        deslizador("Size", $editor.grosor, 0.002...0.08, texto: "\(Int((editor.grosor * 1000).rounded()))")
+    }
+
+    private func titulo(_ t: String) -> some View {
+        Text(t).font(.headline)
+    }
+
+    private func deslizador(_ nombre: String, _ valor: Binding<Double>, _ rango: ClosedRange<Double>, texto: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            LabeledContent(nombre) { Text(texto).monospacedDigit().foregroundStyle(Marca.tenue) }
+            Deslizador(value: valor, in: rango)
+        }
+    }
+
+    /// Los ocho pinceles, cada uno moviéndose como se va a ver.
+    private func pinceles(_ titulo: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            self.titulo(titulo)
+            TimelineView(.animation(minimumInterval: 1.0 / 15)) { tl in
+                let t = tl.date.timeIntervalSinceReferenceDate
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(Pincel.paraPintar, id: \.self) { p in
+                        Button { editor.pincel = p } label: {
+                            VStack(spacing: 2) {
+                                if let img = PintorCG.muestra(p, tiempo: t, color: [1, 1, 1, 1], escala: 2) {
+                                    Image(decorative: img, scale: 2).resizable().scaledToFit().frame(height: 40)
+                                }
+                                Text(p.nombre).font(.caption.weight(.medium))
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 68)
+                            .background(editor.pincel == p ? Marca.elegido : Marca.fila, in: .rect(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(editor.pincel == p ? Marca.lima : .clear, lineWidth: 2))
+                            .foregroundStyle(editor.pincel == p ? Marca.lima : .white)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(p.nombre)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -141,6 +141,12 @@ final class Miniaturas {
     /// Un cuadro del video (al segundo, o a la mitad si dura menos) o la imagen en chico.
     private nonisolated static func cuadro(de url: URL) async -> UIImage? {
         let maximo = CGSize(width: 512, height: 288)
+        // Una pintura de Live Paint: su primer instante, sin fondo negro de más.
+        if url.pathExtension.lowercased() == "json" {
+            guard let d = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Pintura.self, from: d) else { return nil }
+            let (w, h) = PintorCG.tamano(aspecto: p.aspecto, ancho: maximo.width, alto: maximo.height)
+            return PintorCG.cuadro(p, tiempo: 0, senales: [:], ancho: w, alto: h, base: nil, paraGPU: false).map { UIImage(cgImage: $0.imagen) }
+        }
         if UTType(filenameExtension: url.pathExtension)?.conforms(to: .audiovisualContent) == true {
             let asset = AVURLAsset(url: url)
             let duracion = (try? await asset.load(.duration).seconds) ?? 0
@@ -220,6 +226,7 @@ struct GaleriaDeShaders: View {
         case deBiblioteca(ShaderIncluido)
         case shaderDelShow(String)
         case medio(String)
+        case pintura(String)
     }
 
     private struct Tarjeta: Identifiable {
@@ -244,6 +251,10 @@ struct GaleriaDeShaders: View {
             return Tarjeta(id: carpeta.appending(path: n), nombre: n, eleccion: .medio(m), actual: m == actual,
                            favorito: "medio:" + n, borrable: .medio(n))
         }
+        let pinturas: [Tarjeta] = efecto ? [] : Pinturas.compartido.nombres.map { n in
+            Tarjeta(id: Pinturas.compartido.url(n), nombre: n, eleccion: .medio(.pintura(n)), actual: actual == .pintura(n),
+                    favorito: "pintura:" + n, borrable: .pintura(n))
+        }
         let propios = proyecto.shaders.filter { $0.efecto == efecto }.map { s in
             Tarjeta(id: carpeta.appending(path: s.ruta), nombre: s.nombre, eleccion: .delProyecto(s.ruta),
                     actual: s.ruta == elegido, favorito: "shader:" + s.nombre, borrable: .shaderDelShow(s.ruta))
@@ -256,7 +267,8 @@ struct GaleriaDeShaders: View {
             Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, favorito: "shader:" + $0.nombre,
                     borrable: .deBiblioteca($0))
         }
-        let resto: [(titulo: String, tarjetas: [Tarjeta])] = [("Videos & Images", medios),
+        let resto: [(titulo: String, tarjetas: [Tarjeta])] = [("Paintings", pinturas),
+                     ("Videos & Images", medios),
                      ("Shaders in This Show", propios),
                      ("My Shaders", guardados),
                      ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
@@ -348,6 +360,7 @@ struct GaleriaDeShaders: View {
                 case .deBiblioteca(let s): proyecto.borrarDeBiblioteca(s)
                 case .shaderDelShow(let r): proyecto.borrarShaderDelProyecto(r)
                 case .medio(let n): proyecto.borrarMedio(n)
+                case .pintura(let n): Pinturas.compartido.borrar(n)
                 }
                 porBorrar = nil
             }
@@ -356,6 +369,7 @@ struct GaleriaDeShaders: View {
             case .deBiblioteca: Text("Shows that already use it keep their own copy.")
             case .shaderDelShow: Text("Surfaces in this show that use it go dark. If it's in My Shaders, it stays there.")
             case .medio: Text("Surfaces in this show that use it go dark. The original in Photos or Files isn't touched.")
+            case .pintura: Text("Surfaces in this show that use it go dark.")
             }
         }
     }
@@ -363,7 +377,7 @@ struct GaleriaDeShaders: View {
     private func textoDeBorrar(_ b: Borrable) -> String {
         switch b {
         case .deBiblioteca: "Delete from My Shaders"
-        case .shaderDelShow, .medio: "Delete from This Show"
+        case .shaderDelShow, .medio, .pintura: "Delete from This Show"
         }
     }
 

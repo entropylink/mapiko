@@ -386,6 +386,17 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   Shaders o en el show, y videos, imágenes o audios del show idénticos byte por byte aunque se llamen distinto.
   Enseña la lista y, al confirmar, deja una copia de cada uno: la que usa el show o la más nueva. Lo que el show
   usa (en cualquier escena, cue o timeline) no se borra.
+- **Live Paint.** Paint (arriba) o Live Paint (en Content) abre un lienzo a pantalla completa con la forma de la
+  superficie elegida; lo que se pinta sale por el proyector al momento. Ocho pinceles: Pen (con la presión del
+  Pencil), Marker, Spray y Neon, y los que viven: Dashes (rayitas que marchan por la línea), Blood (tinta con
+  grumos que hierven y gotas que escurren y caen), Double (dos líneas que tiemblan) y Particles (se desprenden de
+  la línea y se apagan). Además goma, figuras (línea, rectángulo, elipse, triángulo, estrella; con relleno) y
+  texto, todos con el pincel elegido. Cualquier trazo lleva un movimiento (Still, Boil, Wiggle, March, Pulse,
+  Float), su velocidad, su fuerza y, si se quiere, una señal de la música que lo mueve y lo engorda; Apply Motion
+  to Whole Painting se lo pone a todo. La pintura es contenido como un video: efectos, Random Effects, color y
+  tono con la música van en Content. Se guarda en medios/pinturas/ y sale en la galería, en Paintings. Cómo se
+  ve cada pincel en cada instante está en MapikoCore (Pintura.swift), probado en Windows; con
+  `MAPIKO_VOLCADO=<carpeta> swift test --filter volcado` escribe cuadros en JSON para revisarlos.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
 

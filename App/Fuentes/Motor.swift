@@ -268,7 +268,7 @@ final class Motor {
             case .generador(let g):
                 fragmento = "generador"
                 estilo.generador = Int32(Generador.allCases.firstIndex(of: g) ?? 0)
-            case .imagen, .video, .shader:
+            case .imagen, .video, .shader, .pintura:
                 if let t = texturas[c.id] {
                     fragmento = "conTextura"
                     cod.setFragmentTexture(t.textura, index: 0)
@@ -329,6 +329,11 @@ final class Motor {
                     isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
                                 revision: revision, hora: hora, comandos: $0)
                 }.map { ($0, true) }
+            case .pintura(let nombre):
+                // Lo que se está pintando, al momento; se pinta en segundo plano y llega con un cuadro de atraso.
+                let pinturas = Pinturas.compartido
+                t = pinturas.textura(nombre, gpu: gpu, hora: hora, senales: pinturas.oye(nombre) ? isf.senalesDeAudio() : [:])
+                    .map { ($0, false) }
             case .alineacion, .blanco, .generador:
                 break
             }

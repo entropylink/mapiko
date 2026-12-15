@@ -463,6 +463,7 @@ private struct Croquis: View {
         switch c {
         case .shader: Marca.lima
         case .imagen, .video: .white
+        case .pintura: .orange
         case .generador: .cyan
         case .blanco: .white
         case .alineacion: .gray
