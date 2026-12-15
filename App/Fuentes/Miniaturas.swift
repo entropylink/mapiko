@@ -202,6 +202,9 @@ struct GaleriaDeShaders: View {
     let alElegir: (Eleccion) -> Void
     let alCerrar: () -> Void
     @State private var porBorrar: Tarjeta?
+    /// Lo que encontró "Delete Duplicates", para confirmar antes de borrar; vacío si no hubo.
+    @State private var duplicados: [Duplicado]?
+    @State private var buscando = false
     private let proyecto = Proyecto.compartido
     private let miniaturas = Miniaturas.compartido
 
@@ -269,6 +272,18 @@ struct GaleriaDeShaders: View {
             HStack {
                 Text(efecto ? "Effects" : "Content").font(.headline)
                 Spacer()
+                Button {
+                    buscando = true
+                    Task {
+                        duplicados = await proyecto.buscarDuplicados()
+                        buscando = false
+                    }
+                } label: {
+                    if buscando { ProgressView() } else { Label("Delete Duplicates", systemImage: "square.on.square") }
+                }
+                .font(.subheadline)
+                .disabled(buscando)
+                .padding(.trailing, 12)
                 Button("Done", action: alCerrar).fontWeight(.semibold)
             }
             .padding(.horizontal, 16)
@@ -309,6 +324,23 @@ struct GaleriaDeShaders: View {
             }
         }
         .background(Marca.fondo)
+        .alert(duplicados?.isEmpty == true ? "No Duplicates" : "Delete \(duplicados?.count ?? 0) Duplicates?",
+               isPresented: Binding(get: { duplicados != nil }, set: { if !$0 { duplicados = nil } })) {
+            if let d = duplicados, !d.isEmpty {
+                Button("Delete", role: .destructive) { proyecto.borrarDuplicados(d) }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK") {}
+            }
+        } message: {
+            if let d = duplicados, !d.isEmpty {
+                let lineas = d.prefix(12).map { "\($0.nombre) (\($0.donde))" }
+                Text((lineas + (d.count > 12 ? ["and \(d.count - 12) more"] : [])).joined(separator: "\n")
+                     + "\n\nOne copy of each stays: the one the show uses, or the newest. Nothing the show uses is deleted.")
+            } else {
+                Text("Every shader, video and image is here only once.")
+            }
+        }
         .confirmationDialog("Delete \(porBorrar?.nombre ?? "")?", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }),
                             titleVisibility: .visible, presenting: porBorrar?.borrable) { b in
             Button(textoDeBorrar(b), role: .destructive) {

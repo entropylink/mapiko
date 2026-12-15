@@ -5,6 +5,7 @@
 // paquete de show que se copia al SSD o a otro iPad.
 import AVFoundation
 import Compression
+import CryptoKit
 import CoreGraphics
 import Foundation
 import MapikoCore
@@ -99,6 +100,13 @@ struct VideoConAvisos: Equatable {
     let avisos: [AvisoDeVideo]
 
     var convertible: Bool { avisos.contains { $0.seArreglaConvirtiendo } }
+}
+
+/// Una copia de más que se puede borrar: el archivo (o el .fs del shader), su nombre y dónde está.
+nonisolated struct Duplicado: Hashable, Sendable {
+    let url: URL
+    let nombre: String
+    let donde: String
 }
 
 /// Un error con un texto propio, para enseñarlo tal cual.
@@ -1352,6 +1360,97 @@ final class Proyecto {
         Miniaturas.compartido.olvidar(url)
         revision += 1
         leerMedios()
+    }
+
+    // MARK: Duplicados
+
+    /// Busca copias de más: el mismo shader (por el nombre de su .fs) varias veces en My Shaders o en el show,
+    /// y videos o imágenes del show idénticos byte por byte aunque se llamen distinto. De cada grupo se queda el
+    /// que usa el show (en cualquier escena, cue o timeline) o, si ninguno, el más nuevo. Lo que el show usa no
+    /// se toca nunca.
+    func buscarDuplicados() async -> [Duplicado] {
+        let fm = FileManager.default
+        let usados = textoDelShow()
+        func enUso(_ s: String) -> Bool { usados.contains("\"\(s)\"") }
+        func fecha(_ u: URL) -> Date {
+            ((try? fm.attributesOfItem(atPath: u.path(percentEncoded: false)))?[.modificationDate] as? Date) ?? .distantPast
+        }
+        var r: [Duplicado] = []
+        // My Shaders: el más nuevo de cada nombre.
+        let enBiblioteca = (fm.enumerator(at: Self.carpetaDeBiblioteca, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension.lowercased() == "fs" }
+        for grupo in Dictionary(grouping: enBiblioteca, by: { $0.deletingPathExtension().lastPathComponent.lowercased() }).values where grupo.count > 1 {
+            for u in grupo.sorted(by: { fecha($0) > fecha($1) }).dropFirst() {
+                r.append(Duplicado(url: u, nombre: u.deletingPathExtension().lastPathComponent, donde: "My Shaders"))
+            }
+        }
+        // Los shaders del show: se queda el que se usa (o el más nuevo); los demás que se usen también se quedan.
+        for grupo in Dictionary(grouping: shaders, by: { $0.nombre.lowercased() }).values where grupo.count > 1 {
+            let urls = grupo.map { (s: $0, u: Self.carpetaDeMedios.appending(path: $0.ruta)) }
+            let queda = urls.first { enUso($0.s.ruta) } ?? urls.max { fecha($0.u) < fecha($1.u) }
+            for x in urls where x.s.ruta != queda?.s.ruta && !enUso(x.s.ruta) {
+                r.append(Duplicado(url: x.u, nombre: x.s.nombre, donde: "This Show"))
+            }
+        }
+        // Videos e imágenes: solo se compara el contenido de los que miden lo mismo.
+        let nombres = medios.compactMap { m -> String? in
+            switch m {
+            case .video(let n), .imagen(let n): n
+            default: nil
+            }
+        } + audios
+        let porTamano = Dictionary(grouping: nombres) { n in
+            ((try? fm.attributesOfItem(atPath: Self.carpetaDeMedios.appending(path: n).path(percentEncoded: false)))?[.size] as? Int) ?? -1
+        }
+        for grupo in porTamano.values where grupo.count > 1 {
+            let urls = grupo.map { Self.carpetaDeMedios.appending(path: $0) }
+            let huellas = await Task.detached(priority: .userInitiated) { urls.map(Proyecto.huella) }.value
+            let iguales = Dictionary(grouping: zip(grupo, huellas).filter { $0.1 != nil }, by: { $0.1 ?? "" }).values
+            for g in iguales where g.count > 1 {
+                let nombresDelGrupo = g.map { $0.0 }
+                let queda = nombresDelGrupo.first(where: enUso) ?? nombresDelGrupo.min { $0.count < $1.count }
+                for n in nombresDelGrupo where n != queda && !enUso(n) {
+                    r.append(Duplicado(url: Self.carpetaDeMedios.appending(path: n), nombre: n, donde: "This Show"))
+                }
+            }
+        }
+        return r
+    }
+
+    /// Borra lo que encontró `buscarDuplicados`. De una carpeta con otros shaders se quita solo el .fs.
+    func borrarDuplicados(_ lista: [Duplicado]) {
+        let fm = FileManager.default
+        let raices = [Self.carpetaDeBiblioteca, Self.carpetaDeShaders].map { $0.resolvingSymlinksInPath() }
+        for d in lista {
+            var quitar = d.url
+            if d.url.pathExtension.lowercased() == "fs" {
+                let carpeta = d.url.deletingLastPathComponent()
+                let fs = ((try? fm.contentsOfDirectory(atPath: carpeta.path(percentEncoded: false))) ?? []).filter { $0.lowercased().hasSuffix(".fs") }
+                if fs.count == 1, !raices.contains(carpeta.resolvingSymlinksInPath()) { quitar = carpeta }
+            }
+            try? fm.removeItem(at: quitar)
+            Miniaturas.compartido.olvidar(d.url)
+        }
+        Bitacora.compartido.anotar("Deleted \(lista.count) duplicates: \(lista.map(\.nombre).joined(separator: ", ")).")
+        leerBiblioteca()
+        revision += 1
+        leerMedios()
+    }
+
+    /// Todo lo que el show nombra (escenas, la editada, cues, timelines), para saber qué archivos usa.
+    private func textoDelShow() -> String {
+        let e = JSONEncoder()
+        e.outputFormatting = .withoutEscapingSlashes
+        let partes = [try? e.encode(mapeo), try? e.encode(escenas), try? e.encode(show)]
+        return partes.compactMap { $0.map { String(decoding: $0, as: UTF8.self) } }.joined()
+    }
+
+    private nonisolated static func huella(_ url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var s = SHA256()
+        while let d = try? h.read(upToCount: 1 << 20), !d.isEmpty { s.update(data: d) }
+        return s.finalize().description
     }
 
     /// Los favoritos de la galería, para cualquier show: "shader:<nombre>" o "medio:<archivo>".

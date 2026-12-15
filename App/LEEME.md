@@ -382,6 +382,10 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   mostrando, ya con la versión nueva. Si el mismo shader viene dos veces en el zip (ISF y Material de
   MadMapper), se queda el Material. Los videos e imágenes sueltos del zip entran al show y reemplazan a los del
   mismo nombre de archivo.
+- **Delete Duplicates.** Arriba de la galería: busca el mismo shader varias veces (por el nombre de su .fs) en My
+  Shaders o en el show, y videos, imágenes o audios del show idénticos byte por byte aunque se llamen distinto.
+  Enseña la lista y, al confirmar, deja una copia de cada uno: la que usa el show o la más nueva. Lo que el show
+  usa (en cualquier escena, cue o timeline) no se borra.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
 
