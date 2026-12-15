@@ -152,12 +152,13 @@ nonisolated enum PintorCG {
         guard let imagen = ctx.makeImage() else { return nil }
         let fila = ctx.bytesPerRow
         var bytes: Data?
+        // En memoria va B, G, R, A: la alfa al final, como en RGBA.
         if paraGPU, let datos = ctx.data {
             var d = Data(count: fila * h)
             d.withUnsafeMutableBytes { destino in
                 var origen = vImage_Buffer(data: datos, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: fila)
                 var salida = vImage_Buffer(data: destino.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: fila)
-                _ = vImageUnpremultiplyData_BGRA8888(&origen, &salida, vImage_Flags(kvImageNoFlags))
+                _ = vImageUnpremultiplyData_RGBA8888(&origen, &salida, vImage_Flags(kvImageNoFlags))
             }
             bytes = d
         }
