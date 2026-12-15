@@ -516,6 +516,12 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
 - **La silueta:** Vision (`VNGeneratePersonSegmentationRequest`) separa a las personas del fondo, aunque les caiga
   la proyección encima. Necesita algo de luz: en oscuridad total no las encuentra. En Modo Frío se calcula uno sí
   y uno no y con la calidad rápida.
+- **Precisión para baile:** la cámara va a 720p y 60 cuadros por segundo si puede (la Brio sí). Vision también
+  saca la pose (`VNDetectHumanBodyPoseRequest`); brazos, antebrazos, manos, piernas y pies se rellenan con
+  cápsulas del grueso de cada extremidad donde la silueta se quedó corta, así un brazo rápido no desaparece. Solo
+  si la silueta sí encontró el torso de esa persona. Lo que aparece entra de golpe y lo que se va baja en dos
+  cuadros (sin parpadeo ni retraso). En los shaders la silueta se corta a la mitad (`smoothstep(0.3, 0.7)`): la
+  orilla sale nítida y redonda en vez de borrosa.
 - **De dónde sale la silueta** ("Silhouette From", en los cuatro incluidos, con "Threshold" para el corte):
   - **Person:** la IA de arriba. Funciona con luz normal y aunque les caiga la proyección.
   - **Bright UV:** lo que brilla, para un traje fluorescente con luz negra en un cuarto oscuro. Mejor con UV de
@@ -530,8 +536,12 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
 - **Los incluidos** (categoría Camera, todos 2D y ligeros):
   - **Body Pixels:** la persona hecha de pixeles de luz, amarillos al centro y rojos en la orilla, con estela que
     se apaga en morado; laten con la música. Pixel Size, Trail, Roundness, Gap, Colors (Fire, Ice, Neon, White).
-  - **Body Particles:** polvo de luz que sale del cuerpo, más donde se mueve y con los golpes; el remolino se lo
-    lleva. Amount, From Movement, Particle Size, Life, Swirl, Rise, Colors.
+  - **Body Particles:** partículas de verdad, cada una con su lugar, velocidad y vida (una rejilla de casillas de
+    4 × 4 puntos; cada casilla busca la partícula que le cae, hasta 3 casillas de distancia). Salen del cuerpo
+    (From Body), de su orilla (From Outline) y de lo que se mueve (From Movement), con el impulso del movimiento
+    (Follow Movement, calculado por el flujo de la silueta). El aire las lleva (Swirl, Rise, Air). Las recién
+    nacidas brillan más y la orilla del cuerpo va fina (Outline), así la figura de ahora siempre se lee. Spread,
+    Life (s), Particle Size, Trail, Glow, Colors, Music Pulse.
   - **Body Echo:** la silueta en neón con ecos que se alejan y cambian de color.
   - **Camera:** la imagen de la cámara con la silueta encima, para apuntarla y alinear. "Only People" proyecta
     solo a las personas.

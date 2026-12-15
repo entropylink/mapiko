@@ -1,7 +1,8 @@
 // La cámara de los shaders: una cámara USB (la Brio) si está conectada, si no la de atrás del iPad. Se enciende
 // sola cuando un shader pide `camera` o `cameraMask`, y se apaga cuando ninguno la pide en unos segundos, para
 // no calentar el iPad. Vision saca la silueta de las personas: blanco donde hay alguien, aunque les caiga la
-// proyección encima.
+// proyección encima. Para que un brazo o una pierna que se mueve rápido no se pierda, la pose (el esqueleto) que
+// también ve Vision rellena brazos y piernas donde la silueta se quedó corta.
 import AVFoundation
 import Metal
 import Observation
@@ -17,6 +18,9 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     private let gpu: any MTLDevice
     private var cache: CVMetalTextureCache?
     private let peticion = VNGeneratePersonSegmentationRequest()
+    private let pose = VNDetectHumanBodyPoseRequest()
+    /// La silueta del cuadro anterior, ya con brazos y piernas: suaviza el parpadeo de un cuadro a otro.
+    private var anterior: [UInt8] = []
     private let manejador = VNSequenceRequestHandler()
     private var salida: AVCaptureVideoDataOutput?
     /// Tres texturas que se turnan para la silueta: la GPU puede seguir leyendo las de los cuadros anteriores.
@@ -80,8 +84,9 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
             sesion.commitConfiguration()
             return "Couldn't open the camera: \(error.localizedDescription)"
         }
-        // 720p basta para la silueta y pesa la mitad que 1080p.
-        if sesion.canSetSessionPreset(.hd1280x720) { sesion.sessionPreset = .hd1280x720 }
+        // 720p basta para la silueta y pesa la mitad que 1080p. A 60 cuadros por segundo si la cámara puede (la Brio
+        // sí): un baile rápido se lee con la mitad de distancia entre un cuadro y el siguiente.
+        if !ponerSesenta(d), sesion.canSetSessionPreset(.hd1280x720) { sesion.sessionPreset = .hd1280x720 }
         // En la Mac la cámara no se apaga al cambiar de ventana: esto es solo del iPad.
         #if !targetEnvironment(macCatalyst)
         if sesion.isMultitaskingCameraAccessSupported { sesion.isMultitaskingCameraAccessEnabled = true }
@@ -100,6 +105,26 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         ponerEspejo(espejo)
         if !sesion.isRunning { sesion.startRunning() }
         return nil
+    }
+
+    /// Escoge el formato de 1280 × 720 a 60 cuadros por segundo, si la cámara lo tiene. Con poca luz la cámara
+    /// puede bajar a 30: solo se fija el mínimo de tiempo entre cuadros.
+    private func ponerSesenta(_ d: AVCaptureDevice) -> Bool {
+        let sesenta = CMTime(value: 1, timescale: 60)
+        guard let f = d.formats.first(where: { f in
+            let t = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return t.width == 1280 && t.height == 720
+                && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 59 && $0.minFrameDuration <= sesenta }
+        }) else { return false }
+        do {
+            try d.lockForConfiguration()
+            d.activeFormat = f
+            d.activeVideoMinFrameDuration = sesenta
+            d.unlockForConfiguration()
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Corre en `cola`.
@@ -132,8 +157,8 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
             let calidad: VNGeneratePersonSegmentationRequest.QualityLevel = enFrio ? .fast : .balanced
             if peticion.qualityLevel != calidad { peticion.qualityLevel = calidad }
             do {
-                try manejador.perform([peticion], on: pb)
-                if let m = peticion.results?.first?.pixelBuffer { nueva = copiar(m) }
+                try manejador.perform([peticion, pose], on: pb)
+                if let m = peticion.results?.first?.pixelBuffer { nueva = copiar(m, poses: pose.results ?? []) }
             } catch {
                 registroDeCamara.error("sin silueta: \(error.localizedDescription, privacy: .public)")
             }
@@ -144,8 +169,9 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         cerrojo.unlock()
     }
 
-    /// La máscara de Vision (un byte por punto) a una de las tres texturas de la silueta.
-    private func copiar(_ m: CVPixelBuffer) -> (any MTLTexture)? {
+    /// La máscara de Vision (un byte por punto), con brazos y piernas de la pose y suavizada contra el cuadro
+    /// anterior, a una de las tres texturas de la silueta.
+    private func copiar(_ m: CVPixelBuffer, poses: [VNHumanBodyPoseObservation]) -> (any MTLTexture)? {
         let w = CVPixelBufferGetWidth(m), h = CVPixelBufferGetHeight(m)
         if siluetas.count != 3 || siluetas[0].width != w || siluetas[0].height != h {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
@@ -153,15 +179,85 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
             d.storageMode = .shared
             siluetas = (0..<3).compactMap { _ in gpu.makeTexture(descriptor: d) }
             guard siluetas.count == 3 else { return nil }
+            anterior = []
         }
+        var mascara = [UInt8](repeating: 0, count: w * h)
+        CVPixelBufferLockBaseAddress(m, .readOnly)
+        guard let base = CVPixelBufferGetBaseAddress(m) else {
+            CVPixelBufferUnlockBaseAddress(m, .readOnly)
+            return nil
+        }
+        let fila = CVPixelBufferGetBytesPerRow(m)
+        mascara.withUnsafeMutableBytes { destino in
+            for y in 0..<h { destino.baseAddress!.advanced(by: y * w).copyMemory(from: base.advanced(by: y * fila), byteCount: w) }
+        }
+        CVPixelBufferUnlockBaseAddress(m, .readOnly)
+        for p in poses { rellenarExtremidades(p, en: &mascara, w, h) }
+        // Lo que aparece entra de golpe (un brazo que se mueve no se queda atrás); lo que se va baja en dos cuadros:
+        // así un hueco de un solo cuadro no parpadea.
+        if anterior.count == mascara.count {
+            for i in 0..<mascara.count where mascara[i] < anterior[i] {
+                mascara[i] = UInt8((UInt16(mascara[i]) * 5 + UInt16(anterior[i]) * 3) / 8)
+            }
+        }
+        anterior = mascara
         turno = (turno + 1) % 3
         let t = siluetas[turno]
-        CVPixelBufferLockBaseAddress(m, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(m, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(m) else { return nil }
-        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: base,
-                  bytesPerRow: CVPixelBufferGetBytesPerRow(m))
+        mascara.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w) }
         return t
+    }
+
+    /// Brazos y piernas de una pose, como cápsulas del grueso de una extremidad, sumados a la silueta. Solo si la
+    /// silueta sí encontró a esa persona (su torso), para no inventar a alguien que no está.
+    private func rellenarExtremidades(_ p: VNHumanBodyPoseObservation, en m: inout [UInt8], _ w: Int, _ h: Int) {
+        guard let puntos = try? p.recognizedPoints(.all) else { return }
+        // En puntos de la máscara, con la fila 0 arriba (Vision pone el origen abajo).
+        func punto(_ j: VNHumanBodyPoseObservation.JointName) -> SIMD2<Double>? {
+            guard let q = puntos[j], q.confidence > 0.3 else { return nil }
+            return SIMD2(q.location.x * Double(w), (1 - q.location.y) * Double(h))
+        }
+        func valor(_ q: SIMD2<Double>) -> UInt8 {
+            let (x, y) = (Int(q.x), Int(q.y))
+            return x >= 0 && y >= 0 && x < w && y < h ? m[y * w + x] : 0
+        }
+        guard let cuello = punto(.neck), let raiz = punto(.root) else { return }
+        let torso = ((cuello - raiz) * (cuello - raiz)).sum().squareRoot()
+        guard torso > 4, valor((cuello + raiz) / 2) > 128 else { return }
+        func capsula(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ radio: Double) {
+            let r = radio * torso
+            let (x0, x1) = (max(Int(min(a.x, b.x) - r - 2), 0), min(Int(max(a.x, b.x) + r + 2), w - 1))
+            let (y0, y1) = (max(Int(min(a.y, b.y) - r - 2), 0), min(Int(max(a.y, b.y) + r + 2), h - 1))
+            guard x0 <= x1, y0 <= y1 else { return }
+            let ab = b - a
+            let largo = max((ab * ab).sum(), 1e-6)
+            for y in y0...y1 {
+                for x in x0...x1 {
+                    let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+                    let t = min(max(((q - a) * ab).sum() / largo, 0), 1)
+                    let d = q - (a + ab * t)
+                    // Orilla suave de un punto y medio: sin escalones.
+                    let cubre = min(max((r - (d * d).sum().squareRoot()) / 1.5 + 0.5, 0), 1)
+                    let v = UInt8(cubre * 240)
+                    if v > m[y * w + x] { m[y * w + x] = v }
+                }
+            }
+        }
+        let tramos: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName, Double)] = [
+            (.leftShoulder, .leftElbow, 0.10), (.leftElbow, .leftWrist, 0.08),
+            (.rightShoulder, .rightElbow, 0.10), (.rightElbow, .rightWrist, 0.08),
+            (.leftHip, .leftKnee, 0.14), (.leftKnee, .leftAnkle, 0.10),
+            (.rightHip, .rightKnee, 0.14), (.rightKnee, .rightAnkle, 0.10)]
+        for (a, b, radio) in tramos {
+            if let pa = punto(a), let pb = punto(b) { capsula(pa, pb, radio) }
+        }
+        // La mano sigue al antebrazo un tercio más; el pie, un círculo en el tobillo.
+        for (codo, muneca) in [(VNHumanBodyPoseObservation.JointName.leftElbow, VNHumanBodyPoseObservation.JointName.leftWrist),
+                               (.rightElbow, .rightWrist)] {
+            if let c = punto(codo), let mu = punto(muneca) { capsula(mu, mu + (mu - c) * 0.35, 0.07) }
+        }
+        for tobillo in [VNHumanBodyPoseObservation.JointName.leftAnkle, .rightAnkle] {
+            if let t = punto(tobillo) { capsula(t, t, 0.09) }
+        }
     }
 }
 

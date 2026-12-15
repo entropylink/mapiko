@@ -35,7 +35,8 @@ float siluetaEn(vec2 c) {
 #endif
 	return smoothstep(umbral - 0.08, umbral + 0.08, l);
 #else
-	return IMG_NORM_PIXEL(cameraMask, c).r;
+	// La máscara agrandada tiene la orilla borrosa; cortarla a la mitad la deja nítida y redonda.
+	return smoothstep(0.3, 0.7, IMG_NORM_PIXEL(cameraMask, c).r);
 #endif
 }
 
