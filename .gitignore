@@ -6,6 +6,7 @@ xcuserdata/
 build/
 Payload/
 *.ipa
+Mapiko-Mac.zip
 
 # Node
 node_modules/
