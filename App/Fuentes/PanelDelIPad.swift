@@ -574,9 +574,30 @@ struct PanelDelIPad: View {
                     Opcion("Edge", value: Self.nombreDeBorde(c.difuminado))
                 }
             }
+            if c.superficie.sePuedeRedondear {
+                deslizador("Round Corners", Binding(
+                    get: { c.superficie.redondeo ?? 0 },
+                    set: { v in
+                        proyecto.cambiarElegidas(clave: "redondeo", conContenido: false) {
+                            $0.superficie.redondeo = v > 0.005 ? v : nil
+                        }
+                    }))
+            } else if c.superficie.forma == .cuadro, c.superficie.malla != nil {
+                Text("Remove the warp mesh to round its corners.")
+                    .foregroundStyle(Marca.tenue)
+            }
             if c.superficie.forma == .triangulo {
                 Text("Drag its three corners on the canvas, or fine-tune them with the arrows below.")
                     .foregroundStyle(Marca.tenue)
+            }
+            // Con la misma forma: una figura pasa a máscara (guarda su contenido para cuando regrese) y una
+            // máscara a figura (de tres puntos, triángulo; de más, cuadro).
+            Button {
+                proyecto.cambiar { m in m.convertir(c.id) }
+                proyecto.seleccion = Toque(c.id)
+            } label: {
+                Label(c.superficie.forma == .mascara ? "Turn into a Surface" : "Turn into a Mask",
+                      systemImage: c.superficie.forma == .mascara ? "square.on.square" : "scissors")
             }
         }
     }
@@ -689,7 +710,7 @@ struct PanelDelIPad: View {
             .listaDeMapiko()
         } else if proyecto.elegida != nil {
             ContentUnavailableView("A mask has no content", systemImage: "scissors",
-                                   description: Text("It blacks out whatever is below it in the list. Adjust its shape in Surfaces."))
+                                   description: Text("It blacks out whatever is below it in the list. Adjust its shape in Surfaces, or turn it into a surface there to give it content."))
                 .frame(maxHeight: .infinity)
         } else {
             ContentUnavailableView("Select a Surface", systemImage: "hand.tap",

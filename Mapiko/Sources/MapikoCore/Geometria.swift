@@ -105,6 +105,8 @@ public struct Superficie: Equatable, Sendable, Codable {
     public var nodos: [[Nodo]]?
     /// El asa de cada punto de `pts`, relativa a él; `nil` en uno es sin asa (o, en una máscara, la automática).
     public var asas: [Punto?]?
+    /// Cuadros, triángulos y máscaras: cuánto se redondean sus esquinas, de 0 a 1 (ver Redondeo.swift).
+    public var redondeo: Double?
 
     public init(forma: Forma, pts: [Punto], malla: Malla? = nil, grosor: Double? = nil, picos: [Bool]? = nil,
                 nodos: [[Nodo]]? = nil, asas: [Punto?]? = nil) {
@@ -138,6 +140,9 @@ public struct Superficie: Equatable, Sendable, Codable {
 
     /// Contorno como polígono, para dibujar el borde y saber si un toque cae dentro.
     public func contorno(porLado: Int = 16) -> [Punto] {
+        if redondeoEfectivo > 0 {
+            return bordeRedondeado.flatMap { t in (0..<12).map { t.punto(Double($0) / 12) } }
+        }
         let curvo = tieneCurvas
         switch forma {
         case .triangulo where curvo:

@@ -25,6 +25,8 @@ private struct Estilo {
     var acomodoS = SIMD4<Float>(1, 0, 0, 0)
     var acomodoT = SIMD4<Float>(0, 1, 0, 0)
     var mascara: Int32 = 0
+    var recortar: Int32 = 0
+    var lienzo = SIMD2<Float>(1, 1)
 }
 
 /// Mismo orden y tamaño que `Mezclador` en Render.metal.
@@ -259,6 +261,12 @@ final class Motor {
                                 matiz: Float(c.giroDeTono(senales)),
                                 tinte: SIMD4<Float>(c.colorDeTinte.count >= 3 ? c.colorDeTinte.prefix(3).map(Float.init) + [Float(c.tenido)] : [0, 0, 0, 0]))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
+            // Esquinas redondeadas: la forma redondeada, dibujada en una textura del lienzo, recorta el contenido.
+            if c.superficie.redondeoEfectivo > 0, let t = tapaDe(c, llave, lienzo: mapeo.lienzo) {
+                cod.setFragmentTexture(t, index: 1)
+                estilo.recortar = 1
+                estilo.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
+            }
             // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
             // la pieza a oscuras.
             var fragmento = "alineacion"
@@ -443,11 +451,13 @@ final class Motor {
 
     /// La forma de la máscara en una textura del tamaño del lienzo (a lo más 1920 de ancho, para que dibujarla
     /// al arrastrar no tarde): blanco adentro, negro afuera, y la orilla difuminada. Se rehace solo si cambia.
+    /// También la de un cuadro o un triángulo con esquinas redondeadas, sin difuminar (su borde lo hace el shader).
     private func tapaDe(_ c: CapaDeMapeo, _ llave: Llave, lienzo: Punto) -> MTLTexture? {
-        if let t = tapas[llave], t.superficie == c.superficie, t.difuminado == c.difuminado, t.lienzo == lienzo {
+        let difuminado = c.superficie.forma == .mascara ? c.difuminado : 0
+        if let t = tapas[llave], t.superficie == c.superficie, t.difuminado == difuminado, t.lienzo == lienzo {
             return t.textura
         }
-        let tramos = tramosBezier(c.superficie.pts, picos: c.superficie.picos, asas: c.superficie.asas)
+        let tramos = c.superficie.bordeRedondeado
         let f = min(1, 1920 / lienzo.x)
         let (w, h) = (max(Int(lienzo.x * f), 1), max(Int(lienzo.y * f), 1))
         guard let primero = tramos.first,
@@ -463,7 +473,7 @@ final class Motor {
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: f, y: -f)
         ctx.setFillColor(gray: 1, alpha: 1)
-        let borroso = c.difuminado * lienzo.y * f
+        let borroso = difuminado * lienzo.y * f
         if borroso >= 0.5 {
             // Para difuminar, la forma se rellena fuera del lienzo y solo cae su sombra borrosa, centrada en la orilla.
             let lejos = lienzo.x * 2
@@ -476,7 +486,7 @@ final class Motor {
         d.usage = .shaderRead
         guard let datos = ctx.data, let textura = gpu.makeTexture(descriptor: d) else { return nil }
         textura.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: datos, bytesPerRow: ctx.bytesPerRow)
-        tapas[llave] = (c.superficie, c.difuminado, lienzo, textura)
+        tapas[llave] = (c.superficie, difuminado, lienzo, textura)
         return textura
     }
 

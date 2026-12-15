@@ -25,11 +25,15 @@ struct Estilo {
     float4 acomodoS;    // de (u, v) de la superficie a s del contenido: s = x·u + y·v + z (ver matrizDeAcomodo)
     float4 acomodoT;    // y a t: t = x·u + y·v + z
     int mascara;        // 0 no es máscara, 1 en gris, 2 en color, 3 en gris invertida, 4 en color invertida
+    int recortar;       // 1: la forma con esquinas redondeadas viene en la textura 1, del tamaño del lienzo
+    float2 lienzo;      // el tamaño del lienzo en pixeles, para leer esa textura
 };
 
 struct Fragmento {
     float4 posicion [[position]];
     float2 uv;
+    // Dónde cae en el lienzo, en pixeles. Sin perspectiva: es un lugar en la pantalla, no en el contenido.
+    float2 pix [[center_no_perspective]];
 };
 
 vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
@@ -42,6 +46,7 @@ vertex Fragmento vertice(const device Vertice *vertices [[buffer(0)]],
     Fragmento f;
     f.posicion = float4(ndc * p.w, 0.0, p.w);
     f.uv = float2(p.u, p.v);
+    f.pix = float2(p.x, p.y);
     return f;
 }
 
@@ -97,13 +102,19 @@ static float4 listo(float3 color, float a, constant Estilo &e) {
     return float4(c * a, a);
 }
 
-static float4 premultiplicado(float3 color, float2 uv, constant Estilo &e) {
-    return listo(color, orilla(uv, e) * e.opacidad, e);
+// Cuánto queda dentro de la orilla redondeada (1 si la superficie no se redondea).
+static float dentroDeLaForma(Fragmento f, constant Estilo &e, texture2d<float> forma, sampler muestreo) {
+    return e.recortar != 0 ? forma.sample(muestreo, f.pix / e.lienzo).r : 1.0;
+}
+
+static float4 premultiplicado(float3 color, Fragmento f, constant Estilo &e, texture2d<float> forma, sampler muestreo) {
+    return listo(color, orilla(f.uv, e) * e.opacidad * dentroDeLaForma(f, e, forma, muestreo), e);
 }
 
 fragment float4 conTextura(Fragmento f [[stage_in]],
                            constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
+                           texture2d<float> forma [[texture(1)]],
                            sampler muestreo [[sampler(0)]]) {
     // Primero cómo entra el contenido en la superficie (llenar, caber, zoom, corrido, girado), luego el recorte.
     float3 uv1 = float3(f.uv, 1.0);
@@ -113,7 +124,8 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
     float2 st = e.recorte.xy + ac * e.recorte.zw;
     // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
     float4 c = textura.sample(muestreo, st);
-    return listo(c.rgb, orilla(f.uv, e) * e.opacidad * saturate(c.a) * dentro.x * dentro.y, e);
+    return listo(c.rgb, orilla(f.uv, e) * e.opacidad * saturate(c.a) * dentro.x * dentro.y
+                 * dentroDeLaForma(f, e, forma, muestreo), e);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.
@@ -125,13 +137,15 @@ fragment float4 tapa(Fragmento f [[stage_in]],
     return float4(0.0, 0.0, 0.0, (e.forma == 4 ? 1.0 - a : a) * e.opacidad);
 }
 
-fragment float4 blanco(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
-    return premultiplicado(float3(1.0), f.uv, e);
+fragment float4 blanco(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]],
+                       texture2d<float> forma [[texture(1)]], sampler muestreo [[sampler(0)]]) {
+    return premultiplicado(float3(1.0), f, e, forma, muestreo);
 }
 
 // Rejilla de 8×8 sobre la superficie, borde grueso y una flecha arriba: sirve para alinear las esquinas
 // con la pieza real y ver si la perspectiva está bien (las líneas deben quedar rectas sobre la pieza).
-fragment float4 alineacion(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
+fragment float4 alineacion(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]],
+                           texture2d<float> forma [[texture(1)]], sampler muestreo [[sampler(0)]]) {
     float2 celdas = f.uv * 8.0;
     float2 ancho = fwidth(celdas);
     float2 d = abs(fract(celdas + 0.5) - 0.5) / ancho;
@@ -148,7 +162,7 @@ fragment float4 alineacion(Fragmento f [[stage_in]], constant Estilo &e [[buffer
     float3 color = float3(0.04);
     color = mix(color, float3(0.659, 0.827, 0.0), linea * 0.85);
     color = mix(color, float3(1.0), max(borde, arriba));
-    return premultiplicado(color, f.uv, e);
+    return premultiplicado(color, f, e, forma, muestreo);
 }
 
 // MARK: Generadores: contenido que se dibuja solo. Dependen de la posición en la superficie y del tiempo.
@@ -168,7 +182,8 @@ static float ruidoSuave(float2 p) {
     return mix(mix(azar(i), azar(i + float2(1, 0)), u.x), mix(azar(i + float2(0, 1)), azar(i + 1.0), u.x), u.y);
 }
 
-fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
+fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]],
+                          texture2d<float> forma [[texture(1)]], sampler muestreo [[sampler(0)]]) {
     float2 uv = f.uv;
     float t = e.tiempo;
     float3 color = float3(0.0);
@@ -204,7 +219,7 @@ fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(
         color = float3(0.5 - 0.5 * cos(t * 1.5708));
         break;
     }
-    return premultiplicado(color, uv, e);
+    return premultiplicado(color, f, e, forma, muestreo);
 }
 
 // MARK: Transiciones entre escenas

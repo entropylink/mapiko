@@ -419,6 +419,15 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   fantasma. Los efectos, el color y el tono se aplican antes, así que la máscara también se mueve con la música.
   Es una mezcla más (multiplica lo de abajo), así que entra en los cues; la cuenta está en MapikoCore
   (`pasoDeMascara`) y en Render.metal.
+- **Turn into a Mask / Turn into a Surface.** En Surfaces, en la forma de la elegida: un cuadro, triángulo,
+  círculo o línea pasa a máscara con la misma orilla (esquinas, puntos agregados y asas; el círculo, con ocho
+  puntos que lo calcan), y una máscara pasa a figura (de tres puntos, triángulo; de más, cuadro con sus cuatro
+  esquinas en las orillas y los demás como puntos agregados). El contenido se queda guardado: al regresarla,
+  vuelve con su shader o video. Un nombre de fábrica cambia ("Quad 3" a "Mask 3"); uno puesto a mano no.
+- **Round Corners.** Cuadros, triángulos y máscaras: de 0 a 1, cada esquina dura se vuelve un arco que llega
+  hasta la mitad del más corto de sus dos lados (en 1, un cuadro queda en píldora). Las esquinas de una figura
+  no se mueven (dan la perspectiva): la orilla redondeada se dibuja en una textura del lienzo y recorta el
+  contenido. Con malla de ajuste no se puede. La cuenta está en MapikoCore (Redondeo.swift), probada en Windows.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
 
