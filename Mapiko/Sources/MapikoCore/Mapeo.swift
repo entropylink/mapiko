@@ -21,6 +21,34 @@ public enum Generador: String, Equatable, Hashable, Sendable, Codable, CaseItera
     case ondas, franjas, arcoiris, ruido, anillos, respiracion
 }
 
+/// Heat Saver: el shader de una superficie (y sus efectos) se dibuja más chico y menos veces por segundo; MetalFX
+/// lo agranda y la proyección sigue a su frecuencia. El trabajo es escala² · cuadros / 60: Light 1/8, Strong 1/27,
+/// Max 1/64 del de siempre.
+public enum Ahorro: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
+    case ligero, fuerte, maximo
+
+    /// A qué fracción del tamaño (por lado) se dibuja.
+    public var escala: Double {
+        switch self {
+        case .ligero: 1.0 / 2
+        case .fuerte: 1.0 / 3
+        case .maximo: 1.0 / 4
+        }
+    }
+
+    /// Cuántas veces por segundo se dibuja, a lo más.
+    public var cuadros: Int {
+        switch self {
+        case .ligero: 30
+        case .fuerte: 20
+        case .maximo: 15
+        }
+    }
+
+    /// Qué fracción del trabajo de siempre (tamaño completo a 60 cuadros) queda.
+    public var trabajo: Double { escala * escala * Double(cuadros) / 60 }
+}
+
 /// Cómo se junta una superficie con lo que tiene abajo.
 public enum Mezcla: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
     /// Tapa lo de abajo.
@@ -85,6 +113,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var acomodo: Acomodo?
     /// Playlist, qué pasa al acabar y velocidad del video; `nil` es en loop a velocidad normal.
     public var video: AjustesDeVideo?
+    /// Cuánto se aligera el shader de la superficie y sus efectos, para que el iPad no se caliente; `nil` es nada.
+    public var ahorro: Ahorro?
 
     public init(id: Int, nombre: String, superficie: Superficie, contenido: Contenido = .alineacion) {
         (self.id, self.nombre, self.superficie, self.contenido) = (id, nombre, superficie, contenido)
@@ -120,6 +150,7 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         colorDeTinte = try c.decodeIfPresent([Double].self, forKey: .colorDeTinte) ?? [1, 0.2, 0.6]
         acomodo = try c.decodeIfPresent(Acomodo.self, forKey: .acomodo)
         video = try c.decodeIfPresent(AjustesDeVideo.self, forKey: .video)
+        ahorro = try c.decodeIfPresent(Ahorro.self, forKey: .ahorro)
     }
 }
 
@@ -614,6 +645,12 @@ public struct Historial<Estado: Equatable & Sendable>: Sendable {
 
     public var puedeDeshacer: Bool { !pasado.isEmpty }
     public var puedeRehacer: Bool { !futuro.isEmpty }
+
+    /// Cambia todo lo guardado, por ejemplo al renombrar un archivo: deshacer no debe regresar al nombre viejo.
+    public mutating func cambiarTodos(_ f: (Estado) -> Estado) {
+        pasado = pasado.map(f)
+        futuro = futuro.map(f)
+    }
 
     /// Guarda cómo estaba todo antes de un cambio. Un cambio nuevo borra lo que se podía rehacer.
     public mutating func registrar(_ antes: Estado) {

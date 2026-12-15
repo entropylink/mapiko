@@ -264,6 +264,27 @@ final class Pinturas {
         return n
     }
 
+    /// Le cambia el nombre a una pintura y en todo lo que la usa. Devuelve por qué no se pudo.
+    func renombrar(_ viejo: String, a nuevo: String) -> String? {
+        guard let limpio = Proyecto.nombreLimpio(nuevo) else { return "That name can't be used." }
+        guard limpio != viejo else { return nil }
+        let mismo = limpio.lowercased() == viejo.lowercased()
+        if !mismo, nombres.contains(where: { $0.lowercased() == limpio.lowercased() }) {
+            return "There's already a painting called \(limpio)."
+        }
+        let (de, a) = (url(viejo), url(limpio))
+        cargadas[limpio] = cargadas[viejo]
+        cargadas[viejo] = nil
+        renders[viejo] = nil
+        versiones[limpio, default: 0] += 1
+        nombres = (nombres.filter { $0 != viejo } + [limpio]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Miniaturas.compartido.olvidar(de)
+        // En la fila de escritura: lo que falte de guardar con el nombre viejo se escribe antes de mover el archivo.
+        enFila { _ = Proyecto.mover(de, a: a) }
+        Proyecto.compartido.cambiarReferencias(de: viejo, a: limpio, favorito: ("pintura:" + viejo, "pintura:" + limpio))
+        return nil
+    }
+
     func borrar(_ n: String) {
         let u = url(n)
         cargadas[n] = nil

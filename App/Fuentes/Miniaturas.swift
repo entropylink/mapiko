@@ -199,8 +199,9 @@ final class Miniaturas {
 }
 
 /// Elegir viendo: los videos e imágenes del show, los shaders del proyecto, los ejemplos de Mapiko y los
-/// Materials de MadMapper, en tarjetas con su miniatura; los favoritos hasta arriba. Con `efecto`, solo los que
-/// van encima de otro contenido, más "Quitar este efecto".
+/// Materials de MadMapper, en tarjetas con su miniatura, en pestañas (Shaders, Videos, Images, Paintings) y con
+/// búsqueda; los favoritos de cada pestaña hasta arriba. Con `efecto`, solo los shaders que van encima de otro
+/// contenido, más "Quitar este efecto".
 /// Va en la columna de la derecha, junto a la vista previa: se queda abierta para probar uno tras otro.
 struct GaleriaDeShaders: View {
     let efecto: Bool
@@ -211,6 +212,12 @@ struct GaleriaDeShaders: View {
     /// Lo que encontró "Delete Duplicates", para confirmar antes de borrar; vacío si no hubo.
     @State private var duplicados: [Duplicado]?
     @State private var buscando = false
+    /// La pestaña que se escogió; antes de escoger, la del contenido de la superficie.
+    @State private var pestanaEscogida: Pestana?
+    @State private var texto = ""
+    @State private var porRenombrar: Tarjeta?
+    @State private var nombreNuevo = ""
+    @State private var errorAlRenombrar: String?
     private let proyecto = Proyecto.compartido
     private let miniaturas = Miniaturas.compartido
 
@@ -221,7 +228,22 @@ struct GaleriaDeShaders: View {
         case ninguno
     }
 
-    /// Qué se borra al borrar una tarjeta. Los que trae la app no se borran.
+    private enum Pestana: String, CaseIterable {
+        case shaders = "Shaders", videos = "Videos", imagenes = "Images", pinturas = "Paintings"
+    }
+
+    private var pestana: Pestana {
+        if efecto { return .shaders }
+        if let p = pestanaEscogida { return p }
+        switch proyecto.elegida?.contenido {
+        case .video: return .videos
+        case .imagen: return .imagenes
+        case .pintura: return .pinturas
+        default: return .shaders
+        }
+    }
+
+    /// Qué se borra o se renombra en una tarjeta. Los que trae la app se quedan como están.
     private enum Borrable {
         case deBiblioteca(ShaderIncluido)
         case shaderDelShow(String)
@@ -237,6 +259,7 @@ struct GaleriaDeShaders: View {
         /// Con qué se guarda entre los favoritos.
         let favorito: String
         var borrable: Borrable?
+        var pestana = Pestana.shaders
     }
 
     private var secciones: [(titulo: String, tarjetas: [Tarjeta])] {
@@ -244,16 +267,18 @@ struct GaleriaDeShaders: View {
         let actual = proyecto.elegida?.contenido
         let medios: [Tarjeta] = efecto ? [] : proyecto.medios.compactMap { m in
             let n: String
+            let p: Pestana
             switch m {
-            case .video(let x), .imagen(let x): n = x
+            case .video(let x): (n, p) = (x, .videos)
+            case .imagen(let x): (n, p) = (x, .imagenes)
             default: return nil
             }
             return Tarjeta(id: carpeta.appending(path: n), nombre: n, eleccion: .medio(m), actual: m == actual,
-                           favorito: "medio:" + n, borrable: .medio(n))
+                           favorito: "medio:" + n, borrable: .medio(n), pestana: p)
         }
         let pinturas: [Tarjeta] = efecto ? [] : Pinturas.compartido.nombres.map { n in
             Tarjeta(id: Pinturas.compartido.url(n), nombre: n, eleccion: .medio(.pintura(n)), actual: actual == .pintura(n),
-                    favorito: "pintura:" + n, borrable: .pintura(n))
+                    favorito: "pintura:" + n, borrable: .pintura(n), pestana: .pinturas)
         }
         let propios = proyecto.shaders.filter { $0.efecto == efecto }.map { s in
             Tarjeta(id: carpeta.appending(path: s.ruta), nombre: s.nombre, eleccion: .delProyecto(s.ruta),
@@ -267,12 +292,20 @@ struct GaleriaDeShaders: View {
             Tarjeta(id: $0.fs, nombre: $0.nombre, eleccion: .incluido($0), actual: false, favorito: "shader:" + $0.nombre,
                     borrable: .deBiblioteca($0))
         }
-        let resto: [(titulo: String, tarjetas: [Tarjeta])] = [("Paintings", pinturas),
-                     ("Videos & Images", medios),
+        let todas: [(titulo: String, tarjetas: [Tarjeta])] = [("Paintings", pinturas),
+                     ("Videos", medios.filter { $0.pestana == .videos }),
+                     ("Images", medios.filter { $0.pestana == .imagenes }),
                      ("Shaders in This Show", propios),
                      ("My Shaders", guardados),
                      ("Mapiko Examples", tarjetas(incluidos.filter { $0.carpeta == nil })),
                      ("MadMapper Materials", tarjetas(incluidos.filter { $0.carpeta != nil }))]
+        let busqueda = texto.trimmingCharacters(in: .whitespaces)
+        let resto = todas.map { s in
+            (titulo: s.titulo, tarjetas: s.tarjetas.filter { t in
+                t.pestana == pestana
+                    && (busqueda.isEmpty || t.nombre.range(of: busqueda, options: [.caseInsensitive, .diacriticInsensitive]) != nil)
+            })
+        }
         // El mismo shader puede estar en el show, en My Shaders y entre los ejemplos: sale una vez.
         var vistos = Set<String>()
         let favoritas = resto.flatMap { $0.tarjetas }.filter { proyecto.favoritos.contains($0.favorito) && vistos.insert($0.favorito).inserted }
@@ -300,8 +333,46 @@ struct GaleriaDeShaders: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 52)
+            VStack(spacing: 10) {
+                if !efecto {
+                    Picker("Show", selection: Binding(get: { pestana }, set: { pestanaEscogida = $0 })) {
+                        ForEach(Pestana.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Marca.tenue)
+                    TextField("Search \(pestana.rawValue)", text: $texto)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                    if !texto.isEmpty {
+                        Button { texto = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Marca.tenue)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear Search")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(Marca.fila, in: .rect(cornerRadius: 10))
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
             Divider()
             ScrollView {
+                if secciones.isEmpty {
+                    if texto.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ContentUnavailableView("No \(pestana.rawValue) Yet", systemImage: "photo.on.rectangle",
+                                               description: Text(pestana == .pinturas
+                                                                 ? "Choose Paint on a surface to make one."
+                                                                 : "Add them from Photos or Files."))
+                            .padding(.top, 40)
+                    } else {
+                        ContentUnavailableView.search(text: texto).padding(.top, 40)
+                    }
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 16) {
                     if efecto, proyecto.efectoEnGaleria != nil {
                         Button {
@@ -329,13 +400,25 @@ struct GaleriaDeShaders: View {
                     }
                 }
                 .padding(16)
-                Text("Tap the star to add one to Favorites, at the top. Touch and hold to delete your own videos, images and shaders (the ones that come with Mapiko stay). Shaders you add from Files stay in My Shaders for every show; they're also in Files > On My iPad > Mapiko > Shaders.")
+                Text("Tap the star to add one to Favorites, at the top. Touch and hold to rename or delete your own videos, images, paintings and shaders (the ones that come with Mapiko stay). Shaders you add from Files stay in My Shaders for every show; they're also in Files > On My iPad > Mapiko > Shaders.")
                     .font(.footnote)
                     .foregroundStyle(Marca.tenue)
                     .padding([.horizontal, .bottom], 16)
             }
         }
         .background(Marca.fondo)
+        .alert("Rename \(porRenombrar?.nombre ?? "")", isPresented: Binding(get: { porRenombrar != nil }, set: { if !$0 { porRenombrar = nil } })) {
+            TextField("Name", text: $nombreNuevo)
+            Button("Rename") { renombrar() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Surfaces, scenes and cues that use it keep using it with the new name.")
+        }
+        .alert("Couldn't Rename", isPresented: Binding(get: { errorAlRenombrar != nil }, set: { if !$0 { errorAlRenombrar = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(errorAlRenombrar ?? "")
+        }
         .alert(duplicados?.isEmpty == true ? "No Duplicates" : "Delete \(duplicados?.count ?? 0) Duplicates?",
                isPresented: Binding(get: { duplicados != nil }, set: { if !$0 { duplicados = nil } })) {
             if let d = duplicados, !d.isEmpty {
@@ -372,6 +455,19 @@ struct GaleriaDeShaders: View {
             case .pintura: Text("Surfaces in this show that use it go dark.")
             }
         }
+    }
+
+    private func renombrar() {
+        guard let t = porRenombrar, let b = t.borrable else { return }
+        let error: String? = switch b {
+        case .deBiblioteca(let s): proyecto.renombrarEnBiblioteca(s, a: nombreNuevo)
+        case .shaderDelShow(let r): proyecto.renombrarShaderDelProyecto(r, a: nombreNuevo)
+        case .medio(let n): proyecto.renombrarMedio(n, a: nombreNuevo)
+        case .pintura(let n): Pinturas.compartido.renombrar(n, a: nombreNuevo)
+        }
+        porRenombrar = nil
+        // Después de que se cierre la primera alerta, o la segunda no sale.
+        if let error { Task { try? await Task.sleep(for: .milliseconds(400)); errorAlRenombrar = error } }
     }
 
     private func textoDeBorrar(_ b: Borrable) -> String {
@@ -437,6 +533,11 @@ struct GaleriaDeShaders: View {
                 proyecto.alternarFavorito(t.favorito)
             }
             if let b = t.borrable {
+                Button("Rename", systemImage: "pencil") {
+                    // Un video o una imagen se queda con su extensión: se escribe solo el nombre.
+                    if case .medio = b { nombreNuevo = (t.nombre as NSString).deletingPathExtension } else { nombreNuevo = t.nombre }
+                    porRenombrar = t
+                }
                 Button(textoDeBorrar(b), systemImage: "trash", role: .destructive) { porBorrar = t }
             }
         }

@@ -814,7 +814,26 @@ struct PanelDelIPad: View {
                     }
                 }
             }
+            // Un shader pesado (los 3D) calienta el iPad: se dibuja más chico y a menos cuadros, y MetalFX lo agranda.
+            if Self.esShader(c.contenido) || !c.efectos.isEmpty {
+                Menu {
+                    Button("Off") { proyecto.cambiarElegidas { $0.ahorro = nil } }
+                    ForEach(Ahorro.allCases, id: \.self) { a in
+                        Button("\(a.nombre) (\(a.detalle))") { proyecto.cambiarElegidas { $0.ahorro = a } }
+                    }
+                } label: {
+                    Opcion("Heat Saver", value: c.ahorro.map { "\($0.nombre) · \($0.detalle)" } ?? "Off")
+                }
+                Text("Draws this surface's shader and effects smaller and less often, then scales them up: Max is about 1/64 of the work. Best for heavy 3D shaders. Cool Mode (the snowflake at the top) slows down everything at once.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    private static func esShader(_ c: Contenido) -> Bool {
+        if case .shader = c { return true }
+        return false
     }
 
     /// Una base de un toque: de uno a tres efectos al azar, en lugar de los que había, cada uno con sus sliders

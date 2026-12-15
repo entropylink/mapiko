@@ -378,8 +378,13 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   y Changes With: Kick, Snare, Hats, Bass, Melody o Level giran el tono hasta How Far It Turns. Las entradas de
   color de un shader también tienen el menú de audio: la señal les gira el tono hasta el color opuesto.
 - **Galería.** Gallery (en Content) y Add Effect abren la galería en la columna de la derecha, sin tapar la vista
-  previa. Se queda abierta para probar uno tras otro; Done la cierra. La de contenido trae también los videos e
-  imágenes importados al show (Videos & Images), con un cuadro de miniatura.
+  previa. Se queda abierta para probar uno tras otro; Done la cierra. La de contenido va en pestañas: Shaders,
+  Videos, Images y Paintings (abre en la del contenido de la superficie). Search filtra la pestaña por nombre,
+  sin importar mayúsculas ni acentos. Cada pestaña trae sus favoritos hasta arriba.
+- **Rename.** Dejar presionada una tarjeta propia (video, imagen, pintura, shader del show o de My Shaders) >
+  Rename. El archivo cambia de nombre y también todo lo que lo usa: superficies, escenas, cues, playlists, audio
+  de la timeline, favoritos y lo que se puede deshacer. Un video o una imagen conserva su extensión. Ver
+  `renombrarArchivo` en MapikoCore.
 - **Favoritos.** La estrella de cada tarjeta (o dejarla presionada > Add to Favorites) la pone en Favorites, hasta
   arriba de la galería. Valen para cualquier show: un shader se guarda por nombre y un video o una imagen por su
   archivo.
@@ -466,6 +471,9 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
 
 - **Cool Mode** (copo de nieve, arriba a la derecha): todo sale a 30 cuadros por segundo y los shaders pueden
   ocupar 35 % de la GPU en vez de 60 %. Se queda prendido entre sesiones. Ver `Vigilante.modoFrio`.
+- **Heat Saver** (en Content, para una superficie con shader o con efectos): Light dibuja el shader a ½ del
+  tamaño y 30 fps, Strong a ⅓ y 20 fps, Max a ¼ y 15 fps; MetalFX lo agranda y la proyección sigue a su
+  frecuencia. Max es más o menos 1/64 del trabajo. Para los shaders 3D pesados. Ver `Ahorro`.
 - **Preview** (ojo, arriba a la derecha, también en modo Show): apaga el contenido en la pantalla del iPad,
   incluido el monitor ON AIR. Los controles siguen funcionando y el proyector sigue igual.
 - **Límites por calor, siempre:** desde que el iPad está tibio, los shaders reciben menos GPU (80 % del

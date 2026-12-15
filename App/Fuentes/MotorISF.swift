@@ -175,10 +175,13 @@ final class MotorISF {
     /// Dibuja el shader de `ruta` en su textura y la devuelve, con la fila de abajo primero. `nil` mientras
     /// compila o si no compila. `entrada` es lo que hay abajo, para los efectos; `voltear`, si llega con la
     /// fila de arriba primero. Con dos pantallas, el segundo pedido del mismo cuadro recibe lo ya dibujado.
+    /// `intervalo`: lo menos que pasa entre un cuadro dibujado y el siguiente (Heat Saver); entre uno y otro se
+    /// reusa el último.
     func textura(_ ruta: String, clave: String, parametros: [String: [Double]], enlaces: [String: Senal] = [:],
                  respuestas: [String: Respuesta] = [:],
                  entrada: (textura: any MTLTexture, voltear: Bool)?,
-                 tamano: (Int, Int), revision: Int, hora: CFTimeInterval, comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
+                 tamano: (Int, Int), intervalo: Double = 0, revision: Int, hora: CFTimeInterval,
+                 comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
         guard case .success(let isf) = encabezado(ruta, revision: revision) else { return nil }
         var valores = valoresPorDefecto(isf.entradas).merging(parametros) { _, nuevo in nuevo }
         if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
@@ -196,7 +199,7 @@ final class MotorISF {
             estados[clave] = e
         }
         // Lo ya dibujado se reusa en el mismo cuadro (otra pantalla) o, si la GPU no alcanza, en uno sí y uno no.
-        if let r = e.resultado, hora < e.ultima + Vigilante.compartido.intervaloDeShaders, hora > e.ultima - 1 { return r }
+        if let r = e.resultado, hora < e.ultima + max(Vigilante.compartido.intervaloDeShaders, intervalo), hora > e.ultima - 1 { return r }
         let dt = e.ultima < 0 ? 0 : max(0, hora - e.ultima)
         e.ultima = hora
         // Cada deslizador con respuesta va hacia su valor (mano más audio) a su paso, en vez de saltar.

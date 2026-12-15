@@ -91,6 +91,26 @@ extension URL {
     }
 }
 
+extension Ahorro {
+    var nombre: String {
+        switch self {
+        case .ligero: "Light"
+        case .fuerte: "Strong"
+        case .maximo: "Max"
+        }
+    }
+
+    /// Lo que hace, para el menú: "½ size · 30 fps".
+    var detalle: String {
+        let tamano = switch self {
+        case .ligero: "½"
+        case .fuerte: "⅓"
+        case .maximo: "¼"
+        }
+        return "\(tamano) size · \(cuadros) fps"
+    }
+}
+
 extension Mezcla {
     var nombre: String {
         switch self {
@@ -1376,6 +1396,103 @@ final class Proyecto {
         Miniaturas.compartido.olvidar(url)
         revision += 1
         leerMedios()
+    }
+
+    // MARK: Renombrar
+
+    /// Renombra un video, una imagen o un audio del show. `nuevo` va sin extensión: se queda la del archivo.
+    /// Devuelve por qué no se pudo, para enseñarlo.
+    func renombrarMedio(_ viejo: String, a nuevo: String) -> String? {
+        let ext = (viejo as NSString).pathExtension
+        guard let limpio = Self.nombreLimpio(nuevo) else { return "That name can't be used." }
+        let final = ext.isEmpty ? limpio : "\(limpio).\(ext)"
+        guard final != viejo else { return nil }
+        let carpeta = Self.carpetaDeMedios
+        if let error = Self.mover(carpeta.appending(path: viejo), a: carpeta.appending(path: final)) { return error }
+        Miniaturas.compartido.olvidar(carpeta.appending(path: viejo))
+        cambiarReferencias(de: viejo, a: final, favorito: ("medio:" + viejo, "medio:" + final))
+        leerMedios()
+        return nil
+    }
+
+    /// Renombra el .fs de un shader del show; su carpeta se queda.
+    func renombrarShaderDelProyecto(_ ruta: String, a nuevo: String) -> String? {
+        guard let limpio = Self.nombreLimpio(nuevo) else { return "That name can't be used." }
+        let carpetaDelShader = (ruta as NSString).deletingLastPathComponent
+        let nuevaRuta = carpetaDelShader.isEmpty ? limpio + ".fs" : carpetaDelShader + "/" + limpio + ".fs"
+        guard nuevaRuta != ruta else { return nil }
+        let carpeta = Self.carpetaDeMedios
+        if let error = Self.mover(carpeta.appending(path: ruta), a: carpeta.appending(path: nuevaRuta)) { return error }
+        Miniaturas.compartido.olvidar(carpeta.appending(path: ruta))
+        cambiarReferencias(de: ruta, a: nuevaRuta, favorito: ("shader:" + nombreDeShader(ruta), "shader:" + limpio))
+        leerMedios()
+        return nil
+    }
+
+    /// Renombra un shader de My Shaders: su nombre es el de su carpeta. Los shows que ya lo usan tienen su propia
+    /// copia: no cambian.
+    func renombrarEnBiblioteca(_ s: ShaderIncluido, a nuevo: String) -> String? {
+        guard let carpeta = s.carpeta else { return nil }
+        guard let limpio = Self.nombreLimpio(nuevo) else { return "That name can't be used." }
+        guard limpio != s.nombre else { return nil }
+        let destino = carpeta.deletingLastPathComponent().appending(path: limpio, directoryHint: .isDirectory)
+        if let error = Self.mover(carpeta, a: destino) { return error }
+        // El .fs que se llamaba como la carpeta se llama como la nueva, para que se siga escogiendo ese.
+        if s.fs.deletingPathExtension().lastPathComponent.lowercased() == s.nombre.lowercased() {
+            _ = Self.mover(destino.appending(path: s.fs.lastPathComponent), a: destino.appending(path: limpio + ".fs"))
+        }
+        Miniaturas.compartido.olvidar(s.fs)
+        cambiarFavorito("shader:" + s.nombre, "shader:" + limpio)
+        Bitacora.compartido.anotar("Renamed in My Shaders: \(s.nombre) → \(limpio).")
+        leerBiblioteca()
+        return nil
+    }
+
+    /// Cambia el nombre de un archivo en todo lo que lo nombra: la escena que se edita, las demás, los cues, las
+    /// playlists, la timeline y lo que se puede deshacer. Lo usan también las pinturas.
+    func cambiarReferencias(de viejo: String, a nuevo: String, favorito: (String, String)) {
+        escenas.guardar(mapeo, en: escenas.editada)
+        mapeo = renombrarArchivo(mapeo, de: viejo, a: nuevo)
+        escenas = renombrarArchivo(escenas, de: viejo, a: nuevo)
+        historial.cambiarTodos { renombrarArchivo($0, de: viejo, a: nuevo) }
+        cambiarShow { $0 = renombrarArchivo($0, de: viejo, a: nuevo) }
+        cambiarFavorito(favorito.0, favorito.1)
+        guardar()
+        Bitacora.compartido.anotar("Renamed: \(viejo) → \(nuevo).")
+    }
+
+    private func cambiarFavorito(_ viejo: String, _ nuevo: String) {
+        guard favoritos.remove(viejo) != nil else { return }
+        favoritos.insert(nuevo)
+        UserDefaults.standard.set(favoritos.sorted(), forKey: "favoritos")
+    }
+
+    /// El nombre sin espacios de más, o `nil` si no sirve para un archivo.
+    static func nombreLimpio(_ n: String) -> String? {
+        let limpio = n.trimmingCharacters(in: .whitespacesAndNewlines)
+        return nombreDeArchivoValido(limpio) ? limpio : nil
+    }
+
+    /// Mueve un archivo a otro nombre. Si solo cambian mayúsculas (el iPad no distingue), pasa por un nombre
+    /// temporal. Devuelve por qué no se pudo.
+    nonisolated static func mover(_ de: URL, a: URL) -> String? {
+        let fm = FileManager.default
+        let soloMayusculas = de.path(percentEncoded: false).lowercased() == a.path(percentEncoded: false).lowercased()
+        if !soloMayusculas, fm.fileExists(atPath: a.path(percentEncoded: false)) {
+            return "There's already one called \(a.lastPathComponent)."
+        }
+        do {
+            if soloMayusculas {
+                let temporal = de.deletingLastPathComponent().appending(path: ".renombrando-\(UUID().uuidString)")
+                try fm.moveItem(at: de, to: temporal)
+                try fm.moveItem(at: temporal, to: a)
+            } else {
+                try fm.moveItem(at: de, to: a)
+            }
+            return nil
+        } catch {
+            return "Couldn't rename it: \(error.localizedDescription)"
+        }
     }
 
     // MARK: Duplicados

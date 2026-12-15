@@ -329,9 +329,13 @@ final class Motor {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         let vigilante = Vigilante.compartido
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
-            // Del tamaño completo de la superficie; si la GPU no alcanza, más chico y MetalFX lo agranda.
+            // Del tamaño completo de la superficie; si la GPU no alcanza o la superficie tiene Heat Saver, más chico
+            // y MetalFX lo agranda. Con Heat Saver, además, se dibuja a menos cuadros por segundo.
             let completo = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica)
-            let tamano = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica * vigilante.escalaPorCarga)
+            let tamano = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica * vigilante.escalaPorCarga
+                                                                  * (c.ahorro?.escala ?? 1))
+            // Un poco menos que el intervalo exacto, para no saltarse un cuadro de más por lo que varía la hora.
+            let intervalo = c.ahorro.map { 1 / Double($0.cuadros) - 0.004 } ?? 0
             var t: (textura: any MTLTexture, deAbajo: Bool)?
             switch c.contenido {
             case .imagen(let nombre):
@@ -343,7 +347,7 @@ final class Motor {
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, tamano: tamano) {
                     isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
-                                revision: revision, hora: hora, comandos: $0)
+                                intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
                 }.map { ($0, true) }
             case .pintura(let nombre):
                 // Lo que se está pintando, al momento; se pinta en segundo plano y llega con un cuadro de atraso.
@@ -363,7 +367,7 @@ final class Motor {
                     if let f = medido(e.ruta, tamano: tamano, {
                         isf.textura(e.ruta, clave: clave, parametros: a.parametros, enlaces: a.enlaces, respuestas: a.respuestas,
                                     entrada: (entrada.textura, !entrada.deAbajo), tamano: tamano,
-                                    revision: revision, hora: hora, comandos: $0)
+                                    intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
                     }) {
                         base = (f, true)
                     }
