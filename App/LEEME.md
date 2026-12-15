@@ -380,7 +380,9 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
 - **Galería.** Gallery (en Content) y Add Effect abren la galería en la columna de la derecha, sin tapar la vista
   previa. Se queda abierta para probar uno tras otro; Done la cierra. La de contenido va en pestañas: Shaders,
   Videos, Images y Paintings (abre en la del contenido de la superficie). Search filtra la pestaña por nombre,
-  sin importar mayúsculas ni acentos. Cada pestaña trae sus favoritos hasta arriba.
+  sin importar mayúsculas ni acentos. Cada pestaña trae sus favoritos hasta arriba. Abajo de la búsqueda, un
+  botón por sección (Favorites, Shaders in This Show, My Shaders…) lleva a donde empieza; el de la sección que se
+  ve va marcado. A la derecha, una barra que se toca y se arrastra para ir rápido a cualquier parte de la lista.
 - **Rename.** Dejar presionada una tarjeta propia (video, imagen, pintura, shader del show o de My Shaders) >
   Rename. El archivo cambia de nombre y también todo lo que lo usa: superficies, escenas, cues, playlists, audio
   de la timeline, favoritos y lo que se puede deshacer. Un video o una imagen conserva su extensión. Ver

@@ -218,6 +218,7 @@ struct GaleriaDeShaders: View {
     @State private var porRenombrar: Tarjeta?
     @State private var nombreNuevo = ""
     @State private var errorAlRenombrar: String?
+    @State private var desplazamiento = Desplazamiento()
     private let proyecto = Proyecto.compartido
     private let miniaturas = Miniaturas.compartido
 
@@ -357,6 +358,7 @@ struct GaleriaDeShaders: View {
                 .padding(.horizontal, 10)
                 .frame(height: 36)
                 .background(Marca.fila, in: .rect(cornerRadius: 10))
+                SaltosDeSeccion(titulos: secciones.map(\.titulo), desplazamiento: desplazamiento)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
@@ -373,38 +375,39 @@ struct GaleriaDeShaders: View {
                         ContentUnavailableView.search(text: texto).padding(.top, 40)
                     }
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 16) {
+                // Una cuadrícula por sección, cada una con su id: los botones de arriba saltan a donde empieza.
+                LazyVStack(alignment: .leading, spacing: 20) {
                     if efecto, proyecto.efectoEnGaleria != nil {
-                        Button {
-                            alElegir(.ninguno)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                RoundedRectangle(cornerRadius: 10).fill(Marca.fila)
-                                    .aspectRatio(16 / 9, contentMode: .fit)
-                                    .overlay(Image(systemName: "nosign").font(.title).foregroundStyle(Marca.tenue))
-                                Text("Remove This Effect").font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                            }
-                        }
-                        .buttonStyle(.plain)
+                        LazyVGrid(columns: columnas, spacing: 16) { quitarEfecto }
                     }
                     ForEach(secciones, id: \.titulo) { s in
-                        Section {
-                            ForEach(s.tarjetas) { t in tarjeta(t) }
-                        } header: {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(s.titulo)
                                 .font(.headline)
                                 .foregroundStyle(s.titulo == "Favorites" ? Color.yellow : Marca.tenue)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, 8)
+                            LazyVGrid(columns: columnas, spacing: 16) {
+                                ForEach(s.tarjetas) { t in tarjeta(t) }
+                            }
                         }
+                        .id(s.titulo)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(16)
+                // Espacio para la barra de desplazamiento: tocarla no elige una tarjeta.
+                .padding(.trailing, 14)
                 Text("Tap the star to add one to Favorites, at the top. Touch and hold to rename or delete your own videos, images, paintings and shaders (the ones that come with Mapiko stay). Shaders you add from Files stay in My Shaders for every show; they're also in Files > On My iPad > Mapiko > Shaders.")
                     .font(.footnote)
                     .foregroundStyle(Marca.tenue)
                     .padding([.horizontal, .bottom], 16)
             }
+            .scrollPosition(Binding(get: { desplazamiento.posicion }, set: { desplazamiento.posicion = $0 }))
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in desplazamiento.geometria = g }
+            .scrollIndicators(.hidden)
+            .overlay(alignment: .trailing) { BarraDeDesplazamiento(desplazamiento: desplazamiento) }
+            // Otra pestaña u otra búsqueda empieza desde arriba.
+            .onChange(of: pestana) { desplazamiento.posicion.scrollTo(edge: .top) }
+            .onChange(of: texto) { desplazamiento.posicion.scrollTo(edge: .top) }
         }
         .background(Marca.fondo)
         .alert("Rename \(porRenombrar?.nombre ?? "")", isPresented: Binding(get: { porRenombrar != nil }, set: { if !$0 { porRenombrar = nil } })) {
@@ -468,6 +471,22 @@ struct GaleriaDeShaders: View {
         porRenombrar = nil
         // Después de que se cierre la primera alerta, o la segunda no sale.
         if let error { Task { try? await Task.sleep(for: .milliseconds(400)); errorAlRenombrar = error } }
+    }
+
+    private var columnas: [GridItem] { [GridItem(.adaptive(minimum: 140), spacing: 12)] }
+
+    private var quitarEfecto: some View {
+        Button {
+            alElegir(.ninguno)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 10).fill(Marca.fila)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay(Image(systemName: "nosign").font(.title).foregroundStyle(Marca.tenue))
+                Text("Remove This Effect").font(.subheadline.weight(.medium)).foregroundStyle(.white)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func textoDeBorrar(_ b: Borrable) -> String {
@@ -542,5 +561,92 @@ struct GaleriaDeShaders: View {
             }
         }
         .onAppear { miniaturas.pedir(t.id) }
+    }
+}
+
+/// Dónde va una lista larga y qué tan larga es. En una clase aparte: al desplazarse solo se vuelve a dibujar la
+/// barra, no la galería entera.
+@Observable
+final class Desplazamiento {
+    var posicion = ScrollPosition(edge: .top)
+    var geometria: ScrollGeometry?
+}
+
+/// Una barra a la derecha que se toca y se arrastra para ir rápido a cualquier parte de una lista larga: la
+/// manija sigue al dedo y tocar la barra salta ahí. Solo sale si la lista no cabe.
+struct BarraDeDesplazamiento: View {
+    let desplazamiento: Desplazamiento
+    @State private var arrastrando = false
+
+    var body: some View {
+        GeometryReader { caja in
+            if let g = desplazamiento.geometria, g.contentSize.height > g.containerSize.height + 1 {
+                let alto = caja.size.height
+                let arriba = -g.contentInsets.top
+                let abajo = g.contentSize.height - g.containerSize.height + g.contentInsets.bottom
+                let manija = max(alto * g.containerSize.height / g.contentSize.height, 44)
+                let recorrido = max(alto - manija, 1)
+                let fraccion = min(max((g.contentOffset.y - arriba) / max(abajo - arriba, 1), 0), 1)
+                ZStack(alignment: .top) {
+                    Capsule()
+                        .fill(Color.white.opacity(arrastrando ? 0.12 : 0.05))
+                        .frame(width: arrastrando ? 10 : 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Capsule()
+                        .fill(arrastrando ? Marca.lima : Color.white.opacity(0.45))
+                        .frame(width: arrastrando ? 10 : 6, height: manija)
+                        .offset(y: fraccion * recorrido)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .frame(width: 28)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            arrastrando = true
+                            // El dedo queda a la mitad de la manija.
+                            let f = min(max((v.location.y - manija / 2) / recorrido, 0), 1)
+                            desplazamiento.posicion.scrollTo(y: arriba + f * (abajo - arriba))
+                        }
+                        .onEnded { _ in arrastrando = false }
+                )
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .animation(.easeOut(duration: 0.15), value: arrastrando)
+                .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.trailing, 2)
+    }
+}
+
+/// Los nombres de las secciones de la galería en una fila: tocar uno lleva a donde empieza esa sección. El de la
+/// sección que se está viendo va marcado. Con una sola sección no sale.
+struct SaltosDeSeccion: View {
+    let titulos: [String]
+    let desplazamiento: Desplazamiento
+
+    var body: some View {
+        if titulos.count > 1 {
+            let actual = desplazamiento.posicion.viewID(type: String.self)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(titulos, id: \.self) { t in
+                        Button {
+                            withAnimation(.easeOut(duration: 0.25)) { desplazamiento.posicion.scrollTo(id: t, anchor: .top) }
+                        } label: {
+                            Text(t)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(t == actual ? Marca.fondo : (t == "Favorites" ? Color.yellow : Color.white))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 32)
+                                .background(t == actual ? Marca.lima : Marca.fila, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
     }
 }
