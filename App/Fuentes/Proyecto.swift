@@ -546,7 +546,7 @@ final class Proyecto {
     }
 
     /// Copia el archivo elegido a Documentos/medios y lo pone como contenido de la superficie elegida.
-    func importar(_ url: URL) throws {
+    func importar(_ url: URL, poner: Bool = true) throws {
         let acceso = url.startAccessingSecurityScopedResource()
         defer { if acceso { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
@@ -562,7 +562,7 @@ final class Proyecto {
         // Un audio no es contenido de una superficie: va a las pistas de audio de la timeline.
         guard !Self.esAudio(destino.lastPathComponent) else { return }
         let contenido = Self.contenido(de: destino.lastPathComponent)
-        if let id = seleccion?.id {
+        if poner, let id = seleccion?.id {
             cambiar { m in
                 if let i = m.indice(id) { m.capas[i].contenido = contenido }
             }
@@ -818,60 +818,151 @@ final class Proyecto {
         return salida
     }
 
+    /// Lo que llega de Archivos o de un .zip, a cualquier profundidad: cada .fs es un shader y los videos e
+    /// imágenes de las carpetas sin .fs son medios. Cada shader va a My Shaders por el nombre de su .fs, en lugar
+    /// de la versión que ya hubiera; si el show ya lo usa, su copia del show también se actualiza, en el mismo
+    /// lugar, para que lo que la usaba siga apuntándole. Un video o una imagen reemplaza al del mismo nombre.
+    /// Un solo shader se pone también en la superficie elegida, como un solo video.
     func importar(_ urls: [URL]) throws {
         let fm = FileManager.default
-        var carpetas: [URL] = []
-        var archivos: [URL] = []
-        for u in urls {
-            let acceso = u.startAccessingSecurityScopedResource()
-            defer { if acceso { u.stopAccessingSecurityScopedResource() } }
-            var esCarpeta: ObjCBool = false
-            fm.fileExists(atPath: u.path(percentEncoded: false), isDirectory: &esCarpeta)
-            if esCarpeta.boolValue { carpetas.append(u) } else { archivos.append(u) }
+        let accesos = urls.map { $0.startAccessingSecurityScopedResource() }
+        defer { for (u, a) in zip(urls, accesos) where a { u.stopAccessingSecurityScopedResource() } }
+        var llegan: [String: ShaderQueLlega] = [:]
+        var medios: [URL] = []
+        let carpetas = urls.filter(Self.esCarpeta)
+        Self.recorrer(urls.filter { !Self.esCarpeta($0) }, en: nil, &llegan, &medios)
+        for c in carpetas { Self.recorrer(carpeta: c, &llegan, &medios) }
+        guard !llegan.isEmpty || !medios.isEmpty else {
+            throw Falla("There's no shader (.fs), video or image in \(urls.map(\.lastPathComponent).joined(separator: ", ")).")
         }
-        var nuevos: [String] = []
-        for c in carpetas {
-            let acceso = c.startAccessingSecurityScopedResource()
-            defer { if acceso { c.stopAccessingSecurityScopedResource() } }
-            // Una carpeta de Materials (como la que se suelta en MadMapper): sin .fs propio, pero con subcarpetas
-            // que sí traen uno. Cada subcarpeta es un shader.
-            // Van directo a My Shaders, no al show: se copian al show cuando se eligen.
-            let subcarpetas = Self.carpetaDeMateriales(c)
-            if subcarpetas.isEmpty {
-                nuevos += try copiarShader(nombre: c.lastPathComponent, archivos: [c], carpetaEntera: true)
-            } else {
-                try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
-                for sub in subcarpetas {
-                    let destino = Self.carpetaDeBiblioteca.appending(path: sub.lastPathComponent, directoryHint: .isDirectory)
-                    if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
-                    try fm.copyItem(at: sub, to: destino)
-                }
-                leerBiblioteca()
-                Bitacora.compartido.anotar("Added \(subcarpetas.count) shaders from \(c.lastPathComponent) to My Shaders.")
+        for m in medios { try importar(m, poner: medios.count == 1 && llegan.isEmpty) }
+        guard !llegan.isEmpty else { return }
+        try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
+        try fm.createDirectory(at: Self.carpetaDeShaders, withIntermediateDirectories: true)
+        var enElShow: [String] = []
+        for s in llegan.values.sorted(by: { $0.nombre < $1.nombre }) {
+            let r = try Self.instalarEnBiblioteca(s)
+            Miniaturas.compartido.olvidar(Self.carpetaDeBiblioteca.appending(path: r))
+            if let viejo = shaders.first(where: { $0.nombre.lowercased() == s.nombre.lowercased() }) {
+                let carpeta = Self.carpetaDeMedios.appending(path: (viejo.ruta as NSString).deletingLastPathComponent, directoryHint: .isDirectory)
+                try Self.copiar(s.archivos, a: carpeta)
+                let ruta = ((viejo.ruta as NSString).deletingLastPathComponent as NSString).appendingPathComponent(s.fs.lastPathComponent)
+                Miniaturas.compartido.olvidar(Self.carpetaDeMedios.appending(path: ruta))
+                enElShow.append(ruta)
+            } else if llegan.count == 1 {
+                let carpeta = Self.carpetaDeShaders.appending(path: s.nombre, directoryHint: .isDirectory)
+                if fm.fileExists(atPath: carpeta.path(percentEncoded: false)) { try fm.removeItem(at: carpeta) }
+                try Self.copiar(s.archivos, a: carpeta)
+                enElShow.append("shaders/\(s.nombre)/\(s.fs.lastPathComponent)")
             }
-        }
-        if let fs = archivos.first(where: { $0.pathExtension.lowercased() == "fs" }) {
-            nuevos += try copiarShader(nombre: fs.deletingPathExtension().lastPathComponent, archivos: archivos, carpetaEntera: false)
-        } else {
-            for a in archivos { try importar(a) }
-        }
-        guard let primero = nuevos.first else { return }
-        // Lo que llega de Archivos se queda también en la biblioteca, para cualquier show, hasta que se borre.
-        for carpeta in Set(nuevos.map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent }) {
-            guardarEnBiblioteca(carpeta)
         }
         leerBiblioteca()
         revision += 1
         leerMedios()
-        // De una carpeta con varios .fs se pone el que se llama como ella.
-        let elegido = nuevos.first { r in
-            nombreDeShader(r) == ((r as NSString).deletingLastPathComponent as NSString).lastPathComponent
-        } ?? primero
-        ponerShader(elegido)
+        let actualizados = llegan.count > 1 ? enElShow.count : 0
+        Bitacora.compartido.anotar("Imported \(llegan.count) shader\(llegan.count == 1 ? "" : "s") to My Shaders"
+                                   + (actualizados > 0 ? ", \(actualizados) updated in this show." : "."))
+        if llegan.count == 1, let r = enElShow.first { ponerShader(r) }
+    }
+
+    /// Un shader que llega: su .fs y lo que se copia con él a su carpeta.
+    private struct ShaderQueLlega {
+        let nombre: String
+        let fs: URL
+        /// El .fs y lo demás que estaba junto a él (imágenes, el .vs, subcarpetas).
+        let archivos: [URL]
+        /// Viene en una carpeta de su mismo nombre, como un Material: gana si el mismo shader llega dos veces
+        /// (el .zip de Entropy Tubos trae la versión ISF y la de MadMapper).
+        let material: Bool
+    }
+
+    private static func esCarpeta(_ u: URL) -> Bool {
+        var c: ObjCBool = false
+        return FileManager.default.fileExists(atPath: u.path(percentEncoded: false), isDirectory: &c) && c.boolValue
+    }
+
+    private static func esMedio(_ u: URL) -> Bool {
+        guard let t = UTType(filenameExtension: u.pathExtension) else { return false }
+        return t.conforms(to: .audiovisualContent) || t.conforms(to: .image)
+    }
+
+    private static func recorrer(carpeta c: URL, _ llegan: inout [String: ShaderQueLlega], _ medios: inout [URL]) {
+        let dentro = ((try? FileManager.default.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? [])
+            .filter { !$0.hasPrefix(".") }.sorted().map { c.appending(path: $0) }
+        if dentro.contains(where: { $0.pathExtension.lowercased() == "fs" && !esCarpeta($0) }) {
+            recorrer(dentro, en: c, &llegan, &medios)
+            return
+        }
+        medios += dentro.filter { !esCarpeta($0) && esMedio($0) }
+        for d in dentro where esCarpeta(d) { recorrer(carpeta: d, &llegan, &medios) }
+    }
+
+    /// Unos archivos juntos (los de una carpeta, o los elegidos en Archivos): si hay .fs, cada uno es un shader
+    /// y lo demás va con él; si no, los videos e imágenes son medios.
+    private static func recorrer(_ archivos: [URL], en carpeta: URL?, _ llegan: inout [String: ShaderQueLlega], _ medios: inout [URL]) {
+        let fs = archivos.filter { $0.pathExtension.lowercased() == "fs" && !esCarpeta($0) }
+        guard !fs.isEmpty else {
+            medios += archivos.filter { !esCarpeta($0) && esMedio($0) }
+            return
+        }
+        let resto = archivos.filter { !fs.contains($0) }
+        for f in fs {
+            let nombre = f.deletingPathExtension().lastPathComponent
+            let material = carpeta?.lastPathComponent.lowercased() == nombre.lowercased()
+            if llegan[nombre.lowercased()]?.material != true || material {
+                llegan[nombre.lowercased()] = ShaderQueLlega(nombre: nombre, fs: f, archivos: [f] + resto, material: material)
+            }
+        }
+    }
+
+    /// Copia los archivos a la carpeta (la crea si hace falta), reemplazando los que se llamen igual.
+    private static func copiar(_ archivos: [URL], a carpeta: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        for a in archivos {
+            let destino = carpeta.appending(path: a.lastPathComponent)
+            if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
+            try fm.copyItem(at: a, to: destino)
+        }
+    }
+
+    /// Pone el shader en My Shaders/<nombre>/ y quita las versiones que ya estaban con ese nombre, en cualquier
+    /// carpeta (de una carpeta con otros shaders se quita solo su .fs). Devuelve la ruta de su .fs ahí.
+    private static func instalarEnBiblioteca(_ s: ShaderQueLlega) throws -> String {
+        let fm = FileManager.default
+        let raiz = carpetaDeBiblioteca
+        let iguales = (fm.enumerator(at: raiz, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .filter { $0.lastPathComponent.lowercased() == s.nombre.lowercased() + ".fs" }
+        for viejo in iguales {
+            let carpeta = viejo.deletingLastPathComponent()
+            let hermanos = ((try? fm.contentsOfDirectory(atPath: carpeta.path(percentEncoded: false))) ?? [])
+                .filter { $0.lowercased().hasSuffix(".fs") }
+            try? fm.removeItem(at: hermanos.count == 1 && carpeta.resolvingSymlinksInPath() != raiz.resolvingSymlinksInPath() ? carpeta : viejo)
+        }
+        let carpeta = raiz.appending(path: s.nombre, directoryHint: .isDirectory)
+        if fm.fileExists(atPath: carpeta.path(percentEncoded: false)) { try fm.removeItem(at: carpeta) }
+        try copiar(s.archivos, a: carpeta)
+        return "\(s.nombre)/\(s.fs.lastPathComponent)"
     }
 
     /// Copia un shader de los que trae la app al proyecto, para que viaje con el show, y lo pone.
     func ponerIncluido(_ s: ShaderIncluido) throws {
+        // Si el show ya trae uno con ese nombre (otra versión), se reemplaza en su lugar en vez de duplicarse.
+        let nombre = s.fs.deletingPathExtension().lastPathComponent.lowercased()
+        if let viejo = shaders.first(where: { $0.nombre.lowercased() == nombre }) {
+            let carpeta = (viejo.ruta as NSString).deletingLastPathComponent
+            let archivos = s.carpeta.map { c in
+                ((try? FileManager.default.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? [])
+                    .filter { !$0.hasPrefix(".") }.map { c.appending(path: $0) }
+            } ?? [s.fs]
+            try Self.copiar(archivos, a: Self.carpetaDeMedios.appending(path: carpeta, directoryHint: .isDirectory))
+            let ruta = (carpeta as NSString).appendingPathComponent(s.fs.lastPathComponent)
+            Miniaturas.compartido.olvidar(Self.carpetaDeMedios.appending(path: ruta))
+            revision += 1
+            leerMedios()
+            ponerShader(ruta)
+            return
+        }
         let rutas = try copiarShader(nombre: s.nombre, archivos: [s.carpeta ?? s.fs], carpetaEntera: s.carpeta != nil)
         revision += 1
         leerMedios()

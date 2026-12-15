@@ -376,6 +376,12 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   Documentos/Shaders y aparece en My Shaders en cualquier show, hasta borrarlo (dejar presionado > Delete from
   My Shaders). Los shows que ya lo usan conservan su copia. La carpeta se ve en Archivos > En mi iPad > Mapiko >
   Shaders, así que también se pueden dejar ahí carpetas de Materials.
+- **Versiones nuevas sin duplicar.** Un .zip o una carpeta se recorre entera: cada .fs es un shader y se guarda
+  en My Shaders por el nombre de su .fs, en lugar de la versión que ya estaba (aunque estuviera en otra carpeta).
+  Si el show ya usa ese shader, su copia del show se actualiza en el mismo lugar y las superficies lo siguen
+  mostrando, ya con la versión nueva. Si el mismo shader viene dos veces en el zip (ISF y Material de
+  MadMapper), se queda el Material. Los videos e imágenes sueltos del zip entran al show y reemplazan a los del
+  mismo nombre de archivo.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
 
