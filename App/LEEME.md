@@ -541,7 +541,12 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
     (From Body), de su orilla (From Outline) y de lo que se mueve (From Movement), con el impulso del movimiento
     (Follow Movement, calculado por el flujo de la silueta). El aire las lleva (Swirl, Rise, Air). Las recién
     nacidas brillan más y la orilla del cuerpo va fina (Outline), así la figura de ahora siempre se lee. Spread,
-    Life (s), Particle Size, Trail, Glow, Colors, Music Pulse.
+    Life (s), Particle Size, Tail, Colors, Music Pulse.
+    - **Encima de otra cosa:** con See Through (prendido de fábrica) el fondo es transparente; puesta arriba en
+      la lista, las partículas se suman como luz sobre el shader o video de abajo, con la mezcla Normal. Contrast
+      le pone a cada una una orilla oscura de un punto para que resalte sobre un fondo con mucho color.
+    - **Ligero:** cinco pases y solo el último del tamaño completo, sin texturas de estela de tamaño completo. En
+      una prueba a 1920 × 1080 tardó 1.1 ms por cuadro contra 2.8 de la versión anterior.
   - **Body Echo:** la silueta en neón con ecos que se alejan y cambian de color.
   - **Camera:** la imagen de la cámara con la silueta encima, para apuntarla y alinear. "Only People" proyecta
     solo a las personas.
