@@ -31,6 +31,13 @@ public enum Mezcla: String, Equatable, Hashable, Sendable, Codable, CaseIterable
     case pantalla
     /// Oscurece: lo blanco no cambia nada y lo negro tapa.
     case multiplicar
+    /// Máscara: el contenido se vuelve gris y tapa lo de abajo donde es negro y lo deja pasar donde es blanco.
+    /// Fuera de la superficie, o donde el contenido es transparente, no tapa nada. Con `invertida`, al revés.
+    case mascara
+    /// Máscara con el contenido como está: cada color deja pasar ese color de lo de abajo (lo rojo, solo lo rojo).
+    case mascaraDeColor
+
+    public var esMascara: Bool { self == .mascara || self == .mascaraDeColor }
 }
 
 public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
@@ -47,7 +54,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var grupo: String?
     /// Qué parte de la imagen o del video se usa; `nil` es todo. Sirve para repartir un video entre superficies.
     public var recorte: Recorte?
-    /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro.
+    /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro. En una superficie con mezcla de máscara,
+    /// tapa donde el contenido es blanco en vez de donde es negro.
     public var invertida = false
     /// De 0 (no se ve) a 1.
     public var opacidad = 1.0

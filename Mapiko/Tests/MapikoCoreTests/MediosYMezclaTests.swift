@@ -41,7 +41,33 @@ func mezclaYGeneradores() throws {
     json["mezcla"] = nil
     let viejo = try JSONDecoder().decode(CapaDeMapeo.self, from: JSONSerialization.data(withJSONObject: json))
     #expect(viejo.opacidad == 1 && viejo.mezcla == .normal && viejo.contenido == .generador(.ondas))
-    #expect(Generador.allCases.count == 6 && Mezcla.allCases.count == 4)
+    #expect(Generador.allCases.count == 6 && Mezcla.allCases.count == 6)
+}
+
+@Test("una máscara de contenido tapa con lo negro, deja pasar lo blanco, en gris o en color, y se invierte")
+func mascaraDeContenido() throws {
+    let negro = pasoDeMascara([0, 0, 0], deColor: false, invertida: false)
+    let blanco = pasoDeMascara([1, 1, 1], deColor: false, invertida: false)
+    #expect(negro == [0, 0, 0] && blanco == [1, 1, 1])
+    // El negro y el blanco de un video comprimido también tapan y dejan pasar del todo.
+    #expect(pasoDeMascara([0.015, 0.01, 0.02], deColor: false, invertida: false) == [0, 0, 0])
+    #expect(pasoDeMascara([0.985, 0.99, 0.98], deColor: false, invertida: false) == [1, 1, 1])
+    // En gris, el rojo puro deja pasar lo mismo en los tres canales; en color, solo el rojo.
+    let gris = pasoDeMascara([1, 0, 0], deColor: false, invertida: false)
+    #expect(gris[0] == gris[1] && gris[1] == gris[2] && gris[0] > 0.19 && gris[0] < 0.21)
+    #expect(pasoDeMascara([1, 0, 0], deColor: true, invertida: false) == [1, 0, 0])
+    #expect(pasoDeMascara([0, 0, 0], deColor: false, invertida: true) == [1, 1, 1])
+    #expect(pasoDeMascara([1, 0, 0], deColor: true, invertida: true) == [0, 1, 1])
+    // Un gris medio deja pasar la mitad.
+    #expect(abs(pasoDeMascara([0.5, 0.5, 0.5], deColor: false, invertida: false)[0] - 0.5) < 1e-9)
+    #expect(Mezcla.mascara.esMascara && Mezcla.mascaraDeColor.esMascara && !Mezcla.multiplicar.esMascara)
+
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let id = m.nueva(.cuadro, contenido: .video("humo.mp4"))
+    var c = try #require(m.capa(id))
+    c.mezcla = .mascaraDeColor
+    c.invertida = true
+    #expect(try JSONDecoder().decode(CapaDeMapeo.self, from: JSONEncoder().encode(c)) == c)
 }
 
 @Test("un shader con sus valores y su efecto se guarda, y un proyecto viejo abre sin ellos")

@@ -24,6 +24,7 @@ struct Estilo {
     float4 tinte;       // rgb del tinte y cuánto se tiñe (a, de 0 a 1)
     float4 acomodoS;    // de (u, v) de la superficie a s del contenido: s = x·u + y·v + z (ver matrizDeAcomodo)
     float4 acomodoT;    // y a t: t = x·u + y·v + z
+    int mascara;        // 0 no es máscara, 1 en gris, 2 en color, 3 en gris invertida, 4 en color invertida
 };
 
 struct Fragmento {
@@ -78,10 +79,26 @@ static float3 colorear(float3 c, constant Estilo &e) {
     return girarMatiz(c, e.matiz);
 }
 
-// El color listo para el blending: multiplicado por lo que se ve de ese punto y por la opacidad.
+// Una superficie con mezcla de máscara: cuánto deja pasar de lo de abajo, por canal. Su tubería multiplica
+// lo de abajo por esto (ver Motor.swift), así que lo negro tapa y lo blanco deja pasar. Lo casi negro y lo casi
+// blanco cuentan del todo, para que un video comprimido tape sin fantasma. Es la misma cuenta que
+// pasoDeMascara en MapikoCore (Pistas.swift).
+static float3 pasoDeMascara(float3 c, int m) {
+    float3 v = (m == 1 || m == 3) ? float3(dot(c, float3(0.2126, 0.7152, 0.0722))) : c;
+    v = saturate((v - 0.02) / 0.96);
+    return m >= 3 ? 1.0 - v : v;
+}
+
+// El color listo para el blending, multiplicado por `a` (lo que se ve de ese punto con la opacidad). En una
+// máscara, `a` es cuánto tapa: fuera de la superficie o donde el contenido es transparente no tapa nada.
+static float4 listo(float3 color, float a, constant Estilo &e) {
+    float3 c = colorear(color, e);
+    if (e.mascara != 0) c = pasoDeMascara(c, e.mascara);
+    return float4(c * a, a);
+}
+
 static float4 premultiplicado(float3 color, float2 uv, constant Estilo &e) {
-    float a = orilla(uv, e) * e.opacidad;
-    return float4(colorear(color, e) * a, a);
+    return listo(color, orilla(uv, e) * e.opacidad, e);
 }
 
 fragment float4 conTextura(Fragmento f [[stage_in]],
@@ -96,8 +113,7 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
     float2 st = e.recorte.xy + ac * e.recorte.zw;
     // El alfa de la textura también cuenta: un PNG con transparencia o un shader que deja huecos.
     float4 c = textura.sample(muestreo, st);
-    float a = orilla(f.uv, e) * e.opacidad * saturate(c.a) * dentro.x * dentro.y;
-    return float4(colorear(c.rgb, e) * a, a);
+    return listo(c.rgb, orilla(f.uv, e) * e.opacidad * saturate(c.a) * dentro.x * dentro.y, e);
 }
 
 // Máscara: negro encima de lo de abajo. La forma, con su orilla difuminada, viene dibujada en la textura.

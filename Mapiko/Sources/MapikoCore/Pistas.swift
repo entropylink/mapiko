@@ -99,6 +99,19 @@ public func aplicarAudio(_ valores: inout [String: [Double]], entradas: [Entrada
     }
 }
 
+/// Cuánto deja pasar una superficie con mezcla de máscara de lo que tiene abajo, por canal (0 tapa, 1 deja pasar),
+/// según el color de su contenido (r, g, b de 0 a 1). En gris, todos los canales con el brillo. Lo casi negro y lo
+/// casi blanco (un video comprimido no da 0 ni 1 exactos) cuentan como negro y blanco del todo, para que lo tapado
+/// no deje un fantasma en el proyector. Es la misma cuenta que `pasoDeMascara` en Render.metal.
+public func pasoDeMascara(_ c: [Double], deColor: Bool, invertida: Bool) -> [Double] {
+    guard c.count >= 3 else { return c }
+    let brillo = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    return (0..<3).map {
+        let v = min(max(((deColor ? c[$0] : brillo) - 0.02) / 0.96, 0), 1)
+        return invertida ? 1 - v : v
+    }
+}
+
 /// Tiñe un color: lo lleva hacia su brillo multiplicado por `tinte` (r, g, b), `cuanto` de 0 a 1. Así lo blanco
 /// queda del color del tinte y lo negro sigue negro. Es la misma cuenta que `tenir` en Render.metal.
 public func tenir(_ c: [Double], _ tinte: [Double], _ cuanto: Double) -> [Double] {

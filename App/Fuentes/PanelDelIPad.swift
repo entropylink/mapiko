@@ -746,14 +746,35 @@ struct PanelDelIPad: View {
             Aprendible(.opacidad(c.id), "Opacity") {
                 deslizador("Opacity", $proyecto.opacidadElegida)
             }
-            Menu {
-                ForEach(Mezcla.allCases, id: \.self) { mz in
-                    Button(mz.nombre) {
-                        proyecto.cambiarElegidas { $0.mezcla = mz }
+            if !c.mezcla.esMascara {
+                Menu {
+                    ForEach(Mezcla.allCases.filter { !$0.esMascara }, id: \.self) { mz in
+                        Button(mz.nombre) {
+                            proyecto.cambiarElegidas { $0.mezcla = mz }
+                        }
                     }
+                } label: {
+                    Opcion("Blend", value: c.mezcla.nombre)
                 }
+            }
+            // Cualquier contenido como máscara de lo que tiene abajo en la lista: lo negro tapa, lo blanco deja pasar.
+            Menu {
+                Button("Off") { proyecto.cambiarElegidas { if $0.mezcla.esMascara { $0.mezcla = .normal } } }
+                Button(Mezcla.mascara.nombre) { proyecto.cambiarElegidas { $0.mezcla = .mascara } }
+                Button(Mezcla.mascaraDeColor.nombre) { proyecto.cambiarElegidas { $0.mezcla = .mascaraDeColor } }
             } label: {
-                Opcion("Blend", value: c.mezcla.nombre)
+                Opcion("Use as Mask", value: c.mezcla.esMascara ? c.mezcla.nombre : "Off")
+            }
+            if c.mezcla.esMascara {
+                Toggle("Invert Mask", isOn: Binding(get: { c.invertida },
+                                                    set: { v in proyecto.cambiarElegidas { $0.invertida = v } }))
+                Text(c.invertida
+                     ? "White hides what's below it in the list, black lets it through."
+                     : c.mezcla == .mascara
+                     ? "Black hides what's below it in the list, white lets it through. Outside this surface nothing changes."
+                     : "Each color lets that color through: red shows only the red of what's below. Black hides it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if Self.llevaEfecto(c.contenido) {
                 Button {

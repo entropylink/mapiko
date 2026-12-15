@@ -86,6 +86,8 @@ extension Mezcla {
         case .suma: "Add"
         case .pantalla: "Screen"
         case .multiplicar: "Multiply"
+        case .mascara: "Black & White"
+        case .mascaraDeColor: "Color (As Is)"
         }
     }
 }

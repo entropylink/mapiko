@@ -24,6 +24,7 @@ private struct Estilo {
     var tinte = SIMD4<Float>(0, 0, 0, 0)
     var acomodoS = SIMD4<Float>(1, 0, 0, 0)
     var acomodoT = SIMD4<Float>(0, 1, 0, 0)
+    var mascara: Int32 = 0
 }
 
 /// Mismo orden y tamaño que `Mezclador` en Render.metal.
@@ -91,6 +92,7 @@ final class Motor {
             color.pixelFormat = Motor.formato
             // Los shaders dan el color multiplicado por su alfa (c·a, a); abajo ya hay d. Con eso:
             // normal c·a + d(1-a), suma c·a + d, pantalla c·a + d(1-c·a), multiplicar d·c·a + d(1-a).
+            // Las máscaras multiplican igual: el shader ya les cambió c por lo que dejan pasar.
             color.isBlendingEnabled = true
             color.rgbBlendOperation = .add
             color.alphaBlendOperation = .add
@@ -106,7 +108,7 @@ final class Motor {
             case .pantalla:
                 color.sourceRGBBlendFactor = .one
                 color.destinationRGBBlendFactor = .oneMinusSourceColor
-            case .multiplicar:
+            case .multiplicar, .mascara, .mascaraDeColor:
                 color.sourceRGBBlendFactor = .destinationColor
                 color.destinationRGBBlendFactor = .oneMinusSourceAlpha
             }
@@ -282,6 +284,12 @@ final class Motor {
                     // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
                 }
+            }
+            if c.mezcla.esMascara {
+                // Sin su cuadro todavía (el video abriendo, el shader compilando), una máscara no tapa nada:
+                // la rejilla de alinear taparía casi todo por un momento.
+                if fragmento == "alineacion", c.contenido != .alineacion { continue }
+                estilo.mascara = (c.mezcla == .mascara ? 1 : 2) + (c.invertida ? 2 : 0)
             }
             cod.setRenderPipelineState(tuberia(fragmento, c.mezcla))
             cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)

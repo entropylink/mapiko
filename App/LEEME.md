@@ -397,6 +397,14 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   tono con la música van en Content. Se guarda en medios/pinturas/ y sale en la galería, en Paintings. Cómo se
   ve cada pincel en cada instante está en MapikoCore (Pintura.swift), probado en Windows; con
   `MAPIKO_VOLCADO=<carpeta> swift test --filter volcado` escribe cuadros en JSON para revisarlos.
+- **Use as Mask.** En Content, cualquier superficie con contenido (shader, video, imagen, pintura, generador) se
+  vuelve máscara de lo que tiene abajo en la lista: en Black & White el contenido se ve en gris y lo negro tapa,
+  lo blanco deja pasar y lo gris deja pasar a medias; en Color (As Is) cada color deja pasar ese color. Invert
+  Mask lo voltea. Fuera de la superficie, o donde el contenido es transparente, no tapa nada; la opacidad es
+  qué tanto tapa. Lo casi negro y lo casi blanco (2 %) cuentan del todo, para que un video comprimido no deje
+  fantasma. Los efectos, el color y el tono se aplican antes, así que la máscara también se mueve con la música.
+  Es una mezcla más (multiplica lo de abajo), así que entra en los cues; la cuenta está en MapikoCore
+  (`pasoDeMascara`) y en Render.metal.
 - Los 60 Materials de Entropy (shaders/build/madmapper) pasan completos por el traductor de Mapiko a Metal.
   Prueba: `MAPIKO_MATERIALES=<carpeta con Libraries y Materials> swift test --filter materialesDeMadMapper`.
 
