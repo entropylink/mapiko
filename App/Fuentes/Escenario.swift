@@ -47,7 +47,7 @@ extension Forma {
 
 /// Todas las superficies y máscaras de la escena editada, de la de hasta arriba a la de hasta abajo. Tocar una la
 /// elige sin arriesgarse a moverla; con Select se eligen varias, y lo que se haga en el panel les toca a todas.
-/// Dejarla presionada o tocarla dos veces abre su menú.
+/// Dejarla presionada o tocarla dos veces abre su menú; presionada y arrastrada sobre otra, cambia de lugar.
 struct TiraDeSuperficies: View {
     @Bindable private var proyecto = Proyecto.compartido
     @State private var menuDe: Int?
@@ -143,6 +143,17 @@ struct TiraDeSuperficies: View {
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = c.id })
         .contextMenu { acciones(c, ids: ids) }
+        // Dejarla presionada y arrastrarla sobre otra la pone en su lugar (la tira va de la de adelante a la de atrás).
+        .draggable(String(c.id))
+        .dropDestination(for: String.self) { items, _ in
+            guard let id = items.first.flatMap({ Int($0) }), id != c.id else { return false }
+            var orden = proyecto.mapeo.capas.reversed().map(\.id)
+            guard let destino = orden.firstIndex(of: c.id), let desde = orden.firstIndex(of: id) else { return false }
+            orden.remove(at: desde)
+            orden.insert(id, at: destino)
+            proyecto.cambiar { $0.ordenar(orden.reversed()) }
+            return true
+        }
         .popover(isPresented: Binding(get: { menuDe == c.id }, set: { if !$0 { menuDe = nil } })) {
             List { acciones(c, ids: ids) }
                 .listStyle(.insetGrouped)

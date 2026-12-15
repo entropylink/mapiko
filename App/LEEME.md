@@ -436,7 +436,9 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   círculo, máscara) se agrandan a lo ancho y a lo alto hasta tocar las orillas, con su malla y sus asas. Las
   líneas y las superficies con candado no cambian. Se deshace como todo.
 - **Reacomodar arrastrando.** En la lista "On the Wall" de Surfaces: deja el dedo sobre una y arrástrala hacia
-  arriba o hacia abajo. La de arriba de la lista es la que queda adelante.
+  arriba o hacia abajo. La de arriba de la lista es la que queda adelante. En la tira de superficies de abajo
+  del lienzo es igual: deja el dedo sobre una y suéltala sobre otra para que tome su lugar (la de la izquierda
+  es la de adelante).
 - **Round Corners.** Cuadros, triángulos y máscaras: de 0 a 1, cada esquina dura se vuelve un arco que llega
   hasta la mitad del más corto de sus dos lados (en 1, un cuadro queda en píldora). Las esquinas de una figura
   no se mueven (dan la perspectiva): la orilla redondeada se dibuja en una textura del lienzo y recorta el

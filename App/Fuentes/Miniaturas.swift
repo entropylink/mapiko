@@ -502,8 +502,11 @@ struct GaleriaDeShaders: View {
             alElegir(t.eleccion)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10).fill(Color.black)
+                // El tamaño lo pone el rectángulo de 16:9; la miniatura va encima, para que una muy alargada (una
+                // pintura de una superficie larga) no estire la tarjeta y tape a las de al lado.
+                RoundedRectangle(cornerRadius: 10).fill(Color.black)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay {
                     if let img = miniaturas.imagenes[t.id] {
                         Image(uiImage: img).resizable().scaledToFill()
                     } else if miniaturas.fallidas.contains(t.id) {
@@ -513,7 +516,6 @@ struct GaleriaDeShaders: View {
                         ProgressView()
                     }
                 }
-                .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(alignment: .topTrailing) { EtiquetaDePeso(ruta: t.id.lastPathComponent) }
                 .overlay(alignment: .bottomTrailing) {
                     if case .medio(.video) = t.eleccion {
