@@ -149,7 +149,7 @@ func fuenteDeLaSilueta(_ archivo: String) throws {
       arguments: ["RGB Split.fs", "Glitch.fs", "LED Pixels.fs", "Echo Trails.fs", "Neon Edges.fs", "Mirror.fs",
                   "Ripple.fs", "Zoom Pulse.fs", "Tunnel.fs", "Hue Cycle.fs", "Duotone.fs", "Strobe.fs", "VHS.fs",
                   "Slices.fs", "Twirl.fs", "Glow.fs", "Video Particles.fs", "Halftone.fs", "Shake.fs",
-                  "Wave Warp.fs", "Heat Vision.fs", "Blur.fs", "Posterize.fs"])
+                  "Wave Warp.fs", "Heat Vision.fs", "Blur.fs", "Posterize.fs", "Video Look.fs"])
 func efectosParaVideo(_ archivo: String) throws {
     let fuente = try String(contentsOf: ejemplosDeLaApp.appendingPathComponent(archivo), encoding: .utf8)
     let (isf, s) = try aMetal(fuente)

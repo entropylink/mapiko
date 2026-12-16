@@ -91,7 +91,10 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 - **Esquinas soldadas:** dos esquinas que caen en el mismo lugar se mueven juntas. Al soltar una cerca de otra, se pega. Se apaga con "Soldar esquinas".
 - **Deshacer y rehacer:** con los botones de abajo, o con ⌘Z y ⌘⇧Z en un teclado. Varios empujes seguidos cuentan como un solo paso.
 - **La lista "Superficies":**
-  - "Agregar" pone un cuadro, un triángulo, un círculo, una línea o una máscara.
+  - "Agregar" pone un cuadro, un triángulo, un círculo, una línea o una máscara. Sale vacía (Empty, transparente),
+    así se agrega en pleno show sin que se asome nada en la proyección; la rejilla se pone a mano con "Alignment
+    grid". Mientras un video abre o un shader compila tampoco sale la rejilla: no se dibuja nada hasta su primer
+    cuadro. Solo el primer show de la app empieza con la rejilla.
   - El ojo oculta una superficie y el candado evita moverla por accidente.
   - En "Superficie elegida" se cambian el contenido, la malla de ajuste (3×3 a 8×8), el borde difuminado, el nombre y el orden. También ahí se duplica o se borra.
 - **Medios:** cada archivo importado queda en la lista de contenidos y se puede poner en varias superficies. Los videos que ninguna superficie visible usa se pausan solos.
@@ -160,7 +163,7 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
   - Elige la carpeta de un Material, o el `.fs` junto con sus `.vs`, `.glsl` e imágenes.
   - Las librerías MadCommon, MadNoise y MadSDF ya vienen en la app.
 - **Efectos:** los Surface FX y los filtros ISF (los que reciben `inputImage`) van en "Efecto", encima de una imagen, un video o un shader.
-  - Vienen 24 efectos para video: RGB Split, Glitch, LED Pixels, Echo Trails, Neon Edges, Mirror, Ripple, Zoom Pulse, Tunnel, Hue Cycle, Duotone, Strobe, VHS, Slices, Twirl, Glow, Video Particles, Halftone, Shake, Wave Warp, Heat Vision, Blur, Posterize y el caleidoscopio.
+  - Vienen 25 efectos para video: Video Look, RGB Split, Glitch, LED Pixels, Echo Trails, Neon Edges, Mirror, Ripple, Zoom Pulse, Tunnel, Hue Cycle, Duotone, Strobe, VHS, Slices, Twirl, Glow, Video Particles, Halftone, Shake, Wave Warp, Heat Vision, Blur, Posterize y el caleidoscopio.
   - Se configuran igual que un shader: Motion Presets, el sonido de cada slider (kick, snare, hats, bass, melody, level) y su loop. Master › Mix mezcla el efecto con el video y ningún preset lo mueve.
   - **Varios a la vez:** "Add Effect" pone uno encima de los demás. Se aplican en el orden de la lista, cada uno sobre lo que dejó el anterior; Up y Down los reordenan, Change abre la galería para cambiar ese, y cada uno tiene sus propios valores, sonidos, loops y MIDI.
   - **Random Effects** (el dado): de uno a tres efectos al azar en lugar de los que había, con sus sliders movidos al azar y un sonido para cada uno con Smart Mix, Smooth Random o Punchy. Es una base: cada toque da otra.
@@ -505,6 +508,19 @@ Todo esto se asigna con MIDI Learn (prender, tocar el control, mover la perilla 
     primero lo regresa al principio.
   - **Position** (perilla): recorre el video de principio a fin. **Speed** (perilla): de ¼× a 4×, 1× a la mitad.
   - **When It Ends:** Loop, Next (siguiente de la playlist), Random (otro al azar) o Stop (último cuadro).
+  - **Video Look** ("Add Video Look" en la sección Video): un efecto que va hasta abajo de los demás, con todo lo
+    de tocar un video en vivo. Como cualquier efecto, cada slider va con un sonido (kick, snare, hats, bass,
+    melody, level), con su loop o con MIDI, y los Motion Presets (Smart Mix, Punchy, Breathe…) lo arman de un
+    toque para empezar de ahí.
+    - Playback: Speed (0 a 2×; multiplica la Speed de arriba; en 0 se congela) y Play Backwards. Estos dos
+      mueven el reproductor mismo: con la música, el video se acelera en los golpes. Hacia atrás, al llegar al
+      principio se repite desde el final o sigue con la playlist. La velocidad va de a décimas.
+    - Size: Zoom (¼ a 2×), Tilt (±45°), Flip Left–Right, Flip Up–Down y Outside the Video (See Through,
+      Repeat o Mirror, para cuando el video queda más chico que la superficie).
+    - Position: Left–Right y Down–Up. Los Motion Presets no la mueven.
+    - Color: Hue, Saturation, Brightness y Contrast.
+    - Warp: Amount, Style (Waves, Ripple o Twist), Wave Count y Speed.
+    - Sirve también sobre una imagen, un shader o una pintura (sin Speed ni Play Backwards).
   - **Playlist:** "Add Video to Playlist"; tocar uno lo pone ya; dejarlo presionado para subirlo, bajarlo o
     quitarlo. El video de la superficie es el de inicio.
   - Las superficies de una escena que empiezan con el mismo video comparten reproductor (los recortes siguen en

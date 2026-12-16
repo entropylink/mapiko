@@ -4,6 +4,8 @@
 
 /// Lo que lleva una superficie. Los archivos se nombran por su nombre dentro de la carpeta de medios.
 public enum Contenido: Equatable, Hashable, Sendable, Codable {
+    /// Nada: la superficie no dibuja (se ve lo de abajo). Así salen las nuevas, para agregarlas en pleno show.
+    case nada
     case alineacion
     case blanco
     case imagen(String)
@@ -229,6 +231,12 @@ extension CapaDeMapeo {
         (parametrosDelEfecto, enlacesDeAudioDelEfecto, respuestasDelEfecto) = ([:], [:], [:])
     }
 
+    /// Lo pone hasta abajo de la pila: se aplica antes que los demás.
+    public mutating func llevarEfectoAbajo(_ id: Int) {
+        guard let i = efectos.firstIndex(where: { $0.id == id }) else { return }
+        efectos.insert(efectos.remove(at: i), at: 0)
+    }
+
     /// Lo sube (-1) o lo baja (+1) en el orden: el de abajo se aplica primero.
     public mutating func moverEfecto(_ id: Int, _ paso: Int) {
         guard let i = efectos.firstIndex(where: { $0.id == id }) else { return }
@@ -331,9 +339,10 @@ public struct Mapeo: Equatable, Sendable, Codable {
         indice(id).map { capas[$0] }
     }
 
-    /// Agrega una superficie nueva encima de todas, escalonada para que no caiga sobre la anterior.
+    /// Agrega una superficie nueva encima de todas, escalonada para que no caiga sobre la anterior. Sale vacía
+    /// (transparente), para poder agregarla en pleno show sin que aparezca nada en la proyección.
     @discardableResult
-    public mutating func nueva(_ forma: Forma, contenido: Contenido = .alineacion) -> Int {
+    public mutating func nueva(_ forma: Forma, contenido: Contenido = .nada) -> Int {
         let (w, h) = (lienzo.x, lienzo.y)
         let n = Double(capas.count % 5)
         let (cx, cy) = (w / 2 + (n - 2) * 50 * w / 1920, h / 2 + (n - 2) * 40 * h / 1080)

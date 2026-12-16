@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MapikoCore
 
@@ -40,4 +41,20 @@ func ordenarCapas() {
     #expect(m.capas.map(\.id) == [c, a, b])
     m.ordenar([b])
     #expect(m.capas.map(\.id) == [b, c, a])
+}
+
+@Test func nuevaSaleVacia() {
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let id = m.nueva(.cuadro)
+    #expect(m.capa(id)?.contenido == .nada)
+    let d = try? JSONDecoder().decode(Contenido.self, from: JSONEncoder().encode(Contenido.nada))
+    #expect(d == .nada)
+}
+
+@Test func efectoHastaAbajo() {
+    var c = CapaDeMapeo(id: 1, nombre: "A", superficie: Superficie(forma: .cuadro, pts: [Punto(0, 0), Punto(1, 0), Punto(1, 1), Punto(0, 1)]))
+    let a = c.agregarEfecto("a.fs")
+    let b = c.agregarEfecto("b.fs")
+    c.llevarEfectoAbajo(b.id)
+    #expect(c.efectos.map(\.id) == [b.id, a.id])
 }

@@ -738,6 +738,7 @@ struct PanelDelIPad: View {
     private func contenido(_ c: CapaDeMapeo) -> some View {
         Section(proyecto.idsElegidos.count > 1 ? "Content of \(proyecto.idsElegidos.count) surfaces" : "Content of \(c.nombre)") {
             Menu {
+                Button(Contenido.nada.nombre) { asignar(.nada, a: c.id) }
                 Button(Contenido.alineacion.nombre) { asignar(.alineacion, a: c.id) }
                 Button(Contenido.blanco.nombre) { asignar(.blanco, a: c.id) }
                 Menu("Generators") {
@@ -1078,14 +1079,14 @@ struct PanelDelIPad: View {
     private static func llevaAcomodo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video, .shader, .pintura: true
-        case .alineacion, .blanco, .generador: false
+        case .nada, .alineacion, .blanco, .generador: false
         }
     }
 
     private static func esArchivo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video: true
-        case .alineacion, .blanco, .generador, .shader, .pintura: false
+        case .nada, .alineacion, .blanco, .generador, .shader, .pintura: false
         }
     }
 
@@ -1093,7 +1094,7 @@ struct PanelDelIPad: View {
     private static func llevaEfecto(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video, .shader, .pintura: true
-        case .alineacion, .blanco, .generador: false
+        case .nada, .alineacion, .blanco, .generador: false
         }
     }
 

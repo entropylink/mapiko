@@ -267,11 +267,9 @@ final class Motor {
                 estilo.recortar = 1
                 estilo.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
             }
-            // Rejilla, o sin archivo, o todavía sin el primer cuadro del video: la rejilla, para no dejar
-            // la pieza a oscuras.
             var fragmento = "alineacion"
             switch c.contenido {
-            case .alineacion:
+            case .nada, .alineacion:
                 break
             case .blanco:
                 fragmento = "blanco"
@@ -293,10 +291,10 @@ final class Motor {
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
                 }
             }
+            // Vacía, sin archivo o sin su cuadro todavía (el video abriendo, el shader compilando): no se dibuja
+            // nada, para que en pleno show no se asome la rejilla. La rejilla solo sale cuando se pide.
+            if fragmento == "alineacion", c.contenido != .alineacion { continue }
             if c.mezcla.esMascara {
-                // Sin su cuadro todavía (el video abriendo, el shader compilando), una máscara no tapa nada:
-                // la rejilla de alinear taparía casi todo por un momento.
-                if fragmento == "alineacion", c.contenido != .alineacion { continue }
                 estilo.mascara = (c.mezcla == .mascara ? 1 : 2) + (c.invertida ? 2 : 0)
             }
             cod.setRenderPipelineState(tuberia(fragmento, c.mezcla))
@@ -342,7 +340,7 @@ final class Motor {
                 t = medios.textura(imagen: nombre, revision: revision).map { ($0, false) }
             case .video(let nombre):
                 t = medios.textura(video: nombre, llave: Medios.llave(escena: escena.id, video: nombre), ajustes: c.video ?? AjustesDeVideo(),
-                                   revision: revision, hora: hora).map { ($0, false) }
+                                   rapidez: rapidezDeVideoLook(c, revision: revision), revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, tamano: tamano) {
@@ -354,7 +352,7 @@ final class Motor {
                 let pinturas = Pinturas.compartido
                 t = pinturas.textura(nombre, gpu: gpu, hora: hora, senales: pinturas.oye(nombre) ? isf.senalesDeAudio() : [:])
                     .map { ($0, false) }
-            case .alineacion, .blanco, .generador:
+            case .nada, .alineacion, .blanco, .generador:
                 break
             }
             // Los efectos en orden: cada uno recibe lo que dejó el anterior.
@@ -409,6 +407,20 @@ final class Motor {
         }
         propio.commit()
         return t
+    }
+
+    /// Speed y Play Backwards del efecto Video Look de la superficie, con la música que les toque: por cuánto se
+    /// multiplica la velocidad del video (negativo, hacia atrás). Sin Video Look, 1.
+    private func rapidezDeVideoLook(_ c: CapaDeMapeo, revision: Int) -> Double {
+        guard let e = c.efectos.first(where: { ($0.ruta as NSString).lastPathComponent == Proyecto.archivoDeVideoLook }),
+              case .success(let s) = isf.encabezado(e.ruta, revision: revision) else { return 1 }
+        let a = c.ajustes(de: e)
+        var v = valoresPorDefecto(s.entradas).merging(a.parametros) { _, nuevo in nuevo }
+        if s.entradas.contains(where: { senal(de: $0, enlaces: a.enlaces) != nil }) {
+            aplicarAudio(&v, entradas: s.entradas, enlaces: a.enlaces, senales: isf.senalesDeAudio(), respuestas: a.respuestas)
+        }
+        let r = v["velocidad"]?.first ?? 1
+        return (v["reversa"]?.first ?? 0) > 0.5 ? -r : r
     }
 
     /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así
@@ -542,6 +554,10 @@ final class Medios {
         var enPausa = false
         /// Se acabó con "Stop at End": se queda en el último cuadro.
         var detenido = false
+        /// Recién abierto: si va hacia atrás, empieza desde el final en vez de acabarse de inmediato.
+        var desdeElFinal = true
+        /// Cuándo se acabó la última vez, para no contar dos veces el mismo final.
+        var termino: CFTimeInterval = 0
         /// Para mover la posición con una perilla sin amontonar búsquedas: la que falta y si hay una en camino.
         var buscando = false
         var pendiente: Double?
@@ -587,7 +603,9 @@ final class Medios {
 
     /// El cuadro del video de una superficie. `nombre` es el video con el que empieza; lo que suena puede ser
     /// otro de su playlist.
-    func textura(video nombre: String, llave: String, ajustes: AjustesDeVideo, revision: Int, hora: CFTimeInterval) -> MTLTexture? {
+    /// `rapidez` multiplica la velocidad de los ajustes (la de Video Look); negativa, va hacia atrás.
+    func textura(video nombre: String, llave: String, ajustes: AjustesDeVideo, rapidez extra: Double = 1, revision: Int,
+                 hora: CFTimeInterval) -> MTLTexture? {
         revisionDeVideos = revision
         if let v = videos[llave], v.clave != "\(v.archivo)#\(revision)" {
             abrirVideo(v.archivo, llave: llave, revision: revision)
@@ -598,12 +616,22 @@ final class Medios {
         v.ajustes = ajustes
         v.dela = nombre
         pedidos[llave] = hora
-        let rapidez = Float(min(max(ajustes.velocidad, AjustesDeVideo.velocidades.lowerBound), AjustesDeVideo.velocidades.upperBound))
+        var r = min(max(ajustes.velocidad, AjustesDeVideo.velocidades.lowerBound), AjustesDeVideo.velocidades.upperBound) * extra
+        // De a décimas: con la música cambia en cada cuadro, y cambiarle la velocidad al reproductor cuesta.
+        r = (r * 10).rounded() / 10
+        if r < 0, v.reproductor.currentItem?.canPlayReverse != true { r = -r }
+        let rapidez = Float(r)
         if v.enPausa || v.detenido {
             if v.reproductor.rate != 0 { v.reproductor.pause() }
         } else if v.reproductor.rate != rapidez {
-            v.reproductor.defaultRate = rapidez
+            if rapidez > 0 { v.reproductor.defaultRate = rapidez }
             v.reproductor.rate = rapidez
+        }
+        // Hacia atrás: al llegar al principio es como acabarse (se repite desde el final, o sigue la playlist).
+        if rapidez > 0 {
+            v.desdeElFinal = false
+        } else if rapidez < 0, !v.enPausa, !v.detenido, !v.buscando, v.reproductor.currentTime().seconds < 0.05 {
+            if v.desdeElFinal { alFinal(v) } else { termino(llave) }
         }
         let t = v.salida.itemTime(forHostTime: hora)
         if v.salida.hasNewPixelBuffer(forItemTime: t),
@@ -750,13 +778,25 @@ final class Medios {
     /// Se acabó el video de `llave`: se repite, pasa a otro de la playlist o se queda quieto.
     private func termino(_ llave: String) {
         guard let v = videos[llave] else { return }
+        let ahora = CACurrentMediaTime()
+        guard ahora - v.termino > 0.5 else { return }
+        v.termino = ahora
         if v.ajustes.alTerminar == .detener {
             v.detenido = true
             v.reproductor.pause()
         } else if let otro = v.ajustes.alAcabar(v.archivo, dela: v.dela, azar: Double.random(in: 0..<1)), otro != v.archivo {
             cambiar(v, a: otro, llave: llave)
+        } else if v.reproductor.rate < 0 {
+            alFinal(v)
         } else {
             v.reproductor.seek(to: .zero)
         }
+    }
+
+    /// Al último cuadro, para ir hacia atrás desde ahí. Sin la duración todavía, se intenta en el siguiente cuadro.
+    private func alFinal(_ v: Video) {
+        guard let d = v.reproductor.currentItem?.duration.seconds, d.isFinite, d > 0.1 else { return }
+        v.desdeElFinal = false
+        v.reproductor.seek(to: CMTime(seconds: d - 0.05, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 }

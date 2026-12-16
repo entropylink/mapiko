@@ -94,7 +94,7 @@ func marcadores() {
 @Test("la timeline pone cues con su fundido y encima las pistas, sin tocar la geometría")
 func aplicarTimeline() throws {
     var m = Mapeo(lienzo: Punto(1920, 1080))
-    let a = m.nueva(.cuadro)
+    let a = m.nueva(.cuadro, contenido: .alineacion)
     let b = m.nueva(.circulo, contenido: .shader("shaders/rayas/rayas.fs"))
     m.capas[m.indice(b)!].parametros = ["ancho": [0.2], "color": [1, 0, 0, 1]]
     var show = Show()

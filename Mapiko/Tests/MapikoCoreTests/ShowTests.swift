@@ -6,7 +6,7 @@ import Testing
 /// Dos superficies: una con la rejilla y otra con un shader.
 private func mapeoDePrueba() -> (Mapeo, Int, Int) {
     var m = Mapeo(lienzo: Punto(1920, 1080))
-    let a = m.nueva(.cuadro)
+    let a = m.nueva(.cuadro, contenido: .alineacion)
     let b = m.nueva(.circulo, contenido: .shader("shaders/rayas/rayas.fs"))
     return (m, a, b)
 }

@@ -31,6 +31,7 @@ nonisolated enum ModoDeSalida: String, Codable, CaseIterable, Sendable {
 extension Contenido {
     var nombre: String {
         switch self {
+        case .nada: "Empty"
         case .alineacion: "Alignment grid"
         case .blanco: "White"
         case .generador(let g): g.nombre
@@ -265,6 +266,10 @@ final class Proyecto {
     static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
     /// La biblioteca de shaders: se ve en Archivos > En mi iPad > Mapiko > Shaders.
     static var carpetaDeBiblioteca: URL { URL.documentosDeMapiko.appending(path: "Shaders", directoryHint: .isDirectory) }
+    /// El efecto que trae la app para tocar un video: además de su imagen, su Speed y su Play Backwards mueven el
+    /// reproductor (ver `Motor.rapidezDeVideoLook`).
+    static let archivoDeVideoLook = "Video Look.fs"
+
     /// Los shaders que trae la app. Se leen la primera vez que se piden.
     static var incluidos: [ShaderIncluido] {
         if let l = listaDeIncluidos { return l }
@@ -339,7 +344,8 @@ final class Proyecto {
 
     private init() {
         var m = Mapeo(lienzo: Punto(1920, 1080))
-        m.nueva(.cuadro)
+        // El primer show sale con la rejilla, para ver de entrada que el proyector responde.
+        m.nueva(.cuadro, contenido: .alineacion)
         mapeo = m
         escenas = Escenas(primera: m)
         Self.mudarDeLaVersionAnterior()
@@ -1012,6 +1018,18 @@ final class Proyecto {
         leerMedios()
         if let r = rutas.first(where: { ($0 as NSString).lastPathComponent == s.fs.lastPathComponent }) ?? rutas.first {
             ponerShader(r)
+        }
+    }
+
+    /// Pone Video Look en las superficies elegidas, hasta abajo de sus efectos (se aplica antes que los demás).
+    func ponerVideoLook() throws {
+        guard let s = Self.incluidos.first(where: { $0.fs.lastPathComponent == Self.archivoDeVideoLook }) else { return }
+        efectoEnGaleria = nil
+        try ponerIncluido(s)
+        cambiarElegidas { c in
+            if let e = c.efectos.last(where: { ($0.ruta as NSString).lastPathComponent == Self.archivoDeVideoLook }) {
+                c.llevarEfectoAbajo(e.id)
+            }
         }
     }
 

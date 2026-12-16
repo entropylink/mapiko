@@ -477,7 +477,7 @@ private struct Croquis: View {
         case .pintura: .orange
         case .generador: .cyan
         case .blanco: .white
-        case .alineacion: .gray
+        case .alineacion, .nada: .gray
         }
     }
 }

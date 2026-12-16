@@ -64,6 +64,7 @@ struct ControlesDeVideo: View {
                     ForEach(AlTerminarVideo.allCases, id: \.self) { Text($0.nombre).tag($0) }
                 }
                 if completo {
+                    videoLook
                     playlist(nombre, ajustes, llave: llave)
                 }
             } header: {
@@ -72,6 +73,23 @@ struct ControlesDeVideo: View {
                 if completo {
                     Text("When It Ends: Loop repeats the video, Next plays the next one in the playlist, Random picks another, Stop holds the last frame. Tap a video in the playlist to play it now. In MIDI Learn, tap any of these to map it to your controller.")
                 }
+            }
+        }
+    }
+
+    /// Tamaño, velocidad, reversa, color y deformación, con música, loops y Motion Presets: el efecto Video Look.
+    @ViewBuilder
+    private var videoLook: some View {
+        if capa.efectos.contains(where: { ($0.ruta as NSString).lastPathComponent == Proyecto.archivoDeVideoLook }) {
+            Label("Video Look is in Effects, below: size, speed, reverse, color and warp, each with its own music and loop.",
+                  systemImage: "slider.horizontal.3")
+                .font(.subheadline)
+                .foregroundStyle(Marca.tenue)
+        } else {
+            Button {
+                try? proyecto.ponerVideoLook()
+            } label: {
+                Label("Add Video Look (Size, Speed, Reverse, Color, Warp)", systemImage: "slider.horizontal.3")
             }
         }
     }
