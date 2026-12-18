@@ -396,8 +396,35 @@ final class Proyecto {
         sonar()
         seleccion = mapeo.capas.last.map { Toque($0.id) }
         fondo = UIImage(contentsOfFile: Self.archivoDeFondo.path(percentEncoded: false))
+        if actualizarIncluidos() { revision += 1 }
         leerMedios()
         leerVersiones()
+    }
+
+    /// Los shaders de la app que el show trae copiados se ponen al día con los de esta versión, para que un slider
+    /// nuevo (el Scratch de Video Look) o un arreglo (la transparencia de los de cámara) llegue también a los shows
+    /// de antes. Solo los de Mapiko ("CREDIT": "Mapiko"): uno ajeno que se llame igual no se toca. Los valores que
+    /// se habían movido se quedan. Dice si cambió alguno.
+    private func actualizarIncluidos() -> Bool {
+        let fm = FileManager.default
+        var deLaApp: [String: URL] = [:]
+        for s in Self.incluidos where s.carpeta == nil { deLaApp[s.fs.lastPathComponent] = s.fs }
+        var cambio = false
+        for carpeta in (try? fm.contentsOfDirectory(atPath: Self.carpetaDeShaders.path(percentEncoded: false))) ?? [] {
+            let dir = Self.carpetaDeShaders.appending(path: carpeta, directoryHint: .isDirectory)
+            for fs in (try? fm.contentsOfDirectory(atPath: dir.path(percentEncoded: false))) ?? [] {
+                guard let nuevo = deLaApp[fs] else { continue }
+                let url = dir.appending(path: fs)
+                guard let viejo = try? String(contentsOf: url, encoding: .utf8), viejo.contains("\"CREDIT\": \"Mapiko\""),
+                      let actual = try? String(contentsOf: nuevo, encoding: .utf8), actual != viejo,
+                      (try? actual.write(to: url, atomically: true, encoding: .utf8)) != nil
+                else { continue }
+                Miniaturas.compartido.olvidar(url)
+                registro.info("Shader de la app puesto al día en el show: \(fs, privacy: .public)")
+                cambio = true
+            }
+        }
+        return cambio
     }
 
     /// Hasta la Fase 3, el mapeo y los medios estaban sueltos en Documentos: se pasan a la carpeta del proyecto.

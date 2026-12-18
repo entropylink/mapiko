@@ -160,7 +160,9 @@ Mapiko abre shaders ISF (los de isf.video, con varios pases) y los Materials y S
 - **Ponerlos:** en "Contenido > Shaders" de la superficie elegida.
   - "Ejemplos de Mapiko" trae 4: rayas, ondas, eco (deja estela) y caleidoscopio.
   - "Materials de MadMapper" trae los 42 de fábrica (licencia Apache 2.0).
-  - Al elegir uno se copia dentro del proyecto, así que viaja con el show.
+  - Al elegir uno se copia dentro del proyecto, así que viaja con el show. Los que trae Mapiko se ponen al día
+    solos al abrir el show con una versión nueva de la app (sus valores movidos se quedan), así un slider nuevo
+    o un arreglo llega también a los shows de antes.
 - **Importar los tuyos:** con "Importar de Archivos…".
   - Elige la carpeta de un Material, o el `.fs` junto con sus `.vs`, `.glsl` e imágenes.
   - Las librerías MadCommon, MadNoise y MadSDF ya vienen en la app.
