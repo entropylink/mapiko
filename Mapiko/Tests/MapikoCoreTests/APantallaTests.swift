@@ -58,3 +58,13 @@ func ordenarCapas() {
     c.llevarEfectoAbajo(b.id)
     #expect(c.efectos.map(\.id) == [b.id, a.id])
 }
+
+@Test func scratchComoDisco() {
+    var e = EntradaISF(nombre: "scratch", tipo: .float)
+    (e.defecto, e.minimo, e.maximo, e.etiqueta) = ([0], [0], [1], "Playback/Scratch: Forward ↔ Backward")
+    #expect(papel(de: e) == .scratch)
+    let mezcla = PresetDeFabrica.mezcla.ajustes(entradas: [e], valores: [:])["scratch"]
+    #expect(mezcla?.senal == .kick && (mezcla?.respuesta?.profundidad ?? 0) >= 0.8)
+    let respirar = PresetDeFabrica.respirar.ajustes(entradas: [e], valores: ["scratch": [0]])["scratch"]?.loop
+    #expect(respirar?.desde == 0 && respirar?.hasta == 1)
+}

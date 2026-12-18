@@ -569,16 +569,16 @@ struct PanelDelIPad: View {
                 }
             }
             if c.superficie.forma != .triangulo {
-                Menu {
-                    ForEach(Self.difuminados, id: \.valor) { d in
-                        Button(d.nombre) {
-                            proyecto.cambiar { m in
-                                if let i = m.indice(c.id) { m.capas[i].difuminado = d.valor }
-                            }
-                        }
+                // De borde duro (0) a muy difuminado. La perilla va al cuadrado: lo fino queda en la primera mitad.
+                VStack(alignment: .leading, spacing: 2) {
+                    LabeledContent("Edge Softness") {
+                        Text(c.difuminado == 0 ? "Hard" : "\(Int((Self.perillaDeBorde(c.difuminado) * 100).rounded())) %")
+                            .monospacedDigit()
                     }
-                } label: {
-                    Opcion("Edge", value: Self.nombreDeBorde(c.difuminado))
+                    Deslizador(value: Binding(get: { Self.perillaDeBorde(c.difuminado) }, set: { x in
+                        let d = x < 0.02 ? 0 : x * x * Self.bordeMaximo
+                        proyecto.cambiarElegidas(clave: "difuminado", conContenido: false) { $0.difuminado = d }
+                    }), in: 0...1)
                 }
             }
             if c.superficie.sePuedeRedondear {
@@ -1124,12 +1124,11 @@ struct PanelDelIPad: View {
         }
     }
 
-    private static let difuminados: [(nombre: String, valor: Double)] = [
-        ("Hard", 0), ("Soft", 0.03), ("Feathered", 0.08), ("Very Feathered", 0.2),
-    ]
+    /// Lo más difuminado: 40 % del alto del lienzo en una máscara, 40 % hacia adentro en un cuadro o un círculo.
+    private static let bordeMaximo = 0.4
 
-    private static func nombreDeBorde(_ valor: Double) -> String {
-        difuminados.first(where: { $0.valor == valor })?.nombre ?? "\(valor)"
+    private static func perillaDeBorde(_ d: Double) -> Double {
+        min(max((d / bordeMaximo).squareRoot(), 0), 1)
     }
 
     private static func nombreDeMalla(_ m: Malla?) -> String {

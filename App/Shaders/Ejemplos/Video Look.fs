@@ -1,5 +1,5 @@
 /*{
-  "DESCRIPTION": "Lo básico para tocar un video en vivo: tamaño, inclinación, espejo, posición, color, deformación, velocidad y reversa. Cada slider puede ir con la música o con un loop. Speed y Play Backwards mueven el video mismo.",
+  "DESCRIPTION": "Lo básico para tocar un video en vivo: tamaño, inclinación, espejo, posición, color, deformación, velocidad y dirección, como un disco de DJ. Cada slider puede ir con la música o con un loop. Speed y Scratch mueven el video mismo.",
   "CREDIT": "Mapiko",
   "ISFVSN": "2",
   "CATEGORIES": [
@@ -19,10 +19,12 @@
       "LABEL": "Playback/Speed"
     },
     {
-      "NAME": "reversa",
-      "TYPE": "bool",
-      "DEFAULT": false,
-      "LABEL": "Playback/Play Backwards"
+      "NAME": "scratch",
+      "TYPE": "float",
+      "DEFAULT": 0.0,
+      "MIN": 0.0,
+      "MAX": 1.0,
+      "LABEL": "Playback/Scratch: Forward ↔ Backward"
     },
     {
       "NAME": "zoom",
@@ -167,7 +169,8 @@
   ]
 }*/
 
-// Speed y Play Backwards no se usan aquí: Mapiko los lee de este efecto y se los da al reproductor del video.
+// Speed y Scratch no se usan aquí: Mapiko los lee de este efecto y se los da al reproductor del video
+// (Scratch: 0 hacia adelante, ½ quieto, 1 hacia atrás).
 
 mat2 rot(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
 vec3 girarMatiz(vec3 c, float h) {

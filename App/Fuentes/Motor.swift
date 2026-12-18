@@ -340,7 +340,8 @@ final class Motor {
                 t = medios.textura(imagen: nombre, revision: revision).map { ($0, false) }
             case .video(let nombre):
                 t = medios.textura(video: nombre, llave: Medios.llave(escena: escena.id, video: nombre), ajustes: c.video ?? AjustesDeVideo(),
-                                   rapidez: rapidezDeVideoLook(c, revision: revision), revision: revision, hora: hora).map { ($0, false) }
+                                   rapidez: rapidezDeVideoLook(c, escena: escena.id, revision: revision, hora: hora),
+                                   revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, tamano: tamano) {
@@ -409,9 +410,9 @@ final class Motor {
         return t
     }
 
-    /// Speed y Play Backwards del efecto Video Look de la superficie, con la música que les toque: por cuánto se
-    /// multiplica la velocidad del video (negativo, hacia atrás). Sin Video Look, 1.
-    private func rapidezDeVideoLook(_ c: CapaDeMapeo, revision: Int) -> Double {
+    /// Speed y Scratch del efecto Video Look de la superficie, con la música y la respuesta que les toque: por
+    /// cuánto se multiplica la velocidad del video (negativo, hacia atrás; Scratch en ½, quieto). Sin Video Look, 1.
+    private func rapidezDeVideoLook(_ c: CapaDeMapeo, escena: Int, revision: Int, hora: CFTimeInterval) -> Double {
         guard let e = c.efectos.first(where: { ($0.ruta as NSString).lastPathComponent == Proyecto.archivoDeVideoLook }),
               case .success(let s) = isf.encabezado(e.ruta, revision: revision) else { return 1 }
         let a = c.ajustes(de: e)
@@ -419,9 +420,18 @@ final class Motor {
         if s.entradas.contains(where: { senal(de: $0, enlaces: a.enlaces) != nil }) {
             aplicarAudio(&v, entradas: s.entradas, enlaces: a.enlaces, senales: isf.senalesDeAudio(), respuestas: a.respuestas)
         }
-        let r = v["velocidad"]?.first ?? 1
-        return (v["reversa"]?.first ?? 0) > 0.5 ? -r : r
+        // Como los sliders del shader: con respuesta, va hacia su valor a su paso (el disco frena y regresa).
+        for n in ["velocidad", "scratch"] {
+            guard let r = a.respuestas[n], let x = v[n]?.first else { continue }
+            let k = "\(escena) \(c.id) \(n)"
+            let y = lookSuave[k].map { seguir($0.valor, hacia: x, dt: max(0, hora - $0.hora), r) } ?? x
+            lookSuave[k] = (y, hora)
+            v[n] = [y]
+        }
+        return (v["velocidad"]?.first ?? 1) * (1 - 2 * (v["scratch"]?.first ?? 0))
     }
+
+    private var lookSuave: [String: (valor: Double, hora: CFTimeInterval)] = [:]
 
     /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así
     /// no se estira), redondeado a múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
@@ -619,7 +629,8 @@ final class Medios {
         var r = min(max(ajustes.velocidad, AjustesDeVideo.velocidades.lowerBound), AjustesDeVideo.velocidades.upperBound) * extra
         // De a décimas: con la música cambia en cada cuadro, y cambiarle la velocidad al reproductor cuesta.
         r = (r * 10).rounded() / 10
-        if r < 0, v.reproductor.currentItem?.canPlayReverse != true { r = -r }
+        // Un video que no se puede tocar hacia atrás se queda quieto en vez de ir hacia adelante.
+        if r < 0, v.reproductor.currentItem?.canPlayReverse != true { r = 0 }
         let rapidez = Float(r)
         if v.enPausa || v.detenido {
             if v.reproductor.rate != 0 { v.reproductor.pause() }

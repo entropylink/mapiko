@@ -266,7 +266,7 @@ final class Proyecto {
     static var carpetaDeShaders: URL { carpetaDeMedios.appending(path: "shaders", directoryHint: .isDirectory) }
     /// La biblioteca de shaders: se ve en Archivos > En mi iPad > Mapiko > Shaders.
     static var carpetaDeBiblioteca: URL { URL.documentosDeMapiko.appending(path: "Shaders", directoryHint: .isDirectory) }
-    /// El efecto que trae la app para tocar un video: además de su imagen, su Speed y su Play Backwards mueven el
+    /// El efecto que trae la app para tocar un video: además de su imagen, su Speed y su Scratch mueven el
     /// reproductor (ver `Motor.rapidezDeVideoLook`).
     static let archivoDeVideoLook = "Video Look.fs"
 

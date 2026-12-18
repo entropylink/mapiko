@@ -81,7 +81,7 @@ struct ControlesDeVideo: View {
     @ViewBuilder
     private var videoLook: some View {
         if capa.efectos.contains(where: { ($0.ruta as NSString).lastPathComponent == Proyecto.archivoDeVideoLook }) {
-            Label("Video Look is in Effects, below: size, speed, reverse, color and warp, each with its own music and loop.",
+            Label("Video Look is in Effects, below: size, speed, scratch (forward or backward, like a DJ), color and warp, each with its own music and loop.",
                   systemImage: "slider.horizontal.3")
                 .font(.subheadline)
                 .foregroundStyle(Marca.tenue)
@@ -89,7 +89,7 @@ struct ControlesDeVideo: View {
             Button {
                 try? proyecto.ponerVideoLook()
             } label: {
-                Label("Add Video Look (Size, Speed, Reverse, Color, Warp)", systemImage: "slider.horizontal.3")
+                Label("Add Video Look (Size, Speed, Scratch, Color, Warp)", systemImage: "slider.horizontal.3")
             }
         }
     }

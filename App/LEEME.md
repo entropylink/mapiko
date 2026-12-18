@@ -113,7 +113,9 @@ El mapeo se guarda solo: al cerrar y abrir la app, las esquinas y el contenido s
 - **Máscara:** tapa de negro lo que tiene abajo en la lista (lo de arriba no). Sus puntos se arrastran como esquinas y la curva pasa por todos.
   - Toca un + para agregar un punto. Toca un punto para quitarlo, volverlo pico (esquina dura, dibujado como cuadro) o moverle las asas.
   - "Tapa" elige entre lo de adentro y lo de afuera.
-  - "Borde" difumina la orilla.
+  - "Edge Softness" (en la forma de la elegida) va de borde duro (Hard, hasta la izquierda) a muy difuminado,
+    hasta 40 % del alto del proyector. La perilla va al cuadrado: la primera mitad es para afinar los bordes
+    suaves. Sirve igual en cuadros y círculos (ahí, hacia adentro de la figura) y en todas las elegidas a la vez.
 - **Grupos:** en "Grupo", junta superficies con un nombre. Al arrastrar una desde adentro, se mueve todo el grupo, menos las que tienen candado.
 - **Recorte de entrada:** con una imagen o un video puesto, "Recorte de entrada" elige qué parte usa la superficie. Sirve para repartir un video entre varias.
 - **Foto de fondo:** toma una foto de la pared parado junto al proyector y elígela en "Foto de fondo". Se ve en el editor, con la opacidad que quieras, para trazar encima; nunca sale por el proyector.
@@ -512,15 +514,18 @@ Todo esto se asigna con MIDI Learn (prender, tocar el control, mover la perilla 
     de tocar un video en vivo. Como cualquier efecto, cada slider va con un sonido (kick, snare, hats, bass,
     melody, level), con su loop o con MIDI, y los Motion Presets (Smart Mix, Punchy, Breathe…) lo arman de un
     toque para empezar de ahí.
-    - Playback: Speed (0 a 2×; multiplica la Speed de arriba; en 0 se congela) y Play Backwards. Estos dos
-      mueven el reproductor mismo: con la música, el video se acelera en los golpes. Hacia atrás, al llegar al
-      principio se repite desde el final o sigue con la playlist. La velocidad va de a décimas.
+    - Playback: Speed (0 a 2×; multiplica la Speed de arriba; en 0 se congela) y Scratch, la dirección como un
+      disco de DJ: hasta la izquierda va hacia adelante, a la mitad se queda quieto y hasta la derecha va hacia
+      atrás. Estos dos mueven el reproductor mismo, con su música y su respuesta (sube y baja a su paso). Los
+      Motion Presets lo tratan como disco: Smart Mix y Punchy lo regresan con cada kick y lo sueltan, Breathe lo
+      lleva y lo trae entero despacio. Hacia atrás, al llegar al principio se repite desde el final o sigue con
+      la playlist; un video que no se puede tocar hacia atrás se queda quieto. La velocidad va de a décimas.
     - Size: Zoom (¼ a 2×), Tilt (±45°), Flip Left–Right, Flip Up–Down y Outside the Video (See Through,
       Repeat o Mirror, para cuando el video queda más chico que la superficie).
     - Position: Left–Right y Down–Up. Los Motion Presets no la mueven.
     - Color: Hue, Saturation, Brightness y Contrast.
     - Warp: Amount, Style (Waves, Ripple o Twist), Wave Count y Speed.
-    - Sirve también sobre una imagen, un shader o una pintura (sin Speed ni Play Backwards).
+    - Sirve también sobre una imagen, un shader o una pintura (sin Speed ni Scratch).
   - **Playlist:** "Add Video to Playlist"; tocar uno lo pone ya; dejarlo presionado para subirlo, bajarlo o
     quitarlo. El video de la superficie es el de inicio.
   - Las superficies de una escena que empiezan con el mismo video comparten reproductor (los recortes siguen en

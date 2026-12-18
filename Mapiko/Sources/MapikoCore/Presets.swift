@@ -19,6 +19,8 @@ public enum Papel: String, CaseIterable, Sendable {
     case movimiento
     /// Lo demás: el bajo.
     case otro
+    /// La dirección de un video, como un disco de DJ: los golpes lo regresan.
+    case scratch
 }
 
 private let sinTocar = ["loop_seconds", "beats", "blackout", "floor", "piso", "reaccion", "reaction", "auto", "reposo",
@@ -26,6 +28,7 @@ private let sinTocar = ["loop_seconds", "beats", "blackout", "floor", "piso", "r
                         "iter", "quality", "calidad", "mode", "modo", "aspect", "borrar", "clear"]
 private let gruposSinTocar = ["master", "audio", "pistas", "tracks", "respuesta", "response", "posicion", "position"]
 private let palabras: [(Papel, [String])] = [
+    (.scratch, ["scratch"]),
     (.color, ["tono", "hue", "color", "sat", "arcoiris", "rainbow", "tinte", "tint", "variedad", "palette", "paleta"]),
     (.movimiento, ["giro", "girar", "rot", "spin", "angle", "angulo", "speed", "velocidad", "avance", "viaje", "travel",
                    "viento", "wind", "desliza", "slide", "drift", "flow"]),
@@ -145,16 +148,18 @@ public enum PresetDeFabrica: String, CaseIterable, Sendable {
                 r[e.nombre] = Self.mezcla(p)
             case .suaveAlAzar:
                 // Los colores, con la melodía o el bajo; lo demás, cualquier sonido. Siempre suave.
-                let opciones: [Senal] = p == .color ? [.melodia, .bajo] : [.kick, .snare, .hats, .bajo, .melodia]
+                let opciones: [Senal] = p == .color ? [.melodia, .bajo] : p == .scratch ? [.kick, .snare, .bajo] : [.kick, .snare, .hats, .bajo, .melodia]
                 let s = opciones[azar.entero(opciones.count)]
+                let hondo = p == .scratch ? azar.entre(0.6, 0.9) : p == .color || p == .movimiento ? azar.entre(0.15, 0.25) : azar.entre(0.25, 0.45)
                 r[e.nombre] = AjusteDeSlider(senal: s, respuesta: Respuesta(subida: azar.entre(0.2, 0.5), bajada: azar.entre(0.8, 1.6),
-                                                                            profundidad: p == .color || p == .movimiento ? azar.entre(0.15, 0.25) : azar.entre(0.25, 0.45)))
+                                                                            profundidad: hondo))
             case .golpes:
                 switch p {
                 case .pulso: r[e.nombre] = AjusteDeSlider(senal: .kick, respuesta: Respuesta(subida: 0, bajada: 0.18, profundidad: 0.6))
                 case .forma: r[e.nombre] = AjusteDeSlider(senal: .snare, respuesta: Respuesta(subida: 0, bajada: 0.15, profundidad: 0.5))
                 case .detalle: r[e.nombre] = AjusteDeSlider(senal: .hats, respuesta: Respuesta(subida: 0, bajada: 0.08, profundidad: 0.45))
                 case .otro: r[e.nombre] = AjusteDeSlider(senal: .bajo, respuesta: Respuesta(subida: 0.02, bajada: 0.25, profundidad: 0.45))
+                case .scratch: r[e.nombre] = AjusteDeSlider(senal: .kick, respuesta: Respuesta(subida: 0, bajada: 0.15, profundidad: 1))
                 case .color, .movimiento: r[e.nombre] = AjusteDeSlider()
                 }
             case .respirar:
@@ -164,9 +169,10 @@ public enum PresetDeFabrica: String, CaseIterable, Sendable {
                 let v = valores[e.nombre]?.first ?? e.defecto?.first ?? lo
                 let x = hi > lo ? min(max((v - lo) / (hi - lo), 0), 1) : 0.5
                 let ancho = p == .color ? 0.08 : p == .movimiento ? 0.1 : 0.15
+                // El scratch va y viene entero: hacia adelante, se frena, hacia atrás y de regreso.
                 let loop = LoopDeSlider(forma: .seno, periodo: [8.0, 16, 32][k % 3], alTempo: true,
                                         fase: (Double(k) * 0.37).truncatingRemainder(dividingBy: 1),
-                                        desde: max(x - ancho, 0), hasta: min(x + ancho, 1))
+                                        desde: p == .scratch ? 0 : max(x - ancho, 0), hasta: p == .scratch ? 1 : min(x + ancho, 1))
                 r[e.nombre] = AjusteDeSlider(respuesta: nil, loop: loop)
                 k += 1
             case .nada:
@@ -184,6 +190,8 @@ public enum PresetDeFabrica: String, CaseIterable, Sendable {
         case .color: AjusteDeSlider(senal: .melodia, respuesta: Respuesta(subida: 0.4, bajada: 1, profundidad: 0.25))
         case .movimiento: AjusteDeSlider(senal: .nivel, respuesta: Respuesta(subida: 0.6, bajada: 1.5, profundidad: 0.2))
         case .otro: AjusteDeSlider(senal: .bajo, respuesta: Respuesta(subida: 0.1, bajada: 0.5, profundidad: 0.35))
+        // Cada kick lo regresa un poco y vuelve a soltarlo, como la mano sobre el disco.
+        case .scratch: AjusteDeSlider(senal: .kick, respuesta: Respuesta(subida: 0.02, bajada: 0.3, profundidad: 0.8))
         }
     }
 }
