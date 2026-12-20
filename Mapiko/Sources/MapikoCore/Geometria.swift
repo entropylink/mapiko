@@ -107,11 +107,22 @@ public struct Superficie: Equatable, Sendable, Codable {
     public var asas: [Punto?]?
     /// Cuadros, triángulos y máscaras: cuánto se redondean sus esquinas, de 0 a 1 (ver Redondeo.swift).
     public var redondeo: Double?
+    /// Solo cuadros: la figura de un objeto que encontró el AI mapping, que recorta el cuadro (todo lo de fuera no se
+    /// ve). Sus puntos van en (u, v) del cuadro, de 0 a 1: si el cuadro se mueve o se deforma, la figura lo sigue.
+    public var figura: [Punto]?
 
     public init(forma: Forma, pts: [Punto], malla: Malla? = nil, grosor: Double? = nil, picos: [Bool]? = nil,
                 nodos: [[Nodo]]? = nil, asas: [Punto?]? = nil) {
         (self.forma, self.pts, self.malla, self.grosor, self.picos) = (forma, pts, malla, grosor, picos)
         (self.nodos, self.asas) = (nodos, asas)
+    }
+
+    /// La figura en pixeles del proyector, o `nil` si no lleva (o no es un cuadro).
+    public var figuraEnLienzo: [Punto]? {
+        guard forma == .cuadro, let figura, figura.count >= 3 else { return nil }
+        if tieneCurvas { return figura.map { punto($0.x, $0.y) } }
+        let h = Homografia(pts)
+        return figura.map { punto($0.x, $0.y, con: h) }
     }
 
     /// Los picos de la máscara, uno por punto (si no cuadran con los puntos, todos hacen curva).

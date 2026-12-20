@@ -49,6 +49,7 @@ struct PanelDelIPad: View {
     @State private var sinCues = false
     /// La pintura abierta en Live Paint, a pantalla completa.
     @State private var pintando: PinturaAbierta?
+    @State private var mapeandoConIA = false
 
     var body: some View {
         NavigationStack {
@@ -121,6 +122,7 @@ struct PanelDelIPad: View {
             .sheet(isPresented: $exportando) {
                 Exportador(url: Proyecto.carpeta) { exportando = false }
             }
+            .sheet(isPresented: $mapeandoConIA) { HojaDeMapeoConIA() }
             .fullScreenCover(item: $pintando) { p in
                 PantallaDePintura(nombre: p.id, superficie: p.superficie) {
                     Miniaturas.compartido.olvidar(Pinturas.compartido.url(p.id))
@@ -444,6 +446,18 @@ struct PanelDelIPad: View {
             botonDeForma("Circle", "circle", .circulo)
             botonDeForma("Line", "line.diagonal", .linea)
             botonDeForma("Mask", "scissors", .mascara)
+            Button { mapeandoConIA = true } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: "wand.and.stars").font(.title3)
+                    Text("AI Map").font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Marca.fondo)
+                .frame(maxWidth: .infinity, minHeight: 58)
+                .background(Marca.lima, in: .rect(cornerRadius: 10))
+                .contentShape(.rect(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("AI Map: find the pieces with the camera and map them")
         }
     }
 
@@ -605,6 +619,16 @@ struct PanelDelIPad: View {
                     Label("Scale to Screen", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
                 .disabled(c.bloqueada)
+            }
+            // La figura que le puso AI Map: si sobra, se quita y queda el cuadro completo.
+            if c.superficie.figura != nil {
+                Button {
+                    proyecto.cambiar { m in
+                        if let i = m.indice(c.id) { m.capas[i].superficie.figura = nil }
+                    }
+                } label: {
+                    Label("Remove the AI Cutout (Show the Whole Quad)", systemImage: "scissors")
+                }
             }
             // Con la misma forma: una figura pasa a máscara (guarda su contenido para cuando regrese) y una
             // máscara a figura (de tres puntos, triángulo; de más, cuadro).

@@ -2,7 +2,9 @@
 // sola cuando un shader pide `camera` o `cameraMask`, y se apaga cuando ninguno la pide en unos segundos, para
 // no calentar el iPad. Vision saca la silueta de las personas: blanco donde hay alguien, aunque les caiga la
 // proyección encima. Para que un brazo o una pierna que se mueve rápido no se pierda, la pose (el esqueleto) que
-// también ve Vision rellena brazos y piernas donde la silueta se quedó corta.
+// también ve Vision rellena brazos y piernas donde la silueta se quedó corta, y la de las manos (21 puntos por mano)
+// pone cada dedo. Al final la silueta chica de Vision se pasa al tamaño de la cámara siguiendo las orillas de la
+// imagen (Silueta.metal): los dedos y el contorno salen al centímetro.
 import AVFoundation
 import Metal
 import Observation
@@ -19,6 +21,12 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     private var cache: CVMetalTextureCache?
     private let peticion = VNGeneratePersonSegmentationRequest()
     private let pose = VNDetectHumanBodyPoseRequest()
+    private let manos: VNDetectHumanHandPoseRequest = {
+        let r = VNDetectHumanHandPoseRequest()
+        r.maximumHandCount = 4
+        return r
+    }()
+    private lazy var refinador = RefinadorDeSilueta(gpu: gpu)
     /// La silueta del cuadro anterior, ya con brazos y piernas: suaviza el parpadeo de un cuadro a otro.
     private var anterior: [UInt8] = []
     private let manejador = VNSequenceRequestHandler()
@@ -32,6 +40,8 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     /// Guarda el búfer de la cámara mientras su textura se usa.
     private var color: CVMetalTexture?
     private var silueta: (any MTLTexture)?
+    /// El último cuadro tal cual y su número, para las fotos del AI mapping.
+    private var ultimo: (bufer: CVPixelBuffer, numero: Int)?
     private var frio = false
     /// Solo si algún shader lee la silueta: con Bright UV o Dark Backlight la IA no corre.
     private var conSilueta = false
@@ -48,6 +58,24 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         cerrojo.lock()
         defer { cerrojo.unlock() }
         return (color.flatMap { CVMetalTextureGetTexture($0) }, silueta)
+    }
+
+    func foto() -> (bufer: CVPixelBuffer, numero: Int)? {
+        cerrojo.lock()
+        defer { cerrojo.unlock() }
+        return ultimo
+    }
+
+    /// Durante el escaneo del AI mapping la cámara no corrige sola la luz, el color ni el foco: si no, cada patrón
+    /// se vería con otra exposición. Corre en `cola`.
+    func fijarExposicion(_ si: Bool) {
+        guard let d = (sesion.inputs.first as? AVCaptureDeviceInput)?.device, (try? d.lockForConfiguration()) != nil else { return }
+        let (exposicion, color, foco): (AVCaptureDevice.ExposureMode, AVCaptureDevice.WhiteBalanceMode, AVCaptureDevice.FocusMode) =
+            si ? (.locked, .locked, .locked) : (.continuousAutoExposure, .continuousAutoWhiteBalance, .continuousAutoFocus)
+        if d.isExposureModeSupported(exposicion) { d.exposureMode = exposicion }
+        if d.isWhiteBalanceModeSupported(color) { d.whiteBalanceMode = color }
+        if d.isFocusModeSupported(foco) { d.focusMode = foco }
+        d.unlockForConfiguration()
     }
 
     /// En Modo Frío la silueta se calcula uno sí y uno no, y con la calidad rápida.
@@ -140,6 +168,7 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         cerrojo.lock()
         color = nil
         silueta = nil
+        ultimo = nil
         cerrojo.unlock()
     }
 
@@ -156,9 +185,16 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         if pedida, !enFrio || cuadro % 2 == 0 {
             let calidad: VNGeneratePersonSegmentationRequest.QualityLevel = enFrio ? .fast : .balanced
             if peticion.qualityLevel != calidad { peticion.qualityLevel = calidad }
+            // En Modo Frío las manos se buscan uno sí y uno no de los cuadros con silueta, y no se afina la orilla.
+            let conManos = !enFrio || cuadro % 4 == 0
             do {
-                try manejador.perform([peticion, pose], on: pb)
-                if let m = peticion.results?.first?.pixelBuffer { nueva = copiar(m, poses: pose.results ?? []) }
+                try manejador.perform(conManos ? [peticion, pose, manos] : [peticion, pose], on: pb)
+                if let m = peticion.results?.first?.pixelBuffer {
+                    nueva = copiar(m, poses: pose.results ?? [], manos: conManos ? manos.results ?? [] : [])
+                    if !enFrio, let chica = nueva, let t, let imagen = CVMetalTextureGetTexture(t) {
+                        nueva = refinador?.afinar(chica, con: imagen) ?? chica
+                    }
+                }
             } catch {
                 registroDeCamara.error("sin silueta: \(error.localizedDescription, privacy: .public)")
             }
@@ -166,12 +202,14 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         cerrojo.lock()
         if let t { color = t }
         if let nueva { silueta = nueva }
+        ultimo = (pb, cuadro)
         cerrojo.unlock()
     }
 
-    /// La máscara de Vision (un byte por punto), con brazos y piernas de la pose y suavizada contra el cuadro
-    /// anterior, a una de las tres texturas de la silueta.
-    private func copiar(_ m: CVPixelBuffer, poses: [VNHumanBodyPoseObservation]) -> (any MTLTexture)? {
+    /// La máscara de Vision (un byte por punto), con brazos, piernas y dedos de las poses y suavizada contra el
+    /// cuadro anterior, a una de las tres texturas de la silueta.
+    private func copiar(_ m: CVPixelBuffer, poses: [VNHumanBodyPoseObservation],
+                        manos: [VNHumanHandPoseObservation]) -> (any MTLTexture)? {
         let w = CVPixelBufferGetWidth(m), h = CVPixelBufferGetHeight(m)
         if siluetas.count != 3 || siluetas[0].width != w || siluetas[0].height != h {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
@@ -193,6 +231,7 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         }
         CVPixelBufferUnlockBaseAddress(m, .readOnly)
         for p in poses { rellenarExtremidades(p, en: &mascara, w, h) }
+        for p in manos { rellenarMano(p, en: &mascara, w, h) }
         // Lo que aparece entra de golpe (un brazo que se mueve no se queda atrás); lo que se va baja en dos cuadros:
         // así un hueco de un solo cuadro no parpadea.
         if anterior.count == mascara.count {
@@ -224,23 +263,7 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         let torso = ((cuello - raiz) * (cuello - raiz)).sum().squareRoot()
         guard torso > 4, valor((cuello + raiz) / 2) > 128 else { return }
         func capsula(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ radio: Double) {
-            let r = radio * torso
-            let (x0, x1) = (max(Int(min(a.x, b.x) - r - 2), 0), min(Int(max(a.x, b.x) + r + 2), w - 1))
-            let (y0, y1) = (max(Int(min(a.y, b.y) - r - 2), 0), min(Int(max(a.y, b.y) + r + 2), h - 1))
-            guard x0 <= x1, y0 <= y1 else { return }
-            let ab = b - a
-            let largo = max((ab * ab).sum(), 1e-6)
-            for y in y0...y1 {
-                for x in x0...x1 {
-                    let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
-                    let t = min(max(((q - a) * ab).sum() / largo, 0), 1)
-                    let d = q - (a + ab * t)
-                    // Orilla suave de un punto y medio: sin escalones.
-                    let cubre = min(max((r - (d * d).sum().squareRoot()) / 1.5 + 0.5, 0), 1)
-                    let v = UInt8(cubre * 240)
-                    if v > m[y * w + x] { m[y * w + x] = v }
-                }
-            }
+            Self.capsula(a, b, radio * torso, en: &m, w, h)
         }
         let tramos: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName, Double)] = [
             (.leftShoulder, .leftElbow, 0.10), (.leftElbow, .leftWrist, 0.08),
@@ -258,6 +281,143 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         for tobillo in [VNHumanBodyPoseObservation.JointName.leftAnkle, .rightAnkle] {
             if let t = punto(tobillo) { capsula(t, t, 0.09) }
         }
+    }
+
+    /// Una mano: la palma y cada dedo por sus cuatro puntos, del grueso de un dedo de verdad (relativo a lo que mide
+    /// la mano). Solo si la muñeca o los nudillos caen en la silueta, para no pintar una mano que no es de nadie.
+    private func rellenarMano(_ p: VNHumanHandPoseObservation, en m: inout [UInt8], _ w: Int, _ h: Int) {
+        guard let puntos = try? p.recognizedPoints(.all) else { return }
+        func punto(_ j: VNHumanHandPoseObservation.JointName) -> SIMD2<Double>? {
+            guard let q = puntos[j], q.confidence > 0.3 else { return nil }
+            return SIMD2(q.location.x * Double(w), (1 - q.location.y) * Double(h))
+        }
+        func valor(_ q: SIMD2<Double>) -> UInt8 {
+            let (x, y) = (Int(q.x), Int(q.y))
+            return x >= 0 && y >= 0 && x < w && y < h ? m[y * w + x] : 0
+        }
+        guard let muneca = punto(.wrist), let medio = punto(.middleMCP) else { return }
+        let largo = ((medio - muneca) * (medio - muneca)).sum().squareRoot()
+        guard largo > 1.5, max(valor(muneca), valor(medio)) > 100 else { return }
+        // Un dedo mide un sexto de la muñeca al nudillo de en medio; nunca menos de tres cuartos de punto.
+        let dedo = max(largo * 0.09, 0.75)
+        func capsula(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ r: Double) { Self.capsula(a, b, r, en: &m, w, h) }
+        capsula(muneca, medio, largo * 0.3)
+        if let i = punto(.indexMCP), let c = punto(.littleMCP) { capsula(i, c, largo * 0.14) }
+        let dedos: [[VNHumanHandPoseObservation.JointName]] = [
+            [.thumbCMC, .thumbMP, .thumbIP, .thumbTip],
+            [.indexMCP, .indexPIP, .indexDIP, .indexTip],
+            [.middleMCP, .middlePIP, .middleDIP, .middleTip],
+            [.ringMCP, .ringPIP, .ringDIP, .ringTip],
+            [.littleMCP, .littlePIP, .littleDIP, .littleTip]]
+        for (k, cadena) in dedos.enumerated() {
+            // El pulgar sale de la muñeca.
+            var antes: SIMD2<Double>? = k == 0 ? muneca : nil
+            for (n, j) in cadena.enumerated() {
+                guard let q = punto(j) else { antes = nil; continue }
+                // La punta, un poco más delgada.
+                if let a = antes { capsula(a, q, n == cadena.count - 1 ? dedo * 0.85 : dedo) }
+                antes = q
+            }
+        }
+    }
+
+    /// Una cápsula (un segmento con grueso `r` en puntos de la máscara) sumada a la máscara, con orilla suave.
+    private static func capsula(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ r: Double, en m: inout [UInt8], _ w: Int, _ h: Int) {
+        let (x0, x1) = (max(Int(min(a.x, b.x) - r - 2), 0), min(Int(max(a.x, b.x) + r + 2), w - 1))
+        let (y0, y1) = (max(Int(min(a.y, b.y) - r - 2), 0), min(Int(max(a.y, b.y) + r + 2), h - 1))
+        guard x0 <= x1, y0 <= y1 else { return }
+        let ab = b - a
+        let largo = max((ab * ab).sum(), 1e-6)
+        for y in y0...y1 {
+            for x in x0...x1 {
+                let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+                let t = min(max(((q - a) * ab).sum() / largo, 0), 1)
+                let d = q - (a + ab * t)
+                // Orilla suave de un punto y medio: sin escalones.
+                let cubre = min(max((r - (d * d).sum().squareRoot()) / 1.5 + 0.5, 0), 1)
+                let v = UInt8(cubre * 240)
+                if v > m[y * w + x] { m[y * w + x] = v }
+            }
+        }
+    }
+}
+
+/// Pasa la silueta chica de Vision al tamaño de la cámara con el filtro guiado de Silueta.metal. Corre en la cola
+/// de la cámara, con su propia cola de la GPU; cuesta menos de medio milisegundo en el M1.
+nonisolated final class RefinadorDeSilueta: @unchecked Sendable {
+    private let gpu: any MTLDevice
+    private let cola: any MTLCommandQueue
+    private let juntar, caja, coeficientes, aplicar: any MTLComputePipelineState
+    /// Las de la máscara chica (dos de trabajo y la de a y b), y tres grandes que se turnan como las de la silueta.
+    private var x, y, ab: (any MTLTexture)?
+    private var grandes: [any MTLTexture] = []
+    private var turno = 0
+
+    init?(gpu: any MTLDevice) {
+        guard let cola = gpu.makeCommandQueue(), let b = gpu.makeDefaultLibrary() else { return nil }
+        func tuberia(_ n: String) -> (any MTLComputePipelineState)? {
+            b.makeFunction(name: n).flatMap { try? gpu.makeComputePipelineState(function: $0) }
+        }
+        guard let j = tuberia("siluetaJuntar"), let c = tuberia("siluetaCaja"),
+              let co = tuberia("siluetaCoeficientes"), let a = tuberia("siluetaAplicar") else {
+            registroDeCamara.error("sin los shaders de la silueta fina")
+            return nil
+        }
+        self.gpu = gpu
+        self.cola = cola
+        juntar = j
+        caja = c
+        coeficientes = co
+        aplicar = a
+    }
+
+    func afinar(_ chica: any MTLTexture, con imagen: any MTLTexture) -> (any MTLTexture)? {
+        let (w, h, W, H) = (chica.width, chica.height, imagen.width, imagen.height)
+        guard W > w, H > h else { return nil }
+        func textura(_ f: MTLPixelFormat, _ a: Int, _ b: Int) -> (any MTLTexture)? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: a, height: b, mipmapped: false)
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .private
+            return gpu.makeTexture(descriptor: d)
+        }
+        if x?.width != w || x?.height != h {
+            (x, y, ab) = (textura(.rgba32Float, w, h), textura(.rgba32Float, w, h), textura(.rg16Float, w, h))
+        }
+        if grandes.count != 3 || grandes[0].width != W || grandes[0].height != H {
+            grandes = (0..<3).compactMap { _ in textura(.r8Unorm, W, H) }
+        }
+        guard let x, let y, let ab, grandes.count == 3,
+              let cb = cola.makeCommandBuffer(), let e = cb.makeComputeCommandEncoder() else { return nil }
+        turno = (turno + 1) % 3
+        let salida = grandes[turno]
+        // La ventana: unos 7 puntos de la cámara a cada lado. Eps: qué tanto contraste hace falta para seguir una orilla.
+        var radio = Int32(max(2, (Double(w) / 170).rounded()))
+        var eps: Float = 0.0008
+        func correr(_ t: any MTLComputePipelineState, _ texturas: [any MTLTexture], ancho: Int, alto: Int) {
+            e.setComputePipelineState(t)
+            for (i, tx) in texturas.enumerated() { e.setTexture(tx, index: i) }
+            let g = MTLSize(width: 16, height: 16, depth: 1)
+            e.dispatchThreadgroups(MTLSize(width: (ancho + 15) / 16, height: (alto + 15) / 16, depth: 1), threadsPerThreadgroup: g)
+        }
+        func cajas(_ de: any MTLTexture, _ medio: any MTLTexture, _ a: any MTLTexture) {
+            var lado = SIMD2<Int32>(1, 0), abajo = SIMD2<Int32>(0, 1)
+            e.setBytes(&radio, length: 4, index: 1)
+            e.setBytes(&lado, length: 8, index: 0)
+            correr(caja, [de, medio], ancho: w, alto: h)
+            e.setBytes(&abajo, length: 8, index: 0)
+            correr(caja, [medio, a], ancho: w, alto: h)
+        }
+        correr(juntar, [imagen, chica, x], ancho: w, alto: h)
+        cajas(x, y, x)
+        e.setBytes(&eps, length: 4, index: 0)
+        correr(coeficientes, [x, y], ancho: w, alto: h)
+        cajas(y, x, ab)
+        correr(aplicar, [imagen, ab, salida], ancho: W, alto: H)
+        e.endEncoding()
+        cb.commit()
+        // La cámara espera a la GPU (menos de un milisegundo): así la textura ya está lista cuando el dibujo la lee.
+        cb.waitUntilCompleted()
+        return cb.status == .completed ? salida : nil
     }
 }
 
@@ -325,6 +485,18 @@ final class Camara {
             }
         }
         return captura?.texturas() ?? (nil, nil)
+    }
+
+    /// Para el AI mapping: el último cuadro de la cámara y su número (crece con cada cuadro). La enciende si hace
+    /// falta y la mantiene encendida mientras se pida, como un shader.
+    func foto(gpu: any MTLDevice) -> (bufer: CVPixelBuffer, numero: Int)? {
+        _ = texturas(gpu: gpu, silueta: false)
+        return captura?.foto()
+    }
+
+    func fijarExposicion(_ si: Bool) {
+        guard let c = captura else { return }
+        c.cola.async { c.fijarExposicion(si) }
     }
 
     private func encender(_ gpu: any MTLDevice) {

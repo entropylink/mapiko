@@ -555,6 +555,12 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
   si la silueta sí encontró el torso de esa persona. Lo que aparece entra de golpe y lo que se va baja en dos
   cuadros (sin parpadeo ni retraso). En los shaders la silueta se corta a la mitad (`smoothstep(0.3, 0.7)`): la
   orilla sale nítida y redonda en vez de borrosa.
+- **Dedos y orilla al centímetro:** Vision también saca las manos (`VNDetectHumanHandPoseRequest`, hasta cuatro
+  manos, 21 puntos cada una) y cada dedo se rellena como una cápsula de su grueso, solo si la muñeca cae en la
+  silueta. Luego un filtro guiado en la GPU (`Silueta.metal`) pasa la silueta chica de Vision al tamaño de la cámara
+  (1280 × 720) siguiendo las orillas de la imagen: entre los dedos, el pelo y el contorno sale lo que la cámara ve,
+  no un borrón. Lo pesado corre en la silueta chica: cuesta menos de medio milisegundo. En Modo Frío no se afina la
+  orilla y las manos se buscan la mitad de las veces.
 - **De dónde sale la silueta** ("Silhouette From", en los cuatro incluidos, con "Threshold" para el corte):
   - **Person:** la IA de arriba. Funciona con luz normal y aunque les caiga la proyección.
   - **Bright UV:** lo que brilla, para un traje fluorescente con luz negra en un cuarto oscuro. Mejor con UV de
@@ -591,3 +597,23 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
   fácil es proyectar en la pared o pantalla detrás o al lado de quien baila. Para caerle encima del cuerpo, la
   cámara va junto al lente del proyector y se ajusta con Zoom y Position.
 - Todos los deslizadores se asignan al Oxygen con MIDI Learn, como cualquier shader.
+
+## AI Map: la cámara mapea por ti
+
+En Surfaces, el botón lima **AI Map** (junto a las formas). La cámara (la Brio o la del iPad) encuentra las piezas y
+Mapiko les pone superficies ya acomodadas, con la rejilla de alineación puesta para revisar y todas en el grupo
+"AI Map" (Undo las quita todas). Todo corre en el iPad con Vision: no hace falta internet ni una clave de Claude.
+
+- **Scan with the Projector** (lo preciso): el proyector ilumina todo en blanco para la foto y luego echa franjas en
+  código Gray, 8 bits de columnas y 8 de filas, cada patrón con su inverso (32 cuadros, unos 12 segundos, con la
+  exposición de la cámara fija). De cada punto de la cámara sale qué columna y qué fila del proyector le cae: la
+  cámara no tiene que estar en el lente. Cada esquina y cada punto de una orilla se pasa al proyector ajustando un
+  plano a sus vecinos (más fino que una franja: en las pruebas, menos de un pixel con franjas de 7.5), y en la
+  orilla de un objeto solo cuentan los vecinos de adentro (los de la pared de atrás caen en otro lugar).
+  La matemática está en `MapikoCore/Escaneo.swift`, con sus pruebas.
+- **From a Photo Only:** al instante, pero la cámara tiene que estar en el lente del proyector, viendo igual.
+- **Qué encuentra:** rectángulos (marcos, cuadros, ventanas, pantallas, caras de cajas) como cuadros con sus cuatro
+  esquinas en perspectiva; y objetos sueltos de cualquier forma como un cuadro recortado a su orilla. Ese recorte
+  (`Superficie.figura`) va en coordenadas del cuadro: si mueves o deformas el cuadro, la figura lo sigue.
+  "Remove the AI Cutout" lo quita. No toma la pared entera ni la proyección misma.
+- Mejor en un cuarto oscuro, sin nadie moviéndose. Si la cámara no ve la luz del proyector, lo dice.

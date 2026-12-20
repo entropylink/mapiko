@@ -29,6 +29,18 @@ private struct Estilo {
     var lienzo = SIMD2<Float>(1, 1)
 }
 
+/// Mismo orden y tamaño que `PatronDeLuz` en Render.metal: lo que proyecta el AI mapping mientras escanea.
+struct PatronDeLuz: Equatable {
+    var eje: Int32
+    var bit: Int32 = 0
+    var bits: Int32 = 0
+    var invertido: Int32 = 0
+    var lienzo = SIMD2<Float>(1, 1)
+
+    static let blanco = PatronDeLuz(eje: 2)
+    static let negro = PatronDeLuz(eje: 3)
+}
+
 /// Mismo orden y tamaño que `Mezclador` en Render.metal.
 private struct Mezclador {
     var tipo: Int32
@@ -49,6 +61,8 @@ private struct Llave: Hashable {
 }
 
 final class Motor {
+    /// Mientras el AI mapping escanea, todas las salidas proyectan esto en lugar del show.
+    static var patron: PatronDeLuz?
     /// `nil` solo si no hay GPU de Metal, lo que no pasa en un iPad real.
     static let compartido: Motor? = Motor()
     static let formato = MTLPixelFormat.bgra8Unorm
@@ -127,8 +141,8 @@ final class Motor {
         dm.sAddressMode = .clampToEdge
         dm.tAddressMode = .clampToEdge
         var tuberias: [String: MTLRenderPipelineState] = [:]
-        for f in ["conTextura", "blanco", "alineacion", "generador", "tapa"] {
-            for mezcla in Mezcla.allCases where f != "tapa" || mezcla == .normal {
+        for f in ["conTextura", "blanco", "alineacion", "generador", "tapa", "patronDeLuz"] {
+            for mezcla in Mezcla.allCases where (f != "tapa" && f != "patronDeLuz") || mezcla == .normal {
                 guard let t = tuberia(f, mezcla) else { return nil }
                 tuberias[Motor.clave(f, mezcla)] = t
             }
@@ -234,6 +248,16 @@ final class Motor {
         var vista = SIMD4<Float>(Float(z.minX), Float(z.minY), Float(z.width), Float(z.height))
         cod.setVertexBytes(&vista, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         cod.setFragmentSamplerState(muestreo, index: 0)
+        if var p = Motor.patron, let q = cuadroDe(mapeo.lienzo) {
+            p.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
+            cod.setRenderPipelineState(tuberia("patronDeLuz", .normal))
+            cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
+            cod.setFragmentBytes(&p, length: MemoryLayout<PatronDeLuz>.stride, index: 0)
+            cod.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16,
+                                      indexBuffer: q.indices, indexBufferOffset: 0)
+            cod.endEncoding()
+            return
+        }
         let tiempo = Float(hora - inicio)
         for c in mapeo.capas where !c.oculta {
             let llave = Llave(escena: escena.id, id: c.id)
@@ -262,7 +286,9 @@ final class Motor {
                                 tinte: SIMD4<Float>(c.colorDeTinte.count >= 3 ? c.colorDeTinte.prefix(3).map(Float.init) + [Float(c.tenido)] : [0, 0, 0, 0]))
             cod.setVertexBuffer(m.vertices, offset: 0, index: 0)
             // Esquinas redondeadas: la forma redondeada, dibujada en una textura del lienzo, recorta el contenido.
-            if c.superficie.redondeoEfectivo > 0, let t = tapaDe(c, llave, lienzo: mapeo.lienzo) {
+            // La figura del AI mapping recorta igual.
+            if c.superficie.redondeoEfectivo > 0 || c.superficie.figura != nil,
+               let t = tapaDe(c, llave, lienzo: mapeo.lienzo) {
                 cod.setFragmentTexture(t, index: 1)
                 estilo.recortar = 1
                 estilo.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
@@ -489,6 +515,8 @@ final class Motor {
         if let t = tapas[llave], t.superficie == c.superficie, t.difuminado == difuminado, t.lienzo == lienzo {
             return t.textura
         }
+        // Con figura (la de un objeto que encontró el AI mapping), esa figura; si no, el borde redondeado.
+        let figura = c.superficie.forma == .mascara ? nil : c.superficie.figuraEnLienzo
         let tramos = c.superficie.bordeRedondeado
         let f = min(1, 1920 / lienzo.x)
         let (w, h) = (max(Int(lienzo.x * f), 1), max(Int(lienzo.y * f), 1))
@@ -498,8 +526,12 @@ final class Motor {
         else { return nil }
         func cg(_ p: Punto) -> CGPoint { CGPoint(x: p.x, y: p.y) }
         let camino = CGMutablePath()
-        camino.move(to: cg(primero.a))
-        for t in tramos { camino.addCurve(to: cg(t.b), control1: cg(t.c1), control2: cg(t.c2)) }
+        if let figura {
+            camino.addLines(between: figura.map(cg))
+        } else {
+            camino.move(to: cg(primero.a))
+            for t in tramos { camino.addCurve(to: cg(t.b), control1: cg(t.c1), control2: cg(t.c2)) }
+        }
         camino.closeSubpath()
         // La memoria empieza por la fila de arriba: se voltea para dibujar con y hacia abajo, como el lienzo.
         ctx.translateBy(x: 0, y: CGFloat(h))

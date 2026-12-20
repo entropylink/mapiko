@@ -261,3 +261,25 @@ fragment float4 transicion(Fragmento f [[stage_in]],
         return k < 0.5 ? desde.sample(muestreo, uv) : hacia.sample(muestreo, uv);
     }
 }
+
+// Mismo orden y tamaño que PatronDeLuz en Motor.swift.
+struct PatronDeLuz {
+    int eje;        // 0 columnas, 1 filas, 2 todo blanco, 3 todo negro
+    int bit;        // cuál bit del código Gray, 0 el más grueso
+    int bits;       // cuántos bits: el lienzo se parte en 2^bits franjas
+    int invertido;  // 1: blanco y negro al revés
+    float2 lienzo;
+};
+
+// Lo que proyecta el AI mapping para saber qué punto del proyector ve la cámara en cada punto de su imagen: franjas
+// en código Gray (una franja cambia un solo bit con su vecina, así un error de la cámara cuesta una franja y no más).
+fragment float4 patronDeLuz(Fragmento f [[stage_in]], constant PatronDeLuz &p [[buffer(0)]]) {
+    if (p.eje >= 2) return float4(float3(p.eje == 2 ? 1.0 : 0.0), 1.0);
+    float t = p.eje == 0 ? f.pix.x / p.lienzo.x : f.pix.y / p.lienzo.y;
+    int n = 1 << p.bits;
+    int franja = clamp(int(floor(t * float(n))), 0, n - 1);
+    int gris = franja ^ (franja >> 1);
+    int b = (gris >> (p.bits - 1 - p.bit)) & 1;
+    if (p.invertido != 0) b = 1 - b;
+    return float4(float3(float(b)), 1.0);
+}
