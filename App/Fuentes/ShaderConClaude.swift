@@ -14,11 +14,11 @@ import SwiftUI
 
 /// La llave de la API de Claude, en el llavero del iPad.
 nonisolated enum LlaveDeClaude {
-    private static let consulta: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "mx.entropy.mapiko.claude",
-        kSecAttrAccount as String: "api-key",
-    ]
+    private static var consulta: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "mx.entropy.mapiko.claude",
+         kSecAttrAccount as String: "api-key"]
+    }
 
     static func leer() -> String? {
         var q = consulta
@@ -43,7 +43,7 @@ nonisolated enum LlaveDeClaude {
 }
 
 /// Lo que respondió mal la API, ya en palabras para el panel.
-private struct ErrorDeClaude: Error {
+nonisolated private struct ErrorDeClaude: Error {
     let texto: String
 }
 
