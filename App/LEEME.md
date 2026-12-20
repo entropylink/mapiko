@@ -617,3 +617,26 @@ Mapiko les pone superficies ya acomodadas, con la rejilla de alineación puesta 
   (`Superficie.figura`) va en coordenadas del cuadro: si mueves o deformas el cuadro, la figura lo sigue.
   "Remove the AI Cutout" lo quita. No toma la pared entera ni la proyección misma.
 - Mejor en un cuarto oscuro, sin nadie moviéndose. Si la cámara no ve la luz del proyector, lo dice.
+- **Every Piece** (el interruptor de arriba): en vez de marcos y objetos, cada libro de un librero, cada ladrillo o
+  cada azulejo es su propia superficie. La foto se parte por sus orillas de color; las letras de un lomo también son
+  orillas, así que los pedazos vecinos del mismo color que juntos siguen siendo una tira del mismo grueso se juntan
+  (dos libros iguales apilados no). A cada pieza se le ajusta un rectángulo girado. Salen todas elegidas y con One
+  Picture: el shader o video que se toque pasa por todas como una sola imagen. Cada AI Map va a su propio grupo
+  ("AI Map", "AI Map 2"…). En `MapikoCore/Piezas.swift`, con pruebas de un librero sintético.
+
+## One Picture: una sola imagen sobre muchas superficies
+
+En Arrange, con la superficie en un grupo: **One Picture Across the Group**. El contenido de todas las del grupo se
+ve como una sola imagen extendida sobre el rectángulo del lienzo que cubren juntas, en el lugar donde cae cada una
+(como proyectar de frente sobre todas). Un shader se dibuja **una sola vez** para todo el grupo, del tamaño de esa
+zona, con los valores y efectos de la primera: 300 libros cuestan lo mismo que uno. Mover un control del shader lo
+mueve en todas. Con videos e imágenes también funciona (cada superficie lee su parte).
+
+## Create a Shader with Claude
+
+En el contenido de la superficie, **Create a Shader with Claude**: se describe con palabras y Claude (Opus 5.5, por
+la API) escribe un shader ISF a la medida. Con One Picture, Claude recibe dónde cae cada pieza dentro de la imagen
+(hasta 300), para hacer cosas como "cada lomo un pixel". Sabe usar las señales de la música (kick, snare…), la
+cámara y pases con memoria para juegos con botones o pads MIDI. Antes de ponerlo, el iPad lo compila con el mismo
+compilador de siempre; si falla, Claude recibe el error y lo corrige (hasta tres intentos). Queda en My Shaders.
+La llave de la API la escribe quien usa la app: se guarda en el llavero del iPad y solo viaja a Anthropic.

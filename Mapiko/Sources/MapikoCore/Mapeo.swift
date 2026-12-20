@@ -84,6 +84,9 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     public var grupo: String?
     /// Qué parte de la imagen o del video se usa; `nil` es todo. Sirve para repartir un video entre superficies.
     public var recorte: Recorte?
+    /// One Picture: el contenido se ve como una sola imagen extendida sobre todas las superficies unidas de su
+    /// grupo, en el lugar del lienzo donde cae cada una (como si se proyectara de frente sobre todas juntas).
+    public var unida = false
     /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro. En una superficie con mezcla de máscara,
     /// tapa donde el contenido es blanco en vez de donde es negro.
     public var invertida = false
@@ -134,6 +137,7 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         difuminado = try c.decodeIfPresent(Double.self, forKey: .difuminado) ?? 0
         grupo = try c.decodeIfPresent(String.self, forKey: .grupo)
         recorte = try c.decodeIfPresent(Recorte.self, forKey: .recorte)
+        unida = try c.decodeIfPresent(Bool.self, forKey: .unida) ?? false
         invertida = try c.decodeIfPresent(Bool.self, forKey: .invertida) ?? false
         opacidad = try c.decodeIfPresent(Double.self, forKey: .opacidad) ?? 1
         mezcla = try c.decodeIfPresent(Mezcla.self, forKey: .mezcla) ?? .normal
@@ -482,6 +486,29 @@ public struct Mapeo: Equatable, Sendable, Codable {
             if let g = c.grupo, !vistos.contains(g) { vistos.append(g) }
         }
         return vistos
+    }
+
+    /// One Picture: el rectángulo del lienzo (esquina mínima y máxima) que cubren las superficies unidas de cada
+    /// grupo, sin contar las ocultas ni las máscaras. Es donde se extiende la imagen que comparten.
+    public func zonasUnidas() -> [String: (min: Punto, max: Punto)] {
+        var r: [String: (min: Punto, max: Punto)] = [:]
+        for c in capas where c.unida && !c.oculta && c.superficie.forma != .mascara {
+            guard let g = c.grupo, !c.superficie.pts.isEmpty else { continue }
+            var (a, b) = r[g] ?? (Punto(.infinity, .infinity), Punto(-.infinity, -.infinity))
+            for p in c.superficie.pts {
+                a = pointwiseMin(a, p)
+                b = pointwiseMax(b, p)
+            }
+            r[g] = (a, b)
+        }
+        return r.filter { $0.value.max.x > $0.value.min.x && $0.value.max.y > $0.value.min.y }
+    }
+
+    /// Las que comparten una sola imagen con esta (unidas, del mismo grupo y con el mismo contenido), con ella.
+    /// Mover un control del shader en una lo mueve en todas: el shader se dibuja una vez para todas.
+    public func unidasCon(_ id: Int) -> [Int] {
+        guard let c = capa(id), c.unida, let g = c.grupo else { return capa(id) == nil ? [] : [id] }
+        return capas.filter { $0.unida && $0.grupo == g && $0.contenido == c.contenido }.map(\.id)
     }
 
     /// Las superficies que se mueven junto con esta: las de su grupo, o solo ella si no tiene grupo.

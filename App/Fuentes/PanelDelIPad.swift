@@ -50,6 +50,7 @@ struct PanelDelIPad: View {
     /// La pintura abierta en Live Paint, a pantalla completa.
     @State private var pintando: PinturaAbierta?
     @State private var mapeandoConIA = false
+    @State private var creandoConClaude = false
 
     var body: some View {
         NavigationStack {
@@ -123,6 +124,7 @@ struct PanelDelIPad: View {
                 Exportador(url: Proyecto.carpeta) { exportando = false }
             }
             .sheet(isPresented: $mapeandoConIA) { HojaDeMapeoConIA() }
+            .sheet(isPresented: $creandoConClaude) { HojaDeShaderConClaude() }
             .fullScreenCover(item: $pintando) { p in
                 PantallaDePintura(nombre: p.id, superficie: p.superficie) {
                     Miniaturas.compartido.olvidar(Pinturas.compartido.url(p.id))
@@ -663,6 +665,18 @@ struct PanelDelIPad: View {
             } label: {
                 Opcion("Group", value: c.grupo ?? "none")
             }
+            if let g = c.grupo, c.superficie.forma != .mascara {
+                // One Picture: lo que muestra el grupo se ve como una sola imagen sobre todas sus superficies.
+                Toggle(isOn: Binding(get: { c.unida }, set: { si in
+                    proyecto.cambiar { m in
+                        for i in m.capas.indices where m.capas[i].grupo == g && m.capas[i].superficie.forma != .mascara {
+                            m.capas[i].unida = si
+                        }
+                    }
+                })) {
+                    Label("One Picture Across the Group", systemImage: "rectangle.split.3x3")
+                }
+            }
             HStack(spacing: 8) {
                 accion("Raise", "arrow.up") { proyecto.cambiar { m in m.mover(c.id, 1) } }
                 accion("Lower", "arrow.down") { proyecto.cambiar { m in m.mover(c.id, -1) } }
@@ -791,6 +805,12 @@ struct PanelDelIPad: View {
             .buttonStyle(.borderedProminent)
             .tint(Marca.lima)
             .foregroundStyle(Marca.fondo)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            Button { creandoConClaude = true } label: {
+                Label("Create a Shader with Claude", systemImage: "sparkles")
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.bordered)
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             HStack(spacing: 8) {
                 Button {

@@ -27,6 +27,8 @@ struct Estilo {
     int mascara;        // 0 no es máscara, 1 en gris, 2 en color, 3 en gris invertida, 4 en color invertida
     int recortar;       // 1: la forma con esquinas redondeadas viene en la textura 1, del tamaño del lienzo
     float2 lienzo;      // el tamaño del lienzo en pixeles, para leer esa textura
+    float4 unido;       // One Picture: el rectángulo del lienzo (x, y, ancho, alto) donde se extiende el contenido
+                        // de todo el grupo; ancho 0 = la superficie lleva su contenido entero, como siempre
 };
 
 struct Fragmento {
@@ -117,8 +119,10 @@ fragment float4 conTextura(Fragmento f [[stage_in]],
                            texture2d<float> forma [[texture(1)]],
                            sampler muestreo [[sampler(0)]]) {
     // Primero cómo entra el contenido en la superficie (llenar, caber, zoom, corrido, girado), luego el recorte.
+    // Con One Picture, el lugar del lienzo decide qué parte se ve: todas las del grupo muestran una sola imagen.
     float3 uv1 = float3(f.uv, 1.0);
-    float2 ac = float2(dot(e.acomodoS.xyz, uv1), dot(e.acomodoT.xyz, uv1));
+    float2 ac = e.unido.z > 0.0 ? (f.pix - e.unido.xy) / e.unido.zw
+                                : float2(dot(e.acomodoS.xyz, uv1), dot(e.acomodoT.xyz, uv1));
     // Fuera del contenido (al caber, alejar o correrlo) queda vacío; con un pixel de orilla suave.
     float2 dentro = smoothstep(float2(-0.5), float2(0.5), min(ac, 1.0 - ac) / max(fwidth(ac), float2(1e-5)));
     float2 st = e.recorte.xy + ac * e.recorte.zw;

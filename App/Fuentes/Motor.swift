@@ -27,6 +27,7 @@ private struct Estilo {
     var mascara: Int32 = 0
     var recortar: Int32 = 0
     var lienzo = SIMD2<Float>(1, 1)
+    var unido = SIMD4<Float>(0, 0, 0, 0)
 }
 
 /// Mismo orden y tamaño que `PatronDeLuz` en Render.metal: lo que proyecta el AI mapping mientras escanea.
@@ -259,6 +260,7 @@ final class Motor {
             return
         }
         let tiempo = Float(hora - inicio)
+        let zonas = mapeo.zonasUnidas()
         for c in mapeo.capas where !c.oculta {
             let llave = Llave(escena: escena.id, id: c.id)
             usadas[llave] = hora
@@ -315,6 +317,9 @@ final class Motor {
                     }
                     // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
+                    if c.unida, let g = c.grupo, let z = zonas[g] {
+                        estilo.unido = SIMD4<Float>(Float(z.min.x), Float(z.min.y), Float(z.max.x - z.min.x), Float(z.max.y - z.min.y))
+                    }
                 }
             }
             // Vacía, sin archivo o sin su cuadro todavía (el video abriendo, el shader compilando): no se dibuja
@@ -352,12 +357,26 @@ final class Motor {
                             comandos: any MTLCommandBuffer) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         let vigilante = Vigilante.compartido
+        // One Picture: un shader se dibuja una sola vez para todas las unidas de su grupo (con los valores y los
+        // efectos de la primera), del tamaño de la zona que cubren juntas, y cada una muestra su parte.
+        let zonas = escena.mapeo.zonasUnidas()
+        var compartidas: [String: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
+            var unida: (llave: String, zona: Punto)?
+            if c.unida, let g = c.grupo, let z = zonas[g], case .shader(let ruta) = c.contenido {
+                let llave = "\(g)\u{1F}\(ruta)"
+                if let t = compartidas[llave] {
+                    r[c.id] = t
+                    continue
+                }
+                unida = (llave, z.max - z.min)
+            }
             // Del tamaño completo de la superficie; si la GPU no alcanza o la superficie tiene Heat Saver, más chico
             // y MetalFX lo agranda. Con Heat Saver, además, se dibuja a menos cuadros por segundo.
-            let completo = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica)
-            let tamano = Self.tamanoDeShader(c.superficie, escala: vigilante.escalaTermica * vigilante.escalaPorCarga
-                                                                  * (c.ahorro?.escala ?? 1))
+            let natural = unida?.zona ?? c.superficie.tamanoNatural
+            let completo = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica)
+            let tamano = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica * vigilante.escalaPorCarga
+                                                          * (c.ahorro?.escala ?? 1))
             // Un poco menos que el intervalo exacto, para no saltarse un cuadro de más por lo que varía la hora.
             let intervalo = c.ahorro.map { 1 / Double($0.cuadros) - 0.004 } ?? 0
             var t: (textura: any MTLTexture, deAbajo: Bool)?
@@ -369,7 +388,7 @@ final class Motor {
                                    rapidez: rapidezDeVideoLook(c, escena: escena.id, revision: revision, hora: hora),
                                    revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
-                let clave = MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
+                let clave = unida.map { "\(escena.id) unida \($0.llave)" } ?? MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, tamano: tamano) {
                     isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
                                 intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
@@ -411,6 +430,7 @@ final class Motor {
                 t = (grande, true)
             }
             r[c.id] = t
+            if let u = unida, let t { compartidas[u.llave] = t }
         }
         return r
     }
@@ -462,8 +482,7 @@ final class Motor {
     /// Un shader se dibuja del tamaño de la superficie misma (a lo más 1920 por lado; girada mide lo mismo, así
     /// no se estira), redondeado a múltiplos de 32 para no rehacer sus texturas con cada empujón de una esquina.
     /// Con calor o con la GPU al tope, `escala` lo hace más chico.
-    private static func tamanoDeShader(_ s: Superficie, escala: Double) -> (Int, Int) {
-        let n = s.tamanoNatural
+    private static func tamanoDeShader(_ n: Punto, escala: Double) -> (Int, Int) {
         let (w, h) = (n.x, n.y)
         let f = min(1, 1920 / max(w, h, 1)) * escala
         func lado(_ x: Double) -> Int { min(max(Int((x * f / 32).rounded(.up)) * 32, 32), 1920) }

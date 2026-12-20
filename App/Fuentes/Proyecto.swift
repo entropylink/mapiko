@@ -1086,11 +1086,13 @@ final class Proyecto {
     }
 
     /// Cambia el valor de una entrada del shader (o del efecto) de una superficie. Arrastrar un control es un
-    /// solo paso de deshacer.
+    /// solo paso de deshacer. Con One Picture, el shader que comparten cambia en todas.
     func cambiarParametro(_ id: Int, efecto: Bool, _ nombre: String, _ valor: [Double]) {
         cambiar(clave: "parametro \(id) \(efecto) \(nombre)") { m in
-            guard let i = m.indice(id) else { return }
-            if efecto { m.capas[i].parametrosDelEfecto[nombre] = valor } else { m.capas[i].parametros[nombre] = valor }
+            for otra in m.unidasCon(id) {
+                guard let i = m.indice(otra) else { continue }
+                if efecto { m.capas[i].parametrosDelEfecto[nombre] = valor } else { m.capas[i].parametros[nombre] = valor }
+            }
         }
     }
 

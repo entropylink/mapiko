@@ -303,9 +303,18 @@ public func orilla(de m: [Bool], ancho w: Int, alto h: Int) -> [Punto] {
 extension Mapeo {
     /// Agrega lo que encontró el AI mapping, encima de todo y con la rejilla puesta para revisar. Un cuadro queda con
     /// sus cuatro esquinas; cualquier otra figura, como un cuadro alrededor de ella que se recorta a su orilla
-    /// (`Superficie.figura`). Van juntas en el grupo `grupo`. Devuelve los ids nuevos.
+    /// (`Superficie.figura`). Van juntas en un grupo nuevo: `grupo`, o "`grupo` 2", "`grupo` 3"… si ya existe.
+    /// Con `unidas`, su contenido se ve como una sola imagen sobre todas (One Picture). Devuelve los ids nuevos.
     @discardableResult
-    public mutating func agregarEncontrados(_ encontrados: [ElementoEncontrado], grupo: String = "AI Map") -> [Int] {
+    public mutating func agregarEncontrados(_ encontrados: [ElementoEncontrado], grupo base: String = "AI Map",
+                                            unidas: Bool = false) -> [Int] {
+        let existentes = Set(grupos)
+        var grupo = base
+        var otro = 2
+        while existentes.contains(grupo) {
+            grupo = "\(base) \(otro)"
+            otro += 1
+        }
         var ids: [Int] = []
         var (cuadros, figuras) = (0, 0)
         for e in encontrados {
@@ -332,6 +341,7 @@ extension Mapeo {
             capas[i].superficie = s
             capas[i].nombre = nombre
             capas[i].grupo = grupo
+            capas[i].unida = unidas
             ids.append(id)
         }
         return ids

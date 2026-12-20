@@ -1,7 +1,9 @@
 // AI Map: la cámara encuentra las piezas (marcos, ventanas, caras de cajas, objetos) y Mapiko les pone superficies
 // ya acomodadas. Con el proyector, primero escanea: proyecta franjas en código Gray y la cámara las ve, así sabe qué
 // punto del proyector cae en cada punto de la foto (la matemática está en MapikoCore/Escaneo.swift). Sin proyector,
-// supone que la cámara está en el lente. Vision corre en el iPad: no sale nada a internet.
+// supone que la cámara está en el lente. Vision corre en el iPad: no sale nada a internet. Con Every Piece, en vez de
+// Vision, la foto se parte por sus orillas (MapikoCore/Piezas.swift): cada libro, ladrillo o azulejo es un cuadro, y
+// todos quedan elegidos y unidos (One Picture) para ponerles un solo shader que pase por todos.
 import CoreImage
 import Metal
 import MapikoCore
@@ -18,6 +20,8 @@ final class MapeoConIA {
     private(set) var avance = 0.0
     /// Lo que ve la cámara, chico, para apuntarla.
     private(set) var vista: UIImage?
+    /// Every Piece: cada libro, ladrillo o azulejo por separado, en lugar de marcos y objetos.
+    var cadaPieza = false
 
     @ObservationIgnored private let contexto = CIContext()
     @ObservationIgnored private let gpu = MTLCreateSystemDefaultDevice()
@@ -67,6 +71,12 @@ final class MapeoConIA {
             return
         }
         let (w, h) = (cg.width, cg.height)
+        // Every Piece usa los colores de la foto tal cual, sin pasar por Vision.
+        let colores = cadaPieza ? Self.bgra(f.bufer) : []
+        if cadaPieza, colores.count != w * h * 4 {
+            mensaje = "The camera's image format isn't supported for Every Piece. Try again."
+            return
+        }
         var correspondencia: Correspondencia?
         if conProyector {
             Camara.compartida.fijarExposicion(true)
@@ -113,15 +123,28 @@ final class MapeoConIA {
         let lienzo = p.mapeo.lienzo
         let espejo = Camara.compartida.espejo
         let escaneo = correspondencia
+        let porPiezas = cadaPieza
         let encontrados = await Task.detached {
-            MapeoConIA.encontrar(en: foto, correspondencia: escaneo, lienzo: lienzo, espejo: espejo)
+            porPiezas
+                ? MapeoConIA.encontrarPiezas(colores, ancho: w, alto: h, correspondencia: escaneo, lienzo: lienzo, espejo: espejo)
+                : MapeoConIA.encontrar(en: foto, correspondencia: escaneo, lienzo: lienzo, espejo: espejo)
         }.value
         guard !encontrados.isEmpty else {
             mensaje = "Didn't find pieces to map. Light them better or get the camera closer, and try again."
             return
         }
         var ids: [Int] = []
-        p.cambiar { m in ids = m.agregarEncontrados(encontrados) }
+        p.cambiar { m in ids = m.agregarEncontrados(encontrados, unidas: porPiezas) }
+        if porPiezas, let primera = ids.first {
+            // Todas elegidas: el shader o el video que se toque va a todas a la vez, como una sola imagen.
+            p.seleccionMultiple = true
+            p.seleccion = Toque(primera)
+            p.elegidas = Set(ids.dropFirst())
+            let grupo = p.mapeo.capa(primera)?.grupo ?? "AI Map"
+            mensaje = "Added \(ids.count) piece\(ids.count == 1 ? "" : "s") in the \(grupo) group, all selected and set to One Picture: pick a shader or a video and it plays as one picture across all of them. Drag any corner that's off; Undo removes them all."
+            Bitacora.compartido.anotar("AI Map, Every Piece: \(ids.count) pieces\(correspondencia == nil ? " (photo only)" : "").")
+            return
+        }
         if let primera = ids.first { p.seleccion = Toque(primera) }
         let cuadros = encontrados.filter(\.esCuadro).count
         let figuras = ids.count - cuadros
@@ -140,6 +163,22 @@ final class MapeoConIA {
             try? await Task.sleep(for: .milliseconds(8))
         }
         return nil
+    }
+
+    /// El cuadro de la cámara tal cual, cuatro bytes por punto (azul, verde, rojo, alfa), sin relleno entre filas.
+    private nonisolated static func bgra(_ b: CVPixelBuffer) -> [UInt8] {
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_32BGRA,
+              let base = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return [] }
+        let (w, h, fila) = (CVPixelBufferGetWidth(b), CVPixelBufferGetHeight(b), CVPixelBufferGetBytesPerRow(b))
+        var r = [UInt8](repeating: 0, count: w * h * 4)
+        r.withUnsafeMutableBufferPointer { o in
+            for y in 0..<h {
+                (o.baseAddress! + y * w * 4).update(from: base + y * fila, count: w * 4)
+            }
+        }
+        return r
     }
 
     /// El cuadro de la cámara en gris, un byte por punto.
@@ -268,6 +307,25 @@ extension MapeoConIA {
         return r
     }
 
+    /// Every Piece: la foto partida por sus orillas, cada pieza al lienzo con el escaneo (o directo si no hubo).
+    nonisolated static func encontrarPiezas(_ colores: [UInt8], ancho w: Int, alto h: Int, correspondencia: Correspondencia?,
+                                            lienzo: Punto, espejo: Bool) -> [ElementoEncontrado] {
+        let visible = correspondencia.map { c in c.x.map { !$0.isNaN } }
+        let piezas = piezasPorOrillas(colores, canales: 4, ancho: w, alto: h, visible: visible)
+        var r: [ElementoEncontrado] = []
+        for (k, q) in piezas.cuadros.enumerated() {
+            let pts: [Punto] = q.compactMap { p in
+                // Solo con los puntos de la pieza: los de junto pueden ser ya el libro de al lado.
+                if let c = correspondencia { return c.proyector(en: p, radio: 6, dentro: { i, j in piezas.dentro(k, i, j) }) }
+                let u = p.x / Double(w)
+                return Punto((espejo ? 1 - u : u) * lienzo.x, p.y / Double(h) * lienzo.y)
+            }
+            guard pts.count == 4 else { continue }
+            r.append(ElementoEncontrado(puntos: pts, esCuadro: true, nombre: "AI Piece \(r.count + 1)"))
+        }
+        return r
+    }
+
     /// Si `p` cae dentro del polígono convexo `q` (en cualquier sentido).
     private nonisolated static func dentroDe(_ q: [Punto], _ p: Punto) -> Bool {
         var signo = 0.0
@@ -309,7 +367,7 @@ extension MapeoConIA {
 /// La hoja de AI Map: la cámara en vivo para apuntarla y los dos modos.
 struct HojaDeMapeoConIA: View {
     @Environment(\.dismiss) private var cerrar
-    private var ia = MapeoConIA.compartido
+    @Bindable private var ia = MapeoConIA.compartido
 
     var body: some View {
         NavigationStack {
@@ -330,6 +388,14 @@ struct HojaDeMapeoConIA: View {
                     Text(Camara.compartida.nombre.isEmpty ? "Camera" : Camara.compartida.nombre)
                 } footer: {
                     Text("Point the camera at everything the projector lights. Next to the projector is best.")
+                }
+                Section {
+                    Toggle(isOn: $ia.cadaPieza) {
+                        Label("Every Piece", systemImage: "square.grid.3x3.square")
+                    }
+                    .disabled(ia.trabajando)
+                } footer: {
+                    Text("Each book of a bookshelf, each brick, each tile as its own surface, instead of frames and objects. They all come out selected and set to One Picture, so one shader runs across all of them.")
                 }
                 Section {
                     Button {

@@ -396,6 +396,29 @@ final class MotorISF {
         return nil
     }
 
+    /// Compila un .fs suelto sin ponerlo en ninguna superficie (lo que escribe Claude), con el mismo compilador que
+    /// los demás: `nil` si compila, o por qué no, explicado como en el panel.
+    func probar(_ fs: String) async -> String? {
+        let isf: ShaderISF
+        do {
+            isf = try analizarISF(fs)
+        } catch {
+            return (error as? Falla)?.errorDescription ?? String(describing: error)
+        }
+        var incluidos: [String: String] = [:]
+        if let libs = Bundle.main.url(forResource: "Librerias", withExtension: nil, subdirectory: "Shaders") {
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: libs.path(percentEncoded: false))) ?? []
+            where f.lowercased().hasSuffix(".glsl") {
+                incluidos[f] = try? Self.leer(libs.appending(path: f))
+            }
+        }
+        let r = await compilador.compilar(FuentesDeShader(fs: fs, vs: nil, incluidos: incluidos),
+                                          defines: definesDe(isf, valores: valoresPorDefecto(isf.entradas)),
+                                          gpu: Enviable(valor: gpu))
+        if case .failure(let e) = r.valor { return (e as? Falla)?.errorDescription ?? String(describing: e) }
+        return nil
+    }
+
     /// El .fs, su .vs si hay, y los archivos que puede incluir: las librerías de MadMapper que trae la app y
     /// los .glsl de su carpeta (que mandan si se llaman igual).
     private static func fuentes(_ ruta: String) throws -> FuentesDeShader {
