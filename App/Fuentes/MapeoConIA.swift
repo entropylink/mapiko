@@ -92,7 +92,7 @@ final class MapeoConIA {
                             return
                         }
                         // Dos cuadros promediados: menos ruido.
-                        par.append(zip(ga, gb).map { UInt8((UInt16($0) + UInt16($1)) / 2) })
+                        par.append(zip(ga, gb).map { (a: UInt8, b: UInt8) -> UInt8 in UInt8((UInt16(a) + UInt16(b)) / 2) })
                         avance = Double(par.count + (eje * Self.bits + k) * 2) / total
                     }
                     d.sumar(eje: eje, bit: k, normal: par[0], invertido: par[1])
@@ -155,7 +155,10 @@ final class MapeoConIA {
                 let f = base + y * fila
                 for x in 0..<w {
                     let q = f + x * 4
-                    o[y * w + x] = UInt8((UInt32(q[0]) * 29 + UInt32(q[1]) * 150 + UInt32(q[2]) * 77) >> 8)
+                    let azul: UInt32 = UInt32(q[0]) * 29
+                    let verde: UInt32 = UInt32(q[1]) * 150
+                    let rojo: UInt32 = UInt32(q[2]) * 77
+                    o[y * w + x] = UInt8((azul + verde + rojo) >> 8)
                 }
             }
         }

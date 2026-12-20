@@ -26,7 +26,7 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         r.maximumHandCount = 4
         return r
     }()
-    private lazy var refinador = RefinadorDeSilueta(gpu: gpu)
+    private let refinador: RefinadorDeSilueta?
     /// La silueta del cuadro anterior, ya con brazos y piernas: suaviza el parpadeo de un cuadro a otro.
     private var anterior: [UInt8] = []
     private let manejador = VNSequenceRequestHandler()
@@ -48,6 +48,7 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
 
     init(gpu: any MTLDevice) {
         self.gpu = gpu
+        refinador = RefinadorDeSilueta(gpu: gpu)
         super.init()
         CVMetalTextureCacheCreate(nil, nil, gpu, nil, &cache)
         peticion.qualityLevel = .balanced
