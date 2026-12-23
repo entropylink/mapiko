@@ -80,9 +80,11 @@ public struct CuadroDeAudio: Sendable {
         var largo = 2
         while largo <= n {
             let paso = -2 * Double.pi / Double(largo)
+            // El seno y el coseno se repiten en cada bloque: se sacan una vez.
+            let giros = (0..<(largo / 2)).map { (cos(paso * Double($0)), sin(paso * Double($0))) }
             for inicio in stride(from: 0, to: n, by: largo) {
                 for k in 0..<(largo / 2) {
-                    let (c, s) = (cos(paso * Double(k)), sin(paso * Double(k)))
+                    let (c, s) = giros[k]
                     let (a, b) = (inicio + k, inicio + k + largo / 2)
                     let (tr, ti) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c)
                     (re[b], im[b]) = (re[a] - tr, im[a] - ti)

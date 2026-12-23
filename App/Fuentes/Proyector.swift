@@ -38,7 +38,7 @@ final class EscenaDelProyector: UIResponder, UIWindowSceneDelegate {
         salida?.detener()
         salida = nil
         window = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = Proyecto.compartido.show.modoShow
         EstadoSalida.compartido.desconectar()
         Bitacora.compartido.anotar("Projector disconnected.")
         registro.info("proyector desconectado")

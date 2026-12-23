@@ -91,7 +91,8 @@ final class Bitacora {
         let p = Proyecto.compartido
         let cue = p.show.actual.flatMap { a in p.show.cues.first { $0.id == a }?.nombre } ?? "none"
         let proyector = EstadoSalida.compartido.info == nil ? "no projector" : "\(m.fps) fps, \(m.perdidos) dropped and \(m.pausas) stalls since \(Self.hora.string(from: m.desde))"
-        return "Health: \(proyector); heat \(Vigilante.nombre(Vigilante.compartido.termico)); free memory \(Self.megas(Int64(os_proc_available_memory()))); free space \(Self.espacioLibre().map(Self.megas) ?? "?"); cue \(cue)."
+        let v = Vigilante.compartido
+        return "Health: \(proyector); heat \(Vigilante.nombre(v.termico)); GPU \(Int((v.usoDeGPU * 100).rounded())) %; heat control \(v.textoDelRitmo); free memory \(Self.megas(Int64(os_proc_available_memory()))); free space \(Self.espacioLibre().map(Self.megas) ?? "?"); cue \(cue)."
     }
 
     /// Bytes libres en el iPad para lo importante (lo que la app puede guardar).

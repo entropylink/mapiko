@@ -164,3 +164,20 @@ func tenido() {
     #expect(cerca(tenir([0, 0, 0], magenta, 1), [0, 0, 0]))
     #expect(cerca(tenir([0.3, 0.5, 0.7], magenta, 0), [0.3, 0.5, 0.7]))
 }
+
+@Test("las superficies nuevas de una escena no repiten el id de las de otra; las copias sí conservan el suyo")
+func idsEntreEscenas() throws {
+    var e = Escenas(primera: mapeoCon([.cuadro, .circulo, .cuadro]))
+    let a = e.lista[0].id
+    let b = e.agregar(lienzo: Punto(1920, 1080))
+    var m = try #require(e.paraEditar(b))
+    let nueva = m.nueva(.cuadro)
+    #expect(e.escena(a)?.mapeo.capa(nueva) == nil)
+    e.guardar(m, en: b)
+    // De regreso en la primera, tampoco repite el de la segunda.
+    var primera = try #require(e.paraEditar(a))
+    #expect(primera.nueva(.cuadro) != nueva)
+    let copia = e.clonar(a)
+    let clon = try #require(copia)
+    #expect(e.escena(clon)?.mapeo.capas.map(\.id) == e.escena(a)?.mapeo.capas.map(\.id))
+}

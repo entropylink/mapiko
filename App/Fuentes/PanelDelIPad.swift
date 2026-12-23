@@ -167,20 +167,21 @@ struct PanelDelIPad: View {
                     }
                 } else {
                     // Archivos incluye el SSD o la memoria conectada al iPad. Una carpeta o un .fs con sus archivos es un shader.
-                    do {
-                        try proyecto.importarDeArchivos(resultado.get())
-                    } catch {
-                        avisar("Couldn't Import", error)
+                    switch resultado {
+                    case .success(let urls): proyecto.importarDeArchivos(urls)
+                    case .failure(let error): avisar("Couldn't Import", error)
                     }
                 }
             }
             .confirmationDialog("Open this show?", isPresented: $confirmandoShow, titleVisibility: .visible,
                                 presenting: showPorAbrir) { url in
                 Button("Open \(url.deletingPathExtension().lastPathComponent)") {
-                    do {
-                        try proyecto.abrirShow(url)
-                    } catch {
-                        avisar("Couldn't Open the Show", error)
+                    Task {
+                        do {
+                            try await proyecto.abrirShow(url)
+                        } catch {
+                            avisar("Couldn't Open the Show", error)
+                        }
                     }
                 }
             } message: { _ in
@@ -209,6 +210,8 @@ struct PanelDelIPad: View {
     private func conCambios(_ v: some View) -> some View {
         v
             .onChange(of: proyecto.salida) { proyecto.guardar() }
+            // El efecto que cambia la galería es de una superficie: con otra, se agrega uno nuevo.
+            .onChange(of: proyecto.seleccion?.id) { proyecto.efectoEnGaleria = nil }
             .onChange(of: deFotos) { importarDeFotos() }
             .onChange(of: proyecto.aprendiendoMIDI) {
                 proyecto.porAprender = nil
@@ -279,7 +282,7 @@ struct PanelDelIPad: View {
             }
             .toggleStyle(.button)
             .tint(Marca.cian)
-            .help("Cool Mode for long shows: everything at 30 fps and less GPU for shaders, so the iPad heats up more slowly")
+            .help("Cool Mode for long shows: everything at 30 fps, less GPU for shaders, and in Show Mode the iPad screen dims after a minute without touching it, so the iPad stays cooler")
             Toggle(isOn: $proyecto.vistaPrevia) {
                 Label("Preview", systemImage: proyecto.vistaPrevia ? "eye" : "eye.slash")
             }
@@ -326,7 +329,10 @@ struct PanelDelIPad: View {
                 .disabled(proyecto.versiones.isEmpty)
             }
             Section("The show as one .mapiko file (mapping, media and photo)") {
-                Button("Save a Copy of the Show…", systemImage: "square.and.arrow.up") { exportando = true }
+                Button("Save a Copy of the Show…", systemImage: "square.and.arrow.up") {
+                    proyecto.guardarTodo()
+                    exportando = true
+                }
                 Button("Open a Show…", systemImage: "folder") {
                     abriendoShow = true
                     importando = true
@@ -363,6 +369,15 @@ struct PanelDelIPad: View {
                     .padding(12)
                     .background(Marca.fila, in: .rect(cornerRadius: 10))
                 }
+                if let n = proyecto.copiando {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Copying \(n)…").font(.subheadline).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(Marca.fila, in: .rect(cornerRadius: 10))
+                }
                 if let d = proyecto.descomprimiendo {
                     ProgressView(value: d.avance) {
                         Text("Opening \(d.nombre).zip…").font(.subheadline).lineLimit(1)
@@ -385,7 +400,7 @@ struct PanelDelIPad: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil || proyecto.descomprimiendo != nil || trayendoDeFotos ? 8 : 0)
+            .padding(.top, proyecto.aprendiendoMIDI || proyecto.conversion != nil || proyecto.descomprimiendo != nil || proyecto.copiando != nil || trayendoDeFotos ? 8 : 0)
             switch pestana {
             case .superficies: pestanaSuperficies
             case .contenido: pestanaContenido
@@ -805,6 +820,7 @@ struct PanelDelIPad: View {
             .buttonStyle(.borderedProminent)
             .tint(Marca.lima)
             .foregroundStyle(Marca.fondo)
+            .disabled(!puedePintar)
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             Button { creandoConClaude = true } label: {
                 Label("Create a Shader with Claude", systemImage: "sparkles")
@@ -1075,6 +1091,7 @@ struct PanelDelIPad: View {
     /// Imagen o video de la app Fotos, importado igual que uno de Archivos.
     private func importarDeFotos() {
         guard let item = deFotos else { return }
+        let donde = proyecto.paraDonde
         trayendoDeFotos = true
         Task {
             do {
@@ -1083,7 +1100,7 @@ struct PanelDelIPad: View {
                     throw Falla("Photos didn't provide the file (\(tipos)). Save it to Files and import it from there.")
                 }
                 defer { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
-                try proyecto.importar(a.url)
+                try await proyecto.importar(a.url, a: donde)
                 Bitacora.compartido.anotar("Imported from Photos: \(a.url.lastPathComponent).")
             } catch {
                 avisar("Couldn't Import", error)
@@ -1182,7 +1199,7 @@ struct PanelDelIPad: View {
 
     private var puedePintar: Bool {
         guard let c = proyecto.elegida else { return false }
-        return c.superficie.forma != .mascara
+        return c.superficie.forma != .mascara && c.superficie.forma != .linea
     }
 
     private static func esPintura(_ c: Contenido) -> Bool {
@@ -1191,7 +1208,7 @@ struct PanelDelIPad: View {
 
     /// Live Paint en la superficie elegida: la pintura que ya tiene o una nueva con su forma.
     private func pintar() {
-        guard let c = proyecto.elegida, c.superficie.forma != .mascara else { return }
+        guard let c = proyecto.elegida, puedePintar else { return }
         let pinturas = Pinturas.compartido
         if case .pintura(let n) = c.contenido, pinturas.pintura(n) != nil {
             pintando = PinturaAbierta(id: n, superficie: c.nombre)
@@ -1329,6 +1346,8 @@ private struct PanelDeEstado: View {
             Section("iPad") {
                 LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
                 LabeledContent("Temperature", value: Vigilante.compartido.textoTermico)
+                LabeledContent("GPU in Use", value: "\(Int((Vigilante.compartido.usoDeGPU * 100).rounded())) %")
+                LabeledContent("Heat Control", value: Vigilante.compartido.textoDelRitmo)
                 if !Vigilante.compartido.medidas.isEmpty {
                     Text(Vigilante.compartido.medidas).foregroundStyle(.orange)
                 }

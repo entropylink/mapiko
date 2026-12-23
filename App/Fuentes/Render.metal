@@ -226,6 +226,26 @@ fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(
     return premultiplicado(color, f, e, forma, muestreo);
 }
 
+// MARK: Copiar una textura a otra de distinto tamaño (ver MotorISF.preparar)
+
+struct Copia {
+    float4 pos [[position]];
+    float2 uv;
+};
+
+// Un triángulo que cubre todo.
+vertex Copia copiarVertice(uint i [[vertex_id]]) {
+    float2 p = float2((i << 1) & 2, i & 2);
+    Copia s;
+    s.pos = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    s.uv = float2(p.x, 1.0 - p.y);
+    return s;
+}
+
+fragment float4 copiarFragmento(Copia f [[stage_in]], texture2d<float> de [[texture(0)]], sampler muestreo [[sampler(0)]]) {
+    return de.sample(muestreo, f.uv);
+}
+
 // MARK: Transiciones entre escenas
 
 // Mismo orden y tamaño que Mezclador en Motor.swift.

@@ -189,6 +189,8 @@ final class Pinturas {
 
     private(set) var nombres: [String] = []
     @ObservationIgnored private var cargadas: [String: Pintura] = [:]
+    /// Las que no se pudieron leer: si no, una superficie con una pintura borrada iba al disco en cada cuadro.
+    @ObservationIgnored private var faltan: Set<String> = []
     @ObservationIgnored private var versiones: [String: Int] = [:]
     @ObservationIgnored private var renders: [String: Render] = [:]
     /// Lo que se escribe a disco va en fila, para que una versión vieja no tape a una nueva.
@@ -218,6 +220,7 @@ final class Pinturas {
     /// Con otro show abierto: las de antes ya no son.
     func recargar() {
         cargadas = [:]
+        faltan = []
         renders = [:]
         for n in versiones.keys { versiones[n, default: 0] += 1 }
         leer()
@@ -225,7 +228,11 @@ final class Pinturas {
 
     func pintura(_ n: String) -> Pintura? {
         if let p = cargadas[n] { return p }
-        guard let d = try? Data(contentsOf: url(n)), let p = try? JSONDecoder().decode(Pintura.self, from: d) else { return nil }
+        guard !faltan.contains(n) else { return nil }
+        guard let d = try? Data(contentsOf: url(n)), let p = try? JSONDecoder().decode(Pintura.self, from: d) else {
+            faltan.insert(n)
+            return nil
+        }
         cargadas[n] = p
         return p
     }
@@ -238,12 +245,16 @@ final class Pinturas {
     /// Cambia la pintura en vivo (el proyector la ve en el siguiente cuadro); con `guardar`, también en su archivo.
     func poner(_ p: Pintura, en n: String, guardar: Bool) {
         cargadas[n] = p
+        faltan.remove(n)
         versiones[n, default: 0] += 1
         if guardar { enFila { [url = url(n)] in
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let d = try? JSONEncoder().encode(p) { try? d.write(to: url, options: .atomic) }
         } }
     }
+
+    /// Espera a que lo pintado esté en su archivo, antes de cambiar la carpeta del show.
+    func terminarDeGuardar() async { await guardando?.value }
 
     private func enFila(_ trabajo: @escaping @Sendable () -> Void) {
         let anterior = guardando
@@ -275,6 +286,7 @@ final class Pinturas {
         let (de, a) = (url(viejo), url(limpio))
         cargadas[limpio] = cargadas[viejo]
         cargadas[viejo] = nil
+        faltan.remove(limpio)
         renders[viejo] = nil
         versiones[limpio, default: 0] += 1
         nombres = (nombres.filter { $0 != viejo } + [limpio]).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -288,6 +300,7 @@ final class Pinturas {
     func borrar(_ n: String) {
         let u = url(n)
         cargadas[n] = nil
+        faltan.insert(n)
         renders[n] = nil
         versiones[n, default: 0] += 1
         nombres.removeAll { $0 == n }
@@ -304,12 +317,14 @@ final class Pinturas {
             r = Render()
             renders[n] = r
         }
-        let fps = p.cuadrosPorSegundo
+        // Pintar es trabajo del procesador. En Modo Frío o con calor, lo que se mueve va a 15 y en 720p.
+        let ligera = Vigilante.compartido.ritmo.shaders <= 30 && p.cuadrosPorSegundo > 0
+        let fps = ligera ? min(p.cuadrosPorSegundo, 15) : p.cuadrosPorSegundo
         let cuadro = fps > 0 ? Int((hora * fps).rounded(.down)) : 0
         let clave = ClaveDeCuadro(version: versiones[n, default: 0], cuadro: cuadro)
         guard r.hecha != clave, !r.trabajando else { return r }
         r.trabajando = true
-        let (w, h) = PintorCG.tamano(aspecto: p.aspecto)
+        let (w, h) = ligera ? PintorCG.tamano(aspecto: p.aspecto, ancho: 1280, alto: 720) : PintorCG.tamano(aspecto: p.aspecto)
         let tiempo = fps > 0 ? Double(cuadro) / fps : 0
         let base = r.base
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -539,7 +554,7 @@ final class EditorDePintura {
     private func nuevo(_ puntos: [Punto], presiones: [Double]?) -> Trazo {
         let borra = herramienta == .goma
         var t = Trazo(pincel: borra ? .goma : pincel, puntos: puntos, presiones: presiones, color: rgba,
-                      grosor: borra ? grosor * 2.5 : grosor, movimiento: movimiento,
+                      grosor: borra ? grosor * 2.5 : grosor, movimiento: borra ? .quieto : movimiento,
                       semilla: UInt32.random(in: 0...UInt32.max))
         t.velocidad = velocidad
         t.intensidad = intensidad
@@ -1022,7 +1037,17 @@ struct PantallaDePintura: View {
         }
     }
 
-    /// Los ocho pinceles, cada uno moviéndose como se va a ver.
+    /// Las muestras quietas, pintadas una sola vez.
+    private static var quietas: [Pincel: CGImage] = [:]
+
+    private static func muestra(_ p: Pincel, tiempo: Double, seMueve: Bool) -> CGImage? {
+        if !seMueve, let q = quietas[p] { return q }
+        let img = PintorCG.muestra(p, tiempo: seMueve ? tiempo : 1, color: [1, 1, 1, 1], escala: 2)
+        if !seMueve { quietas[p] = img }
+        return img
+    }
+
+    /// Los ocho pinceles; el elegido se mueve como se va a ver.
     private func pinceles(_ titulo: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             self.titulo(titulo)
@@ -1032,7 +1057,7 @@ struct PantallaDePintura: View {
                     ForEach(Pincel.paraPintar, id: \.self) { p in
                         Button { editor.pincel = p } label: {
                             VStack(spacing: 2) {
-                                if let img = PintorCG.muestra(p, tiempo: t, color: [1, 1, 1, 1], escala: 2) {
+                                if let img = Self.muestra(p, tiempo: t, seMueve: editor.pincel == p) {
                                     Image(decorative: img, scale: 2).resizable().scaledToFit().frame(height: 40)
                                 }
                                 Text(p.nombre).font(.caption.weight(.medium))

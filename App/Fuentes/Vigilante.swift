@@ -1,9 +1,10 @@
 // Cuida que la salida no pierda cuadros. Con calor, baja la carga antes de que iPadOS baje la velocidad del
-// chip: los shaders reciben menos GPU desde que el iPad se entibia, con calor serio se apaga la vista previa
-// del iPad (dibuja todo el mapeo otra vez) y se baja la resolución de los shaders. El Modo Frío hace todo eso
-// desde el principio, para shows largos. Mide cuánto cuesta cada shader para avisar de los pesados. Con poca
+// chip: el Termostato (en MapikoCore, probado en Windows) va paso a paso desde que el iPad se entibia, con menos
+// GPU para los shaders, los shaders a 30, la vista previa más lenta y luego detenida, y al final el proyector
+// a 30. El Modo Frío empieza ya abajo, para shows largos. Mide cuánto cuesta cada shader para avisar de los pesados. Con poca
 // memoria, suelta lo que no se está usando.
 import Foundation
+import MapikoCore
 import Observation
 import QuartzCore
 import UIKit
@@ -28,19 +29,46 @@ final class Vigilante {
         didSet {
             guard modoFrio != oldValue else { return }
             UserDefaults.standard.set(modoFrio, forKey: "modoFrio")
-            nivel = 0
-            holgura = 0
-            ventana = (0, 0)
+            ponerRitmo()
             Bitacora.compartido.anotar(modoFrio ? "Cool Mode on: 30 fps and less GPU for shaders." : "Cool Mode off.")
         }
     }
 
     /// A cuántos cuadros por segundo debe ir una pantalla que puede ir a `maximo`.
     func cuadrosPorSegundo(_ maximo: Int) -> Int {
-        modoFrio ? min(30, maximo) : maximo
+        min(ritmo.salida, maximo)
+    }
+
+    /// Lo que deja gastar el Termostato ahora. Solo se escribe cuando cambia.
+    private(set) var ritmo = Termostato.pasos[0]
+    @ObservationIgnored private var termostato = Termostato()
+
+    private func revisarCalor() {
+        let antes = termostato.paso
+        termostato.actualizar(Termostato.Calor(rawValue: termico.rawValue) ?? .critico, ahora: CACurrentMediaTime())
+        guard termostato.paso != antes else { return }
+        ponerRitmo()
+        Bitacora.compartido.anotar("Heat control: step \(termostato.paso) of \(Termostato.pasos.count - 1). Projector at \(ritmo.salida) fps, shaders at \(ritmo.shaders) fps with up to \(Int((ritmo.presupuesto * 100).rounded())) % of the GPU.")
+    }
+
+    /// Lo que está dejando pasar ahora, para el panel y la bitácora.
+    var textoDelRitmo: String {
+        "\(modoFrio ? "Cool Mode, " : "")step \(termostato.paso) of \(Termostato.pasos.count - 1) · projector \(ritmo.salida) fps · shaders \(ritmo.shaders) fps, \(Int((escalaPorCarga * escalaTermica * 100).rounded())) % size"
+    }
+
+    private func ponerRitmo() {
+        let nuevo = termostato.ritmo(frio: modoFrio)
+        guard nuevo != ritmo else { return }
+        // La resolución de los shaders se queda donde iba: brincar a completa los calentaría de golpe.
+        let escala = escalaPorCarga
+        ritmo = nuevo
+        nivel = niveles.firstIndex { $0.escala <= escala } ?? 0
+        holgura = 0
+        deShaders.reiniciar()
     }
 
     private init() {
+        ponerRitmo()
         let centro = NotificationCenter.default
         avisos.append(centro.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
@@ -51,16 +79,30 @@ final class Vigilante {
                 v.termico = t
                 v.desdeTermico = .now
                 Bitacora.compartido.anotar("Heat: \(Vigilante.nombre(t)).")
+                v.revisarCalor()
             }
         })
         avisos.append(centro.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Vigilante.compartido.liberar() }
         })
+        Task { [self] in
+            while true {
+                revisarCalor()
+                #if !targetEnvironment(macCatalyst)
+                Descanso.compartido.revisar()
+                #endif
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     /// Con calor serio, la vista previa del iPad se detiene; el proyector sigue.
-    var vistaPreviaEnPausa: Bool {
-        termico == .serious || termico == .critical
+    var vistaPreviaEnPausa: Bool { ritmo.vista == 0 }
+
+    /// A cuántos cuadros va la vista previa del iPad. Con proyector, el público ve el proyector: la del iPad va
+    /// más lento. Sin él, la vista previa es la salida.
+    func cuadrosDeVistaPrevia(_ maximo: Int) -> Int {
+        EstadoSalida.compartido.info == nil ? cuadrosPorSegundo(maximo) : min(max(ritmo.vista, 10), maximo)
     }
 
     /// La resolución de los shaders por el calor: completa, 3/4 con calor serio y la mitad con calor crítico.
@@ -78,55 +120,45 @@ final class Vigilante {
     /// cuántos cuadros se dibujan de nuevo. El costo es proporcional a los pixeles por segundo: escala² / cuadros.
     /// Primero se baja un poco la resolución (con MetalFX se sigue viendo nítido); luego se dibujan a la mitad
     /// de cuadros (30 por segundo, la proyección sigue a 60); y solo al final, resolución más baja.
-    /// En Modo Frío todo ya va a 30, así que solo baja la resolución.
+    /// Cuando los shaders ya van a 30 (con calor o en Modo Frío), solo baja la resolución.
     private static let nivelesNormales: [(escala: Double, cada: Int)] = [(1, 1), (0.87, 1), (0.75, 1), (0.75, 2), (0.62, 2), (0.5, 2)]
     private static let nivelesFrios: [(escala: Double, cada: Int)] = [(1, 1), (0.87, 1), (0.75, 1), (0.62, 1), (0.5, 1)]
-    private var niveles: [(escala: Double, cada: Int)] { modoFrio ? Self.nivelesFrios : Self.nivelesNormales }
+    private var niveles: [(escala: Double, cada: Int)] { ritmo.shaders <= 30 ? Self.nivelesFrios : Self.nivelesNormales }
     private func costo(_ n: Int) -> Double { niveles[n].escala * niveles[n].escala / Double(niveles[n].cada) }
-    /// Qué fracción del tiempo de la GPU pueden ocupar los shaders: lo demás es para juntar las superficies en
-    /// el proyector y en el iPad, y para que sobre (si la GPU va al 100 %, los cuadros llegan tarde). Menos en
-    /// Modo Frío, y menos entre más caliente esté el iPad: así se calienta más lento.
-    private var presupuesto: Double {
-        let calor: Double = switch termico {
-        case .fair: 0.8
-        case .serious: 0.6
-        case .critical: 0.45
-        default: 1
-        }
-        return (modoFrio ? 0.35 : 0.6) * calor
-    }
     @ObservationIgnored private var nivel = 0
-    @ObservationIgnored private var ventana = (inicio: 0.0, ocupado: 0.0)
+    @ObservationIgnored private var deShaders = MedidorDeOcupacion()
+    @ObservationIgnored private var deTodo = MedidorDeOcupacion()
+    /// La fracción del tiempo que la GPU está ocupada con todo lo de Mapiko, para el panel y la bitácora.
+    @ObservationIgnored private(set) var usoDeGPU = 0.0
     @ObservationIgnored private var holgura = 0
 
     /// La fracción del tamaño a la que se dibujan los shaders ahora, por la carga.
     var escalaPorCarga: Double { niveles[min(nivel, niveles.count - 1)].escala }
     /// Cuánto puede reusarse el último cuadro de un shader: 12 ms dibuja cada cuadro a 60 Hz; 25 ms, uno sí y uno no.
-    var intervaloDeShaders: Double { niveles[min(nivel, niveles.count - 1)].cada == 1 ? 0.012 : 0.025 }
+    var intervaloDeShaders: Double { ritmo.shaders > 30 && niveles[min(nivel, niveles.count - 1)].cada == 1 ? 0.012 : 0.025 }
 
-    /// Cada cuadro dice cuánto tardó la GPU en sus shaders (van en su propio paquete de trabajo, así que no se
+    /// Cada paquete de la GPU, de shaders o de lo demás: a qué hora empezó y terminó.
+    func medirGPU(de a: Double, a b: Double) {
+        if let u = deTodo.anotar(de: a, a: b, ventana: 2) { usoDeGPU = u }
+    }
+
+    /// Cada cuadro dice cuándo trabajó la GPU en sus shaders (van en su propio paquete de trabajo, así que no se
     /// cuenta lo demás). Cada medio segundo se ve qué fracción del tiempo ocuparon. Si pasan del presupuesto,
-    /// se va de inmediato al mejor nivel que sí cabe; si sobra tanto que el de arriba cabría con holgura un
-    /// segundo seguido, se sube uno.
-    func medirShaders(_ segundos: Double) {
-        guard segundos >= 0, segundos < 1 else { return }
-        let ahora = CACurrentMediaTime()
-        if ventana.inicio == 0 { ventana.inicio = ahora }
-        ventana.ocupado += segundos
-        let largo = ahora - ventana.inicio
-        guard largo >= 0.5 else { return }
-        let carga = ventana.ocupado / largo
-        ventana = (ahora, 0)
+    /// se va de inmediato al mejor nivel que sí cabe; si sobra tanto que el de arriba cabría con holgura tres
+    /// segundos seguidos, se sube uno.
+    func medirShaders(de a: Double, a b: Double) {
+        medirGPU(de: a, a: b)
+        guard let carga = deShaders.anotar(de: a, a: b) else { return }
         let antes = nivel
         // Lo que costaría cada nivel, con lo medido en el actual.
-        let presupuesto = self.presupuesto
+        let presupuesto = ritmo.presupuesto
         func prevista(_ n: Int) -> Double { carga * costo(n) / costo(antes) }
         if carga > presupuesto {
             nivel = (nivel..<niveles.count).first { prevista($0) <= presupuesto } ?? niveles.count - 1
             holgura = 0
         } else if nivel > 0, prevista(nivel - 1) <= presupuesto * 0.85 {
             holgura += 1
-            if holgura >= 2 { (nivel, holgura) = (nivel - 1, 0) }
+            if holgura >= 6 { (nivel, holgura) = (nivel - 1, 0) }
         } else {
             holgura = 0
         }
@@ -139,8 +171,8 @@ final class Vigilante {
     /// Qué está haciendo ahora, para el panel; vacío si nada.
     var medidas: String {
         switch termico {
-        case .fair: "Warm: shaders get a bit less of the GPU so the iPad heats up more slowly."
-        case .serious: "Serious heat: the iPad preview is paused and shaders run at 3/4 resolution."
+        case .fair: "Warm: shaders get less of the GPU so the iPad stays at this temperature. The projector keeps running."
+        case .serious: "Serious heat: the iPad preview is paused, the projector runs at 30 fps and shaders at 3/4 resolution."
         case .critical: "Critical heat: the iPad preview is paused and shaders run at half resolution. Give the iPad some air."
         default: ""
         }

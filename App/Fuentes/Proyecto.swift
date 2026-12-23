@@ -169,7 +169,15 @@ final class Proyecto {
     var salida = ModoDeSalida.mapeo
     /// La superficie elegida y, si hay, su punto elegido (para las flechas).
     var seleccion: Toque? {
-        didSet { if !seleccionMultiple, !elegidas.isEmpty { elegidas = [] } }
+        didSet {
+            if !seleccionMultiple {
+                if !elegidas.isEmpty { elegidas = [] }
+            } else if let antes = oldValue, let s = seleccion, antes.id != s.id, elegidas.contains(s.id) {
+                // Tocar otra de las elegidas la hace la principal; la que lo era sigue elegida.
+                elegidas.remove(s.id)
+                elegidas.insert(antes.id)
+            }
+        }
     }
     /// Con "Select" encendido, tocar superficies en la tira las suma o las quita de la selección.
     var seleccionMultiple = false {
@@ -200,6 +208,8 @@ final class Proyecto {
     private(set) var conversion: (nombre: String, avance: Double)?
     /// Un .zip que se está abriendo (en segundo plano) y cuánto lleva.
     private(set) var descomprimiendo: (nombre: String, avance: Double)?
+    /// Lo que se está copiando de Archivos, de Fotos o de un SSD; un video grande tarda.
+    private(set) var copiando: String?
     /// Lo que salió mal en algo que corre por su cuenta (una conversión), para avisarlo en el panel.
     var falla: String?
     /// Los presets de movimiento guardados: sirven en cualquier show, en cualquier shader con sliders del mismo nombre.
@@ -230,6 +240,10 @@ final class Proyecto {
     @ObservationIgnored private(set) var entradaAlCue = CACurrentMediaTime()
     @ObservationIgnored private var despachador = DespachadorMIDI()
     @ObservationIgnored private var guardadoFallando = false
+    @ObservationIgnored private var showPendiente: Task<Void, Never>?
+    /// Cuándo se revisó por última vez si algo pasa solo (`avanzarSolo`), y cuándo se guardó la aguja.
+    @ObservationIgnored private var ultimaVuelta = CACurrentMediaTime()
+    @ObservationIgnored private var ultimaPosicion = CACurrentMediaTime()
     /// La aguja de la timeline abierta: en qué segundo iba a qué hora. Reproduciendo, corre desde ahí.
     private var ancla = (t: 0.0, hora: CACurrentMediaTime())
     private(set) var reproduciendo = false
@@ -373,6 +387,7 @@ final class Proyecto {
                 fondoOpacidad = g.fondoOpacidad ?? 0.6
             } catch {
                 registro.error("mapeo.json ilegible, se empieza de cero: \(error.localizedDescription, privacy: .public)")
+                apartarIlegible(Self.archivo)
             }
         }
         // El mapeo ya quedó como el último cue: el show se reanuda donde iba, en modo show si estaba en él.
@@ -382,8 +397,13 @@ final class Proyecto {
                 show = try JSONDecoder().decode(Show.self, from: datos)
             } catch {
                 registro.error("show.json ilegible, se empieza sin cues: \(error.localizedDescription, privacy: .public)")
+                apartarIlegible(Self.archivoDelShow)
             }
         }
+        // En modo show, los cues y la timeline mueven la escena editada: tiene que ser la que está al aire.
+        escenas.guardar(mapeo, en: escenas.editada)
+        if show.modoShow { escenas.editada = escenas.alAire }
+        mapeo = escenas.paraEditar(escenas.editada) ?? mapeo
         transicion = nil
         cambioDeEscena = nil
         apagon = false
@@ -399,6 +419,13 @@ final class Proyecto {
         if actualizarIncluidos() { revision += 1 }
         leerMedios()
         leerVersiones()
+    }
+
+    /// Lo que no se entiende se guarda aparte antes de que el siguiente guardado lo pise, y se avisa.
+    private func apartarIlegible(_ url: URL) {
+        let copia = "\(url.deletingPathExtension().lastPathComponent) unreadable \(Self.formatoDeFecha.string(from: .now)).json"
+        try? FileManager.default.copyItem(at: url, to: url.deletingLastPathComponent().appending(path: copia))
+        Task { falla = "Couldn't read \(url.lastPathComponent) of this show. A copy stays inside the show as \(copia)." }
     }
 
     /// Los shaders de la app que el show trae copiados se ponen al día con los de esta versión, para que un slider
@@ -478,9 +505,26 @@ final class Proyecto {
         }
     }
 
+    /// A dónde va algo que tarda en llegar (una copia, un shader de Claude): las superficies elegidas al pedirlo.
+    struct ParaDonde {
+        let escena: Int
+        let ids: [Int]
+    }
+
+    var paraDonde: ParaDonde { ParaDonde(escena: escenas.editada, ids: idsElegidos) }
+
+    /// Las que siguen ahí cuando llega. `nil` si ya se está en otra escena o en modo show: entonces no se pone nada.
+    private func siguen(_ d: ParaDonde) -> Set<Int>? {
+        guard d.escena == escenas.editada, !show.modoShow else { return nil }
+        let ids = Set(d.ids.filter { mapeo.capa($0) != nil })
+        return ids.isEmpty ? nil : ids
+    }
+
     /// El mismo cambio en todas las superficies elegidas (las máscaras no, si `conContenido`), en un paso de deshacer.
-    func cambiarElegidas(clave: String? = nil, conContenido: Bool = true, _ cambio: (inout CapaDeMapeo) -> Void) {
-        let ids = Set(idsElegidos)
+    /// Con `en`, en esas en lugar de las elegidas.
+    func cambiarElegidas(clave: String? = nil, conContenido: Bool = true, en otras: Set<Int>? = nil,
+                         _ cambio: (inout CapaDeMapeo) -> Void) {
+        let ids = otras ?? Set(idsElegidos)
         cambiar(clave: clave) { m in
             for i in m.capas.indices where ids.contains(m.capas[i].id) && (!conContenido || m.capas[i].superficie.forma != .mascara) {
                 cambio(&m.capas[i])
@@ -513,15 +557,44 @@ final class Proyecto {
     func guardar() {
         guardadoPendiente?.cancel()
         guardadoPendiente = nil
-        do {
-            escenas.guardar(mapeo, en: escenas.editada)
-            let g = Guardado(formato: 1, mapeo: mapeo, escenas: escenas, salida: salida, fondoOpacidad: fondoOpacidad)
-            try JSONEncoder().encode(g).write(to: Self.archivo, options: .atomic)
-            guardadoFallando = false
-        } catch {
-            registro.error("no se pudo guardar: \(error.localizedDescription, privacy: .public)")
-            avisarQueNoGuardo(error)
+        escenas.guardar(mapeo, en: escenas.editada)
+        escribir(Guardado(formato: 1, mapeo: mapeo, escenas: escenas, salida: salida, fondoOpacidad: fondoOpacidad), en: Self.archivo)
+    }
+
+    /// Escribe el mapeo y el show y espera a que estén en el disco: al irse la app al fondo, o antes de copiar o
+    /// cambiar la carpeta del show.
+    func guardarTodo() {
+        if reproduciendo { show.posicion = posicion() }
+        guardar()
+        guardarShow()
+        Self.escritura.sync {}
+    }
+
+    private func guardarShow() {
+        showPendiente?.cancel()
+        showPendiente = nil
+        escribir(show, en: Self.archivoDelShow)
+    }
+
+    /// Se escribe aparte y en orden: en el hilo principal, un show grande tiraba cuadros del proyector.
+    private nonisolated static let escritura = DispatchQueue(label: "mx.entropy.mapiko.guardar", qos: .userInitiated)
+
+    private func escribir<T: Encodable & Sendable>(_ v: T, en url: URL) {
+        Self.escritura.async {
+            var falla: (any Error)?
+            do { try JSONEncoder().encode(v).write(to: url, options: .atomic) } catch { falla = error }
+            let resultado = falla
+            Task { @MainActor in Proyecto.compartido.seGuardo(resultado) }
         }
+    }
+
+    private func seGuardo(_ error: (any Error)?) {
+        guard let error else {
+            guardadoFallando = false
+            return
+        }
+        registro.error("no se pudo guardar: \(error.localizedDescription, privacy: .public)")
+        avisarQueNoGuardo(error)
     }
 
     /// Una vez por racha: si no se puede guardar (casi siempre, el iPad lleno), se avisa en el panel y en la
@@ -569,12 +642,14 @@ final class Proyecto {
 
     func deshacer() {
         guard let m = historial.deshacer(mapeo) else { return }
+        grupo = nil
         mapeo = m
         terminarCambio()
     }
 
     func rehacer() {
         guard let m = historial.rehacer(mapeo) else { return }
+        grupo = nil
         mapeo = m
         terminarCambio()
     }
@@ -621,24 +696,43 @@ final class Proyecto {
         guardar()
     }
 
-    /// Copia el archivo elegido a Documentos/medios y lo pone como contenido de la superficie elegida.
-    func importar(_ url: URL, poner: Bool = true) throws {
-        let acceso = url.startAccessingSecurityScopedResource()
-        defer { if acceso { url.stopAccessingSecurityScopedResource() } }
+    /// Copia `origen` junto a `destino` y al final lo cambia de un golpe: si la copia falla (sin espacio, se
+    /// desconectó el SSD), lo que había se queda. Copiarlo sobre sí mismo no hace nada.
+    private nonisolated static func reemplazar(_ destino: URL, con origen: URL) throws {
         let fm = FileManager.default
-        try fm.createDirectory(at: Self.carpetaDeMedios, withIntermediateDirectories: true)
-        let destino = Self.carpetaDeMedios.appending(path: url.lastPathComponent)
-        if fm.fileExists(atPath: destino.path(percentEncoded: false)) {
-            try fm.removeItem(at: destino)
+        guard origen.resolvingSymlinksInPath().path != destino.resolvingSymlinksInPath().path else { return }
+        let temporal = destino.deletingLastPathComponent().appending(path: ".entrando-\(UUID().uuidString)")
+        do {
+            try fm.copyItem(at: origen, to: temporal)
+            if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
+            try fm.moveItem(at: temporal, to: destino)
+        } catch {
+            try? fm.removeItem(at: temporal)
+            throw error
         }
-        try fm.copyItem(at: url, to: destino)
+    }
+
+    /// Copia el archivo elegido a Documentos/medios y lo pone como contenido de la superficie elegida al pedirlo.
+    /// La copia va aparte: un video de varios GB desde un SSD no detiene el proyector.
+    func importar(_ url: URL, poner: Bool = true, a donde: ParaDonde) async throws {
+        try FileManager.default.createDirectory(at: Self.carpetaDeMedios, withIntermediateDirectories: true)
+        let destino = Self.carpetaDeMedios.appending(path: url.lastPathComponent)
+        copiando = url.lastPathComponent
+        defer { copiando = nil }
+        try await Task.detached(priority: .userInitiated) {
+            let acceso = url.startAccessingSecurityScopedResource()
+            defer { if acceso { url.stopAccessingSecurityScopedResource() } }
+            try Self.reemplazar(destino, con: url)
+        }.value
         Miniaturas.compartido.olvidar(destino)
+        ReproductorDeAudio.compartido.olvidar(destino.lastPathComponent)
         revision += 1
         leerMedios()
         // Un audio no es contenido de una superficie: va a las pistas de audio de la timeline.
         guard !Self.esAudio(destino.lastPathComponent) else { return }
         let contenido = Self.contenido(de: destino.lastPathComponent)
-        if poner, let id = seleccion?.id {
+        // En la principal si sigue elegida; si no, en la primera de las que estaban.
+        if poner, let ids = siguen(donde), let id = seleccion.map(\.id).flatMap({ ids.contains($0) ? $0 : nil }) ?? ids.first {
             cambiar { m in
                 if let i = m.indice(id) { m.capas[i].contenido = contenido }
             }
@@ -681,8 +775,15 @@ final class Proyecto {
     func convertir(_ nombre: String) {
         guard conversion == nil else { return }
         let origen = Self.carpetaDeMedios.appending(path: nombre)
-        let nuevo = (nombre as NSString).deletingPathExtension + " HEVC.mp4"
-        let destino = Self.carpetaDeMedios.appending(path: nuevo)
+        let base = (nombre as NSString).deletingPathExtension + " HEVC"
+        var nuevo = base + ".mp4"
+        var otro = 2
+        while FileManager.default.fileExists(atPath: Self.carpetaDeMedios.appending(path: nuevo).path(percentEncoded: false)) {
+            nuevo = "\(base) \(otro).mp4"
+            otro += 1
+        }
+        let final = nuevo
+        let destino = Self.carpetaDeMedios.appending(path: final)
         let preset = mapeo.lienzo.x * mapeo.lienzo.y <= 1920 * 1080
             ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPresetHEVC3840x2160
         conversion = (nombre, 0)
@@ -692,7 +793,6 @@ final class Proyecto {
                 guard let sesion = AVAssetExportSession(asset: AVURLAsset(url: origen), presetName: preset) else {
                     throw Falla("This iPad can't convert it.")
                 }
-                try? FileManager.default.removeItem(at: destino)
                 let vigia = Task { @MainActor in
                     for await estado in sesion.states(updateInterval: 0.5) {
                         if case .exporting(let p) = estado { conversion?.avance = p.fractionCompleted }
@@ -700,16 +800,12 @@ final class Proyecto {
                 }
                 defer { vigia.cancel() }
                 try await sesion.export(to: destino, as: .mp4)
-                try FileManager.default.removeItem(at: origen)
+                // En todas las escenas, los cues, las playlists y lo que se puede deshacer: el original se borra.
+                cambiarReferencias(de: nombre, a: final, favorito: ("medio:" + nombre, "medio:" + final))
+                try? FileManager.default.removeItem(at: origen)
+                Miniaturas.compartido.olvidar(origen)
                 revision += 1
                 leerMedios()
-                // No es un paso de deshacer: deshacerlo apuntaría al archivo que ya no existe.
-                mapeo.capas = mapeo.capas.map { c in
-                    var c = c
-                    if c.contenido == .video(nombre) { c.contenido = .video(nuevo) }
-                    return c
-                }
-                guardar()
             } catch {
                 try? FileManager.default.removeItem(at: destino)
                 falla = "Couldn't convert \(nombre): \(error.localizedDescription)"
@@ -752,6 +848,7 @@ final class Proyecto {
             return
         }
         v.escalar(a: mapeo.lienzo)
+        v.numerar(desde: mapeo.proximoId)
         cambiar { $0 = v }
     }
 
@@ -777,7 +874,7 @@ final class Proyecto {
 
     /// Abre un show copiado de otro lado (un .mapiko de Archivos o del SSD). El de ahora no se borra: se pasa
     /// entero a Documentos/Anteriores, de donde se recupera con la app Archivos.
-    func abrirShow(_ url: URL) throws {
+    func abrirShow(_ url: URL) async throws {
         let acceso = url.startAccessingSecurityScopedResource()
         defer { if acceso { url.stopAccessingSecurityScopedResource() } }
         guard url.standardizedFileURL != Self.carpeta.standardizedFileURL else { return }
@@ -787,8 +884,15 @@ final class Proyecto {
         else { throw Falla("That isn't a Mapiko show, or it's from a newer version of the app.") }
         let fm = FileManager.default
         let entrando = URL.documentosDeMapiko.appending(path: ".entrando.mapiko", directoryHint: .isDirectory)
-        try? fm.removeItem(at: entrando)
-        try fm.copyItem(at: url, to: entrando)
+        copiando = url.lastPathComponent
+        defer { copiando = nil }
+        try await Task.detached(priority: .userInitiated) {
+            try? FileManager.default.removeItem(at: entrando)
+            try FileManager.default.copyItem(at: url, to: entrando)
+        }.value
+        guardarTodo()
+        await Pinturas.compartido.terminarDeGuardar()
+        ReproductorDeAudio.compartido.olvidar(nil)
         try fm.createDirectory(at: Self.carpetaDeAnteriores, withIntermediateDirectories: true)
         let anterior = Self.carpetaDeAnteriores.appending(path: "Proyecto \(Self.formatoDeFecha.string(from: .now)).mapiko")
         try fm.moveItem(at: Self.carpeta, to: anterior)
@@ -845,15 +949,25 @@ final class Proyecto {
     /// Importa lo elegido en Archivos. Una carpeta es un shader con todo lo suyo (un Material de MadMapper);
     /// si entre los archivos hay un .fs, todos van juntos a la carpeta de ese shader; si no, cada uno es un medio.
     /// Un .zip se abre en segundo plano (puede medir cientos de MB) y lo de adentro se importa como si se hubiera
-    /// elegido la carpeta: una carpeta de Materials va a My Shaders. Lo demás se importa en el momento.
-    func importarDeArchivos(_ urls: [URL]) throws {
+    /// elegido la carpeta: una carpeta de Materials va a My Shaders.
+    func importarDeArchivos(_ urls: [URL]) {
         let zips = urls.filter { $0.pathExtension.lowercased() == "zip" }
         let resto = urls.filter { $0.pathExtension.lowercased() != "zip" }
-        if !resto.isEmpty { try importar(resto) }
-        for z in zips { Task { await abrirZip(z) } }
+        let donde = paraDonde
+        Task {
+            if !resto.isEmpty {
+                do {
+                    try await importar(resto, a: donde)
+                } catch {
+                    falla = "Couldn't import: \(error.localizedDescription)"
+                    Bitacora.compartido.anotar("Couldn't import: \(error.localizedDescription)")
+                }
+            }
+            for z in zips { await abrirZip(z, a: donde) }
+        }
     }
 
-    private func abrirZip(_ url: URL) async {
+    private func abrirZip(_ url: URL, a donde: ParaDonde) async {
         let nombre = url.deletingPathExtension().lastPathComponent
         descomprimiendo = (nombre, 0)
         defer { descomprimiendo = nil }
@@ -872,7 +986,7 @@ final class Proyecto {
             // Un zip de una carpeta trae esa carpeta adentro: se importa ella.
             let dentro = ((try? fm.contentsOfDirectory(atPath: destino.path(percentEncoded: false))) ?? []).filter { !$0.hasPrefix(".") }
             // Un zip de un solo archivo (un .fs) se importa como ese archivo.
-            try importar([dentro.count == 1 ? destino.appending(path: dentro[0]) : destino])
+            try await importar([dentro.count == 1 ? destino.appending(path: dentro[0]) : destino], a: donde)
             Bitacora.compartido.anotar("Opened \(url.lastPathComponent).")
         } catch {
             falla = "Couldn't open \(url.lastPathComponent): \(error)"
@@ -899,8 +1013,9 @@ final class Proyecto {
     /// imágenes de las carpetas sin .fs son medios. Cada shader va a My Shaders por el nombre de su .fs, en lugar
     /// de la versión que ya hubiera; si el show ya lo usa, su copia del show también se actualiza, en el mismo
     /// lugar, para que lo que la usaba siga apuntándole. Un video o una imagen reemplaza al del mismo nombre.
-    /// Un solo shader se pone también en la superficie elegida, como un solo video.
-    func importar(_ urls: [URL]) throws {
+    /// Un solo shader se pone también en la superficie elegida, como un solo video. Dice si puso un shader.
+    @discardableResult
+    func importar(_ urls: [URL], a donde: ParaDonde) async throws -> Bool {
         let fm = FileManager.default
         let accesos = urls.map { $0.startAccessingSecurityScopedResource() }
         defer { for (u, a) in zip(urls, accesos) where a { u.stopAccessingSecurityScopedResource() } }
@@ -912,24 +1027,27 @@ final class Proyecto {
         guard !llegan.isEmpty || !medios.isEmpty else {
             throw Falla("There's no shader (.fs), video or image in \(urls.map(\.lastPathComponent).joined(separator: ", ")).")
         }
-        for m in medios { try importar(m, poner: medios.count == 1 && llegan.isEmpty) }
-        guard !llegan.isEmpty else { return }
+        for m in medios { try await importar(m, poner: medios.count == 1 && llegan.isEmpty, a: donde) }
+        guard !llegan.isEmpty else { return false }
         try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
         try fm.createDirectory(at: Self.carpetaDeShaders, withIntermediateDirectories: true)
         var enElShow: [String] = []
         for s in llegan.values.sorted(by: { $0.nombre < $1.nombre }) {
+            await Task.yield()
             let r = try Self.instalarEnBiblioteca(s)
+            // De aquí en adelante, la copia de My Shaders: lo que llegó puede haber sido ella misma.
+            let archivos = s.archivos.map { Self.carpetaDeBiblioteca.appending(path: s.nombre).appending(path: $0.lastPathComponent) }
             Miniaturas.compartido.olvidar(Self.carpetaDeBiblioteca.appending(path: r))
             if let viejo = shaders.first(where: { $0.nombre.lowercased() == s.nombre.lowercased() }) {
                 let carpeta = Self.carpetaDeMedios.appending(path: (viejo.ruta as NSString).deletingLastPathComponent, directoryHint: .isDirectory)
-                try Self.copiar(s.archivos, a: carpeta)
+                try Self.copiar(archivos, a: carpeta)
                 let ruta = ((viejo.ruta as NSString).deletingLastPathComponent as NSString).appendingPathComponent(s.fs.lastPathComponent)
                 Miniaturas.compartido.olvidar(Self.carpetaDeMedios.appending(path: ruta))
                 enElShow.append(ruta)
             } else if llegan.count == 1 {
                 let carpeta = Self.carpetaDeShaders.appending(path: s.nombre, directoryHint: .isDirectory)
                 if fm.fileExists(atPath: carpeta.path(percentEncoded: false)) { try fm.removeItem(at: carpeta) }
-                try Self.copiar(s.archivos, a: carpeta)
+                try Self.copiar(archivos, a: carpeta)
                 enElShow.append("shaders/\(s.nombre)/\(s.fs.lastPathComponent)")
             }
         }
@@ -939,7 +1057,9 @@ final class Proyecto {
         let actualizados = llegan.count > 1 ? enElShow.count : 0
         Bitacora.compartido.anotar("Imported \(llegan.count) shader\(llegan.count == 1 ? "" : "s") to My Shaders"
                                    + (actualizados > 0 ? ", \(actualizados) updated in this show." : "."))
-        if llegan.count == 1, let r = enElShow.first { ponerShader(r) }
+        guard llegan.count == 1, let r = enElShow.first, let ids = siguen(donde) else { return false }
+        ponerShader(r, en: ids)
+        return true
     }
 
     /// Un shader que llega: su .fs y lo que se copia con él a su carpeta.
@@ -997,9 +1117,7 @@ final class Proyecto {
         let fm = FileManager.default
         try fm.createDirectory(at: carpeta, withIntermediateDirectories: true)
         for a in archivos {
-            let destino = carpeta.appending(path: a.lastPathComponent)
-            if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
-            try fm.copyItem(at: a, to: destino)
+            try reemplazar(carpeta.appending(path: a.lastPathComponent), con: a)
         }
     }
 
@@ -1008,8 +1126,12 @@ final class Proyecto {
     private static func instalarEnBiblioteca(_ s: ShaderQueLlega) throws -> String {
         let fm = FileManager.default
         let raiz = carpetaDeBiblioteca
+        // Primero la copia completa, aparte: lo que llega puede ser justo una de las versiones que se quitan.
+        let temporal = raiz.appending(path: ".entrando-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: temporal) }
+        try copiar(s.archivos, a: temporal)
         let iguales = (fm.enumerator(at: raiz, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-            .filter { $0.lastPathComponent.lowercased() == s.nombre.lowercased() + ".fs" }
+            .filter { $0.lastPathComponent.lowercased() == s.nombre.lowercased() + ".fs" && !$0.path.contains("/.entrando-") }
         for viejo in iguales {
             let carpeta = viejo.deletingLastPathComponent()
             let hermanos = ((try? fm.contentsOfDirectory(atPath: carpeta.path(percentEncoded: false))) ?? [])
@@ -1018,7 +1140,7 @@ final class Proyecto {
         }
         let carpeta = raiz.appending(path: s.nombre, directoryHint: .isDirectory)
         if fm.fileExists(atPath: carpeta.path(percentEncoded: false)) { try fm.removeItem(at: carpeta) }
-        try copiar(s.archivos, a: carpeta)
+        try fm.moveItem(at: temporal, to: carpeta)
         return "\(s.nombre)/\(s.fs.lastPathComponent)"
     }
 
@@ -1064,15 +1186,17 @@ final class Proyecto {
     /// Con otro shader, los valores que se habían movido vuelven a su valor por defecto.
     /// Un efecto va en lugar del que se está cambiando en la galería (`efectoEnGaleria`) o, si no hay, encima
     /// de los demás; desde ahí, los que se toquen en la galería reemplazan al recién puesto.
-    func ponerShader(_ ruta: String) {
+    func ponerShader(_ ruta: String, en otras: Set<Int>? = nil) {
         let efecto = shaders.first { $0.ruta == ruta }?.efecto ?? false
-        let (cambiando, principal) = (efectoEnGaleria, elegida?.id)
+        let principal = elegida?.id
+        // Los ids de los efectos son de cada superficie: en las demás se cambia el que tenga el mismo shader.
+        let cambiando = efectoEnGaleria.flatMap { k in elegida?.efectos.first { $0.id == k } }
         var nuevo: Int?
         // En todas las superficies elegidas.
-        cambiarElegidas { c in
+        cambiarElegidas(en: otras) { c in
             if efecto {
-                if let k = cambiando, c.efectos.contains(where: { $0.id == k }) {
-                    c.cambiarEfecto(k, a: ruta)
+                if let k = cambiando, let e = c.efectos.last(where: { c.id == principal ? $0.id == k.id : $0.ruta == k.ruta }) {
+                    c.cambiarEfecto(e.id, a: ruta)
                 } else {
                     let e = c.agregarEfecto(ruta)
                     if c.id == principal { nuevo = e.id }
@@ -1226,14 +1350,26 @@ final class Proyecto {
     /// Todo cambio a los cues pasa por aquí, y se escribe show.json. Al arrastrar algo de la timeline se
     /// escribe solo al soltar (`guardar: false` mientras tanto).
     func cambiarShow(guardar: Bool = true, _ cambio: (inout Show) -> Void) {
+        let enShow = show.modoShow
         cambio(&show)
+        if show.modoShow != enShow { cambioDeModo() }
         guard guardar else { return }
-        do {
-            try JSONEncoder().encode(show).write(to: Self.archivoDelShow, options: .atomic)
-        } catch {
-            registro.error("no se pudo guardar el show: \(error.localizedDescription, privacy: .public)")
-            avisarQueNoGuardo(error)
+        // Como `guardarPronto`: una perilla que se mueve seguido se escribe una vez.
+        showPendiente?.cancel()
+        showPendiente = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            self?.guardarShow()
         }
+    }
+
+    /// Al entrar al modo show, el tiempo del cue empieza de nuevo y se abre la escena que está al aire: es la que
+    /// mueven los cues y la timeline.
+    private func cambioDeModo() {
+        UIApplication.shared.isIdleTimerDisabled = show.modoShow || EstadoSalida.compartido.info != nil
+        guard show.modoShow else { return }
+        entradaAlCue = CACurrentMediaTime()
+        editar(escenas.alAire)
     }
 
     /// Guarda cómo se ve todo ahora en un cue nuevo, después del actual, y lo deja como actual.
@@ -1261,8 +1397,8 @@ final class Proyecto {
         entradaAlCue = ahora
     }
 
-    /// Lo que va al proyector: la escena al aire y, si está entrando, la de antes con su transición. Los cues y
-    /// la timeline mueven la escena editada, así que solo se ven si la editada es la que está al aire.
+    /// Lo que va al proyector: la escena al aire y, si está entrando, la de antes con su transición. Los cues
+    /// mueven la escena editada, así que solo se ven si la editada es la que está al aire; la timeline, siempre.
     func alAire(_ hora: CFTimeInterval) -> (escena: EscenaADibujar, desde: (escena: EscenaADibujar, tipo: TipoDeTransicion, avance: Double)?) {
         let id = escenas.alAire
         let escena: EscenaADibujar
@@ -1271,9 +1407,12 @@ final class Proyecto {
         } else {
             var m = escenas.escena(id)?.mapeo ?? mapeo
             if apagon { m.capas = [] }
+            if let tl = timeline, !apagon { m = tl.aplicar(a: m, en: posicion(hora), cues: show.cues) }
             aplicarOsciladores(&m, hora)
             escena = EscenaADibujar(mapeo: m, id: id)
         }
+        // Blackout también a la mitad de una transición.
+        if apagon { return (escena, nil) }
         guard let c = cambioDeEscena else { return (escena, nil) }
         guard let k = c.transicion.avance(hora - c.inicio) else {
             cambioDeEscena = nil
@@ -1299,14 +1438,34 @@ final class Proyecto {
         [mapeo] + (escenas.escena(escenas.alAire).map { [$0.mapeo] } ?? [])
     }
 
+    /// Las imágenes de todas las escenas y cues, para tenerlas abiertas antes de que salgan al aire.
+    var imagenesDelShow: Set<String> {
+        var r = Set<String>()
+        func anotar(_ c: Contenido) { if case .imagen(let n) = c { r.insert(n) } }
+        for c in mapeo.capas { anotar(c.contenido) }
+        for e in escenas.lista { for c in e.mapeo.capas { anotar(c.contenido) } }
+        for q in show.cues { for e in q.capas.values { anotar(e.contenido) } }
+        return r
+    }
+
+    /// Un número que cambia si el archivo cambia (su tamaño o su fecha); 0 si no está. Con esto, importar o elegir
+    /// algo no vuelve a abrir los demás videos, imágenes y shaders del show.
+    static func huellaDeArchivo(_ url: URL) -> Int {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)) else { return 0 }
+        var h = Hasher()
+        h.combine(a[.size] as? Int)
+        h.combine(a[.modificationDate] as? Date)
+        return h.finalize()
+    }
+
     // MARK: Escenas
 
     /// Abre otra escena en el editor. El proyector no cambia: la escena al aire sigue al aire.
     func editar(_ id: Int) {
-        guard id != escenas.editada, let e = escenas.escena(id) else { return }
+        guard id != escenas.editada, escenas.escena(id) != nil else { return }
         escenas.guardar(mapeo, en: escenas.editada)
         escenas.editada = id
-        abrirEnEditor(e.mapeo)
+        if let m = escenas.paraEditar(id) { abrirEnEditor(m) }
         guardar()
     }
 
@@ -1348,7 +1507,7 @@ final class Proyecto {
         escenas.guardar(mapeo, en: escenas.editada)
         let editada = escenas.editada
         escenas.borrar(id)
-        if escenas.editada != editada, let e = escenas.escena(escenas.editada) { abrirEnEditor(e.mapeo) }
+        if escenas.editada != editada, let m = escenas.paraEditar(escenas.editada) { abrirEnEditor(m) }
         guardar()
     }
 
@@ -1403,8 +1562,7 @@ final class Proyecto {
         let destino = Self.carpetaDeBiblioteca.appending(path: carpeta, directoryHint: .isDirectory)
         do {
             try fm.createDirectory(at: Self.carpetaDeBiblioteca, withIntermediateDirectories: true)
-            if fm.fileExists(atPath: destino.path(percentEncoded: false)) { try fm.removeItem(at: destino) }
-            try fm.copyItem(at: origen, to: destino)
+            try Self.reemplazar(destino, con: origen)
         } catch {
             registro.error("no se pudo guardar \(carpeta, privacy: .public) en la biblioteca: \(error.localizedDescription, privacy: .public)")
         }
@@ -1441,6 +1599,7 @@ final class Proyecto {
             falla = "Couldn't delete \(nombre): \(error.localizedDescription)"
         }
         Miniaturas.compartido.olvidar(url)
+        ReproductorDeAudio.compartido.olvidar(url.lastPathComponent)
         revision += 1
         leerMedios()
     }
@@ -1677,6 +1836,8 @@ final class Proyecto {
             if let s = show.cueAnterior { irA(s.id) }
         case .apagon:
             apagon.toggle()
+            // Congelado se quedaría el negro: al quitar el blackout, el proyector vuelve a lo de ahora.
+            if !apagon { congelado = false }
             Bitacora.compartido.anotar(apagon ? "Blackout." : "Blackout off.")
         case .congelar:
             congelado.toggle()
@@ -1815,7 +1976,8 @@ final class Proyecto {
             if relojDe != de { relojDe = de }
             ultimoPulso = hora
             pulsosDelReloj += 1
-            if let b = reloj.pulso(hora), b != show.tempo { cambiarShow(guardar: false) { $0.tempo = b } }
+            // El reloj tiembla unas décimas: solo cuenta un cambio de verdad.
+            if let b = reloj.pulso(hora), abs(b - show.tempo) >= 0.3 { cambiarShow(guardar: false) { $0.tempo = b } }
             // 24 pulsos por tiempo: los osciladores al tempo van pegados al reloj.
             compas = (Double(pulsosDelReloj) / 24, hora)
         case .inicio:
@@ -1885,6 +2047,11 @@ final class Proyecto {
     /// solos solo en modo show, y no con el proyector congelado.
     private func avanzarSolo() {
         let ahora = CACurrentMediaTime()
+        let paso = ahora - ultimaVuelta
+        ultimaVuelta = ahora
+        // Con la app dormida en segundo plano, ni la timeline ni el cue corrieron: siguen donde iban.
+        if paso > 5, reproduciendo { ancla.hora += paso }
+        if paso > 5 || congelado { entradaAlCue += paso }
         // Si el reloj MIDI se detiene, el tempo se queda en el último y se guarda.
         if relojDe != nil, ahora - ultimoPulso > 1 {
             relojDe = nil
@@ -1899,6 +2066,10 @@ final class Proyecto {
             if !r.sigue {
                 cambiarShow { $0.posicion = r.t }
                 Bitacora.compartido.anotar("Timeline \(tl.nombre) stopped at \(Self.tiempo(r.t)).")
+            } else if ahora - ultimaPosicion > 10 {
+                // Por si la app se cierra a medio show: se reabre donde iba.
+                ultimaPosicion = ahora
+                cambiarShow { $0.posicion = r.t }
             }
         }
         // Con una timeline abierta, ella manda los cues.

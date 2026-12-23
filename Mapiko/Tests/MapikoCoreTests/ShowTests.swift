@@ -180,3 +180,34 @@ func despachador() {
     show.asignar(boton, a: .anterior)
     #expect(show.midi == [AsignacionMIDI(mensaje: boton, accion: .anterior)])
 }
+
+@Test("un cue guarda también los colores, el acomodo y el video; uno de antes los deja como estén")
+func cueConAspecto() throws {
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let a = m.nueva(.cuadro, contenido: .video("uno.mp4"))
+    m.capas[0].matiz = 0.9
+    m.capas[0].acomodo = Acomodo(zoom: 2)
+    m.capas[0].video = AjustesDeVideo(velocidad: 0.5)
+    var show = Show()
+    let id = show.capturar(m)
+    let guardado = m.capas[0]
+    m.capas[0].matiz = 0.1
+    m.capas[0].acomodo = nil
+    m.capas[0].video = nil
+    let desde = Show.estados(m)
+
+    var r = m
+    let cue = try JSONDecoder().decode(Cue.self, from: JSONEncoder().encode(show.cues[0]))
+    #expect(cue.id == id)
+    cue.aplicar(a: &r)
+    #expect(r.capas[0] == guardado)
+    // De 0.1 a 0.9 por el lado corto: pasa por 0, no por 0.5.
+    let medio = try #require(mapeoEnFundido(r, desde: desde, k: 0.5).capa(a)).matiz
+    #expect(abs(medio - medio.rounded()) < 1e-9)
+
+    var viejo = cue
+    viejo.capas[a]?.aspecto = nil
+    var s = m
+    viejo.aplicar(a: &s)
+    #expect(s.capas[0].matiz == 0.1 && s.capas[0].video == nil)
+}

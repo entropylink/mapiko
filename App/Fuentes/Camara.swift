@@ -42,7 +42,13 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
     private var silueta: (any MTLTexture)?
     /// El último cuadro tal cual y su número, para las fotos del AI mapping.
     private var ultimo: (bufer: CVPixelBuffer, numero: Int)?
-    private var frio = false
+    /// Con calor o en Modo Frío, la silueta va cada tantos segundos en lugar de en cada cuadro, y con `ligera`
+    /// usa la calidad rápida, busca las manos una de cada dos veces y no se afina la orilla.
+    private var ligera = false
+    private var cada = 0.0
+    /// En qué segundo del video fue la última y cuántas van. Solo en `cola`.
+    private var horaDeSilueta = -1.0
+    private var siluetasHechas = 0
     /// Solo si algún shader lee la silueta: con Bright UV o Dark Backlight la IA no corre.
     private var conSilueta = false
 
@@ -79,10 +85,9 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         d.unlockForConfiguration()
     }
 
-    /// En Modo Frío la silueta se calcula uno sí y uno no, y con la calidad rápida.
-    func modoFrio(_ si: Bool) {
+    func aligerar(_ si: Bool, cada segundos: Double) {
         cerrojo.lock()
-        frio = si
+        (ligera, cada) = (si, segundos)
         cerrojo.unlock()
     }
 
@@ -179,15 +184,18 @@ nonisolated final class CapturaDeCamara: NSObject, AVCaptureVideoDataOutputSampl
         CVMetalTextureCacheCreateTextureFromImage(nil, cache, pb, nil, .bgra8Unorm,
                                                   CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), 0, &t)
         cerrojo.lock()
-        let (enFrio, pedida) = (frio, conSilueta)
+        let (enFrio, minimo, pedida) = (ligera, cada, conSilueta)
         cerrojo.unlock()
         cuadro &+= 1
         var nueva: (any MTLTexture)?
-        if pedida, !enFrio || cuadro % 2 == 0 {
+        let hora = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        // Con una cámara a 30 y otra a 60 sale la misma cuenta; el 0.8 perdona lo que tiemblan los cuadros.
+        if pedida, !(hora >= horaDeSilueta && hora - horaDeSilueta < minimo * 0.8) {
+            horaDeSilueta = hora
+            siluetasHechas &+= 1
             let calidad: VNGeneratePersonSegmentationRequest.QualityLevel = enFrio ? .fast : .balanced
             if peticion.qualityLevel != calidad { peticion.qualityLevel = calidad }
-            // En Modo Frío las manos se buscan uno sí y uno no de los cuadros con silueta, y no se afina la orilla.
-            let conManos = !enFrio || cuadro % 4 == 0
+            let conManos = !enFrio || siluetasHechas % 2 == 0
             do {
                 try manejador.perform(conManos ? [peticion, pose, manos] : [peticion, pose], on: pb)
                 if let m = peticion.results?.first?.pixelBuffer {
@@ -464,6 +472,7 @@ final class Camara {
     @ObservationIgnored private var ultimoUso: CFTimeInterval = 0
     @ObservationIgnored private var ultimaSilueta: CFTimeInterval = 0
     @ObservationIgnored private var siluetaEncendida = false
+    @ObservationIgnored private var vueltas = 0
     @ObservationIgnored private var reloj: Timer?
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
     /// La que está conectada ahora, para no reconectar si no cambió.
@@ -616,12 +625,15 @@ final class Camara {
     }
 
     /// Cada 2 segundos: si ningún shader la pidió en 8, se apaga; si ninguno leyó la silueta en 3, la IA se
-    /// detiene. También pasa el Modo Frío a la silueta.
+    /// detiene. También pasa lo del calor a la silueta: a 30 por segundo cuando los shaders van a 30, y ligera en
+    /// Modo Frío o cuando ya se detuvo la vista previa.
     private func revisarUso() {
-        captura?.modoFrio(Vigilante.compartido.modoFrio)
+        let v = Vigilante.compartido
+        captura?.aligerar(v.modoFrio || v.ritmo.vista == 0, cada: v.ritmo.shaders <= 30 ? 1.0 / 30 : 0)
         // Por si el aviso de "se conectó una cámara" no llega (pasa con algunos hubs): mientras se usa la del iPad,
-        // se vuelve a buscar la USB.
-        if encendida, !externa, escogida == nil { escoger() }
+        // se vuelve a buscar la USB, cada 10 segundos.
+        vueltas += 1
+        if encendida, !externa, escogida == nil, vueltas % 5 == 0 { escoger() }
         if siluetaEncendida, CACurrentMediaTime() - ultimaSilueta > 3 {
             siluetaEncendida = false
             captura?.usarSilueta(false)

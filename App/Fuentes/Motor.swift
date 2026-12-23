@@ -4,13 +4,14 @@
 import AVFoundation
 import CoreGraphics
 import CoreVideo
+import ImageIO
 import MapikoCore
 import Metal
 import MetalKit
 import QuartzCore
 import os
 
-private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "motor")
+private nonisolated let registro = Logger(subsystem: "mx.entropy.mapiko", category: "motor")
 
 /// Mismo orden y tamaño que `Estilo` en Render.metal.
 private struct Estilo {
@@ -76,7 +77,7 @@ final class Motor {
     /// Agranda con MetalFX los shaders que se dibujaron más chicos por la carga.
     private let reescalador: Reescalador
     /// Una tubería por cada shader y cada mezcla: la mezcla es el blending de la GPU, fijo en la tubería.
-    private let tuberias: [String: MTLRenderPipelineState]
+    private let tuberias: [String: [Mezcla: MTLRenderPipelineState]]
     private let muestreo: MTLSamplerState
     /// Los generadores cuentan el tiempo desde que arrancó la app.
     private let inicio = CACurrentMediaTime()
@@ -91,6 +92,10 @@ final class Motor {
     private var todoElLienzo: (lienzo: Punto, vertices: MTLBuffer, indices: MTLBuffer)?
     /// Durante una transición, las dos escenas se dibujan aparte en estas texturas (del tamaño de la salida).
     private var intermedias: [String: [MTLTexture]] = [:]
+    private var ultimaTransicion: CFTimeInterval = 0
+    /// Lo que MetalFX agranda en este cuadro va en este paquete, que se manda antes que el de las superficies. Solo
+    /// existe si hay algo que agrandar.
+    private var deReescalar: (any MTLCommandBuffer)?
     private let juntar: MTLRenderPipelineState
 
     private init?() {
@@ -141,11 +146,11 @@ final class Motor {
         dm.magFilter = .linear
         dm.sAddressMode = .clampToEdge
         dm.tAddressMode = .clampToEdge
-        var tuberias: [String: MTLRenderPipelineState] = [:]
+        var tuberias: [String: [Mezcla: MTLRenderPipelineState]] = [:]
         for f in ["conTextura", "blanco", "alineacion", "generador", "tapa", "patronDeLuz"] {
             for mezcla in Mezcla.allCases where (f != "tapa" && f != "patronDeLuz") || mezcla == .normal {
                 guard let t = tuberia(f, mezcla) else { return nil }
-                tuberias[Motor.clave(f, mezcla)] = t
+                tuberias[f, default: [:]][mezcla] = t
             }
         }
         // Para juntar las dos escenas de una transición: sin blending, tapa todo.
@@ -175,16 +180,13 @@ final class Motor {
         // la app (se pide en el hilo principal), y el siguiente cuadro ya trae la hora correcta.
         let pantalla = ObjectIdentifier(capa)
         guard enVuelo[pantalla, default: 0] < 2 else { return }
-        guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer(),
-              let deShaders = cola.makeCommandBuffer() else { return }
-        // Cada shader va en su propio paquete de trabajo (ver medido); en este, que se manda antes que el de las
-        // superficies, va lo que MetalFX agranda. Todo se le cuenta al Vigilante.
-        deShaders.label = "shaders"
+        guard let dibujable = capa.nextDrawable(), let comandos = cola.makeCommandBuffer() else { return }
         let destino = dibujable.texture
         let lienzo = escena.mapeo.lienzo
         if let d = desde, let par = intermediasDe(destino.width, destino.height), let q = cuadroDe(lienzo) {
-            pintar(d.escena, en: par[0], revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
-            pintar(escena, en: par[1], revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
+            ultimaTransicion = hora
+            pintar(d.escena, en: par[0], revision: revision, hora: hora, zona: zona, comandos: comandos)
+            pintar(escena, en: par[1], revision: revision, hora: hora, zona: zona, comandos: comandos)
             let pase = MTLRenderPassDescriptor()
             pase.colorAttachments[0].texture = destino
             pase.colorAttachments[0].loadAction = .dontCare
@@ -204,17 +206,24 @@ final class Motor {
                 cod.endEncoding()
             }
         } else {
-            pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos, shaders: deShaders)
+            pintar(escena, en: destino, revision: revision, hora: hora, zona: zona, comandos: comandos)
         }
-        deShaders.addCompletedHandler { hecho in
-            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
-            Task { @MainActor in Vigilante.compartido.medirShaders(gpu) }
+        if let r = deReescalar {
+            deReescalar = nil
+            r.addCompletedHandler { hecho in
+                let (a, b) = (hecho.gpuStartTime, hecho.gpuEndTime)
+                Task { @MainActor in Vigilante.compartido.medirShaders(de: a, a: b) }
+            }
+            r.commit()
         }
-        deShaders.commit()
         comandos.present(dibujable)
         enVuelo[pantalla, default: 0] += 1
-        comandos.addCompletedHandler { [weak self] _ in
-            Task { @MainActor in self?.enVuelo[pantalla, default: 1] -= 1 }
+        comandos.addCompletedHandler { [weak self] hecho in
+            let (a, b) = (hecho.gpuStartTime, hecho.gpuEndTime)
+            Task { @MainActor in
+                self?.enVuelo[pantalla, default: 1] -= 1
+                Vigilante.compartido.medirGPU(de: a, a: b)
+            }
         }
         comandos.commit()
 
@@ -228,14 +237,19 @@ final class Motor {
                 tapas = tapas.filter { !viejas.contains($0.key) }
                 usadas = usadas.filter { !viejas.contains($0.key) }
             }
+            if !intermedias.isEmpty, hora - ultimaTransicion > 5 { intermedias = [:] }
+            if lookSuave.values.contains(where: { $0.hora < hora - 2 }) { lookSuave = lookSuave.filter { $0.value.hora >= hora - 2 } }
+            medios.precargar(Proyecto.compartido.imagenesDelShow, revision: revision)
+            EntradaDeAudio.compartido.revisarUso(hora)
         }
     }
 
     /// Dibuja todas las superficies visibles de una escena en `textura`, sobre negro.
     private func pintar(_ escena: EscenaADibujar, en textura: MTLTexture, revision: Int, hora: CFTimeInterval,
-                        zona: CGRect?, comandos: any MTLCommandBuffer, shaders: any MTLCommandBuffer) {
+                        zona: CGRect?, comandos: any MTLCommandBuffer) {
         let mapeo = escena.mapeo
-        let texturas = texturasDe(escena, revision: revision, hora: hora, comandos: shaders)
+        let zonas = mapeo.zonasUnidas()
+        let texturas = texturasDe(escena, zonas: zonas, revision: revision, hora: hora)
         let senales: [Senal: Double] = mapeo.capas.contains { $0.colorConAudio.map { $0 != .ninguna } ?? false }
             ? isf.senalesDeAudio() : [:]
         let pase = MTLRenderPassDescriptor()
@@ -260,7 +274,6 @@ final class Motor {
             return
         }
         let tiempo = Float(hora - inicio)
-        let zonas = mapeo.zonasUnidas()
         for c in mapeo.capas where !c.oculta {
             let llave = Llave(escena: escena.id, id: c.id)
             usadas[llave] = hora
@@ -353,13 +366,12 @@ final class Motor {
 
     /// La textura de cada superficie con imagen, video o shader, con sus efectos encima si tiene. Los shaders y
     /// los efectos se dibujan aquí, antes de empezar a dibujar las superficies.
-    private func texturasDe(_ escena: EscenaADibujar, revision: Int, hora: CFTimeInterval,
-                            comandos: any MTLCommandBuffer) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
+    private func texturasDe(_ escena: EscenaADibujar, zonas: [String: (min: Punto, max: Punto)], revision: Int,
+                            hora: CFTimeInterval) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         let vigilante = Vigilante.compartido
         // One Picture: un shader se dibuja una sola vez para todas las unidas de su grupo (con los valores y los
         // efectos de la primera), del tamaño de la zona que cubren juntas, y cada una muestra su parte.
-        let zonas = escena.mapeo.zonasUnidas()
         var compartidas: [String: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
             var unida: (llave: String, zona: Punto)?
@@ -389,7 +401,7 @@ final class Motor {
                                    revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
                 let clave = unida.map { "\(escena.id) unida \($0.llave)" } ?? MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
-                t = medido(ruta, tamano: tamano) {
+                t = medido(ruta, clave: clave, intervalo: intervalo, hora: hora, tamano: tamano) {
                     isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
                                 intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
                 }.map { ($0, true) }
@@ -408,7 +420,7 @@ final class Motor {
                     let a = c.ajustes(de: e)
                     let entrada = base
                     // Mientras un efecto compila, se salta.
-                    if let f = medido(e.ruta, tamano: tamano, {
+                    if let f = medido(e.ruta, clave: clave, intervalo: intervalo, hora: hora, tamano: tamano, {
                         isf.textura(e.ruta, clave: clave, parametros: a.parametros, enlaces: a.enlaces, respuestas: a.respuestas,
                                     entrada: (entrada.textura, !entrada.deAbajo), tamano: tamano,
                                     intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
@@ -426,7 +438,7 @@ final class Motor {
             }
             if let u = t, u.deAbajo, tamano != completo, !conTransparencia,
                let grande = reescalador.agrandar(u.textura, a: completo.0, completo.1, llave: "\(escena.id) \(c.id)",
-                                                 hora: hora, comandos: comandos) {
+                                                 hora: hora, comandos: paqueteDeReescalar) {
                 t = (grande, true)
             }
             r[c.id] = t
@@ -437,23 +449,33 @@ final class Motor {
 
     /// Un shader o un efecto en su propio paquete de trabajo, que se manda en seguida (antes que el de las
     /// superficies, que lo usa): así se mide lo que cuesta él solo, para el Vigilante y para avisar si es pesado.
-    /// Si el shader reusó su último cuadro, el paquete va vacío y no se mide.
-    private func medido(_ ruta: String, tamano: (Int, Int),
+    /// Si el último cuadro del shader todavía sirve, se reusa sin hacer paquete.
+    private func medido(_ ruta: String, clave: String, intervalo: Double, hora: CFTimeInterval, tamano: (Int, Int),
                         _ dibujar: (any MTLCommandBuffer) -> (any MTLTexture)?) -> (any MTLTexture)? {
+        if let t = isf.vigente(clave, intervalo: intervalo, hora: hora) { return t }
         guard let propio = cola.makeCommandBuffer() else { return nil }
         propio.label = ruta
-        let t = dibujar(propio)
+        // Sin nada que dibujar (compila todavía, o no compila), el paquete no se manda.
+        guard let t = dibujar(propio) else { return nil }
         let pixeles = tamano.0 * tamano.1
         propio.addCompletedHandler { hecho in
-            let gpu = hecho.gpuEndTime - hecho.gpuStartTime
-            guard gpu > 0 else { return }
+            let (a, b) = (hecho.gpuStartTime, hecho.gpuEndTime)
+            guard b > a else { return }
             Task { @MainActor in
-                Vigilante.compartido.medirShaders(gpu)
-                Vigilante.compartido.medirShader(ruta, segundos: gpu, pixeles: pixeles)
+                Vigilante.compartido.medirShaders(de: a, a: b)
+                Vigilante.compartido.medirShader(ruta, segundos: b - a, pixeles: pixeles)
             }
         }
         propio.commit()
         return t
+    }
+
+    private func paqueteDeReescalar() -> (any MTLCommandBuffer)? {
+        if deReescalar == nil {
+            deReescalar = cola.makeCommandBuffer()
+            deReescalar?.label = "MetalFX"
+        }
+        return deReescalar
     }
 
     /// Speed y Scratch del efecto Video Look de la superficie, con la música y la respuesta que les toque: por
@@ -505,13 +527,9 @@ final class Motor {
         isf.liberar()
     }
 
-    private static func clave(_ fragmento: String, _ mezcla: Mezcla) -> String {
-        "\(fragmento) \(mezcla.rawValue)"
-    }
-
     /// Todas se crean al arrancar (si una falla no hay motor), así que aquí siempre existe.
     private func tuberia(_ fragmento: String, _ mezcla: Mezcla) -> MTLRenderPipelineState {
-        tuberias[Self.clave(fragmento, mezcla)]!
+        tuberias[fragmento]![mezcla]!
     }
 
     /// Dos triángulos que cubren todo el lienzo, para poner encima la textura de una máscara.
@@ -630,7 +648,12 @@ final class Medios {
 
     private let gpu: MTLDevice
     private var cache: CVMetalTextureCache?
-    private var imagenes: [String: MTLTexture?] = [:]
+    /// Cada imagen con la revisión del proyecto en que se revisó y la huella de su archivo.
+    private var imagenes: [String: (revision: Int, huella: Int, textura: MTLTexture?)] = [:]
+    private var abriendo: Set<String> = []
+    private var huellas: [String: (revision: Int, huella: Int)] = [:]
+    /// Después de un aviso de poca memoria, las imágenes de otras escenas ya no se abren por adelantado.
+    private var conPrecarga = true
     /// Por llave (escena y primer video), no por archivo.
     private var videos: [String: Video] = [:]
     /// Cuándo pidió un cuadro cada video, para pausar los que ninguna salida dibuja.
@@ -645,21 +668,66 @@ final class Medios {
     /// El reproductor de una superficie: el de su escena y el video con el que empieza.
     static func llave(escena: Int, video: String) -> String { "\(escena) \(video)" }
 
+    /// La huella del archivo, que cambia solo si cambia ese archivo: se revisa una vez por revisión del proyecto.
+    private func huella(_ nombre: String, _ revision: Int) -> Int {
+        if let h = huellas[nombre], h.revision == revision { return h.huella }
+        let h = Proyecto.huellaDeArchivo(Proyecto.carpetaDeMedios.appending(path: nombre))
+        huellas[nombre] = (revision, h)
+        return h
+    }
+
+    /// Se abre en segundo plano, para no trabar el proyector; mientras, `nil` o la versión anterior del archivo.
     func textura(imagen nombre: String, revision: Int) -> MTLTexture? {
-        let clave = "\(nombre)#\(revision)"
-        if let t = imagenes[clave] { return t }
-        let url = Proyecto.carpetaDeMedios.appending(path: nombre)
-        let opciones: [MTKTextureLoader.Option: Any] = [.SRGB: false, .origin: MTKTextureLoader.Origin.topLeft]
-        var t: MTLTexture?
-        do {
-            t = try MTKTextureLoader(device: gpu).newTexture(URL: url, options: opciones)
-        } catch {
-            registro.error("no se pudo abrir \(nombre, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        let hay = imagenes[nombre]
+        if let hay, hay.revision == revision { return hay.textura }
+        let h = huella(nombre, revision)
+        if let hay, hay.huella == h {
+            imagenes[nombre]?.revision = revision
+            return hay.textura
         }
-        // Con otra revisión, la versión anterior del mismo archivo ya no sirve.
-        imagenes = imagenes.filter { !$0.key.hasPrefix("\(nombre)#") }
-        imagenes[clave] = t
-        return t
+        if abriendo.insert(nombre).inserted {
+            let url = Proyecto.carpetaDeMedios.appending(path: nombre)
+            let gpu = Enviable(valor: gpu)
+            Task { [self] in
+                let t = await Task.detached(priority: .userInitiated) { Self.abrir(url, gpu: gpu) }.value
+                abriendo.remove(nombre)
+                imagenes[nombre] = (revision, h, t.valor)
+            }
+        }
+        return hay?.textura
+    }
+
+    /// Las imágenes de las demás escenas, abiertas desde antes: al ponerlas al aire salen en ese cuadro.
+    func precargar(_ nombres: Set<String>, revision: Int) {
+        guard conPrecarga else { return }
+        var bytes = imagenes.values.reduce(0) { $0 + ($1.textura?.allocatedSize ?? 0) }
+        for n in nombres where imagenes[n] == nil && !abriendo.contains(n) {
+            guard bytes < 500 << 20 else { return }
+            _ = textura(imagen: n, revision: revision)
+            bytes += 16 << 20
+        }
+    }
+
+    /// Una foto del teléfono trae 12 megapixeles o más: el proyector no los enseña. Se abre a lo más de 2560 por
+    /// lado. Con transparencia se abre tal cual, porque achicarla cambiaría cómo viene el alfa.
+    private nonisolated static func abrir(_ url: URL, gpu: Enviable<any MTLDevice>) -> Enviable<(any MTLTexture)?> {
+        let cargador = MTKTextureLoader(device: gpu.valor)
+        let opciones: [MTKTextureLoader.Option: Any] = [.SRGB: false, .origin: MTKTextureLoader.Origin.topLeft]
+        if let f = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let p = CGImageSourceCopyPropertiesAtIndex(f, 0, nil) as? [CFString: Any],
+           let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int,
+           max(w, h) > 2560, p[kCGImagePropertyHasAlpha] as? Bool != true,
+           let chica = CGImageSourceCreateThumbnailAtIndex(f, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                  kCGImageSourceThumbnailMaxPixelSize: 2560] as CFDictionary),
+           let t = try? cargador.newTexture(cgImage: chica, options: opciones) {
+            return Enviable(valor: t)
+        }
+        do {
+            return Enviable(valor: try cargador.newTexture(URL: url, options: opciones))
+        } catch {
+            registro.error("no se pudo abrir \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return Enviable(valor: nil)
+        }
     }
 
     /// El cuadro del video de una superficie. `nombre` es el video con el que empieza; lo que suena puede ser
@@ -668,7 +736,7 @@ final class Medios {
     func textura(video nombre: String, llave: String, ajustes: AjustesDeVideo, rapidez extra: Double = 1, revision: Int,
                  hora: CFTimeInterval) -> MTLTexture? {
         revisionDeVideos = revision
-        if let v = videos[llave], v.clave != "\(v.archivo)#\(revision)" {
+        if let v = videos[llave], v.clave != "\(v.archivo)#\(huella(v.archivo, revision))" {
             abrirVideo(v.archivo, llave: llave, revision: revision)
         } else if videos[llave] == nil {
             abrirVideo(nombre, llave: llave, revision: revision)
@@ -795,7 +863,8 @@ final class Medios {
 
     /// Con poca memoria: se sueltan las imágenes y los videos que no están en `nombres`.
     func liberar(dejando nombres: Set<String>) {
-        imagenes = imagenes.filter { k, _ in nombres.contains { k.hasPrefix("\($0)#") } }
+        conPrecarga = false
+        imagenes = imagenes.filter { nombres.contains($0.key) }
         for (n, v) in videos where !nombres.contains(v.archivo) {
             v.reproductor.pause()
             if let o = v.alTerminar { NotificationCenter.default.removeObserver(o) }
@@ -827,12 +896,14 @@ final class Medios {
         // Sin sonido por ahora: el audio del show llega en la Fase 5.
         reproductor.isMuted = true
         reproductor.actionAtItemEnd = .none
-        let v = Video(clave: "\(nombre)#\(revision)", archivo: nombre, reproductor: reproductor, salida: salida)
+        let v = Video(clave: "\(nombre)#\(huella(nombre, revision))", archivo: nombre, reproductor: reproductor, salida: salida)
         v.alTerminar = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.termino(llave) }
         }
+        // Mientras llega su primer cuadro se queda el último del anterior: entre dos de la playlist no se ve negro.
+        if let viejo = videos[llave], huella(nombre, revision) != 0 { (v.cuadro, v.enUso) = (viejo.cuadro, viejo.enUso) }
         videos[llave] = v
         reproductor.play()
     }

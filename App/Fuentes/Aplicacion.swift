@@ -25,7 +25,7 @@ struct Aplicacion: App {
         }
         .onChange(of: fase) { _, f in
             if f == .background {
-                Proyecto.compartido.guardar()
+                Proyecto.compartido.guardarTodo()
                 Bitacora.compartido.alFrente(false)
             }
             if f == .active { Bitacora.compartido.alFrente(true) }

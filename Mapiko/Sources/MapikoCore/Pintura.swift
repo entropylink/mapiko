@@ -201,6 +201,9 @@ private struct Pintor {
     var s: [Double] = []
 
     init(_ t: Trazo, tiempo: Double, senales: [Senal: Double]) {
+        // La goma no se mueve: lo que borra se queda borrado.
+        var t = t
+        if t.pincel == .goma { (t.movimiento, t.senal) = (.quieto, nil) }
         self.t = t
         self.tiempo = tiempo
         let musica = t.senal.map { min(max(senales[$0] ?? 0, 0), 1) }

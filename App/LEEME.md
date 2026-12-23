@@ -222,8 +222,8 @@ Un cue guarda qué lleva cada superficie y cómo se ve: contenido, opacidad, mez
   - En la sección "Audio" se ve por dónde entra y cuánto suena. Ahí está la ganancia, que se guarda con el show.
   - El espectro va de 30 Hz a 16 kHz, con más bandas en los graves. ATTACK, DECAY y RELEASE de MadMapper suavizan la subida, la caída del pico y la bajada.
 - **Calor:** Mapiko baja la carga antes de que iPadOS frene el chip.
-  - Con calor serio pausa la vista previa del iPad, que dibuja todo otra vez, y baja los shaders a 3/4 de resolución. El proyector sigue.
-  - Con calor crítico, los shaders bajan a la mitad.
+  - Desde que está tibio va paso a paso (ver "Calor en shows largos"). Con calor serio, además, los shaders bajan a 3/4
+    de resolución, y con crítico a la mitad. El proyector sigue.
   - El panel y el modo show dicen qué está haciendo.
 - **Memoria:** si iOS avisa que falta, Mapiko suelta las imágenes y videos que nadie usa y los shaders compilados que no se dibujan. Los avisos se cuentan en la sección "iPad".
 - **Antes del show:** al entrar a modo show sale una lista.
@@ -487,18 +487,28 @@ La app está en inglés. Lo de abajo usa los nombres que se ven en pantalla.
   En la sección iPad del panel dice el nivel, desde qué hora y si se está calentando o enfriando.
 
 - **Cool Mode** (copo de nieve, arriba a la derecha): todo sale a 30 cuadros por segundo y los shaders pueden
-  ocupar 35 % de la GPU en vez de 60 %. Se queda prendido entre sesiones. Ver `Vigilante.modoFrio`.
+  ocupar 28 % de la GPU en vez de 50 %. Se queda prendido entre sesiones. Ver `Vigilante.modoFrio`.
 - **Heat Saver** (en Content, para una superficie con shader o con efectos): Light dibuja el shader a ½ del
   tamaño y 30 fps, Strong a ⅓ y 20 fps, Max a ¼ y 15 fps; MetalFX lo agranda y la proyección sigue a su
   frecuencia. Max es más o menos 1/64 del trabajo. Para los shaders 3D pesados. Ver `Ahorro`.
 - **Preview** (ojo, arriba a la derecha, también en modo Show): apaga el contenido en la pantalla del iPad,
   incluido el monitor ON AIR. Los controles siguen funcionando y el proyector sigue igual.
-- **Límites por calor, siempre:** desde que el iPad está tibio, los shaders reciben menos GPU (80 % del
-  presupuesto tibio, 60 % con calor serio, 45 % crítico), así se calienta más lento.
+- **Control de calor, siempre encendido.** iPadOS solo dice cuatro niveles (normal, tibio, serio, crítico) y tarda en
+  decirlos, así que Mapiko no espera al serio: desde tibio baja un paso, y si en 3 minutos no se enfría, otro; con
+  calor serio va directo al quinto. Son
+  seis: menos GPU para los shaders (50, 40, 32, 28, 20 y 12 %), luego los shaders a 30 cuadros, luego el proyector a
+  30 y la vista previa más lenta hasta detenerse. Al enfriarse sube de a uno, y si vuelve a calentarse espera más
+  antes de intentarlo otra vez. Cool Mode empieza en el cuarto paso.
 - **Shaders pesados:** cada shader va en su propio paquete de GPU (`Motor.medido`), así se mide lo que cuesta
   él solo, normalizado a 1920×1080 y 60 cps. Más de 40 % es *Heavy* y más de 130 % *Very Heavy*. Sale en la
   galería (etiqueta en la miniatura), en los controles del shader y en la Bitácora. Se guarda por nombre de
   archivo; un shader se mide la primera vez que se usa.
+- **La pantalla del iPad** se baja sola en modo show, con proyector, tibio o en Cool Mode, después de un minuto sin
+  tocarla. Un toque la regresa.
+- **Prueba larga:** Cool Mode encendido, brillo del iPad bajo, sin funda y sin apoyarlo en tela; el show real, dos
+  horas. En System Status se ven "GPU in Use" y "Heat Control"; la bitácora anota cada paso ("Heat control: step…") y
+  cada 10 minutos una línea "Health" con la GPU, el calor y los cuadros perdidos. Si se queda en un mismo paso, llegó
+  a su equilibrio: así puede seguir horas.
 
 ## En vivo con el Oxygen: escenas, videos y playlists
 
@@ -547,8 +557,8 @@ pide y se apaga si en 8 segundos ninguno la usa (`Camara.swift`).
   conectar o quitar la Brio se vuelve a escoger sola. La Brio va en un hub USB-C que tenga HDMI (proyector), un
   puerto USB y carga: el iPad tiene un solo puerto. Para ponerla cerca del escenario, una extensión USB activa.
 - **La silueta:** Vision (`VNGeneratePersonSegmentationRequest`) separa a las personas del fondo, aunque les caiga
-  la proyección encima. Necesita algo de luz: en oscuridad total no las encuentra. En Modo Frío se calcula uno sí
-  y uno no y con la calidad rápida.
+  la proyección encima. Necesita algo de luz: en oscuridad total no las encuentra. Con calor o en Modo Frío
+  va a 30 por segundo; en Modo Frío, además, con la calidad rápida.
 - **Precisión para baile:** la cámara va a 720p y 60 cuadros por segundo si puede (la Brio sí). Vision también
   saca la pose (`VNDetectHumanBodyPoseRequest`); brazos, antebrazos, manos, piernas y pies se rellenan con
   cápsulas del grueso de cada extremidad donde la silueta se quedó corta, así un brazo rápido no desaparece. Solo

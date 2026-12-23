@@ -4,6 +4,8 @@
 import AVFoundation
 import MapikoCore
 import Observation
+import QuartzCore
+import UIKit
 import os
 
 private let registro = Logger(subsystem: "mx.entropy.mapiko", category: "audio")
@@ -60,6 +62,9 @@ final class EntradaDeAudio {
     @ObservationIgnored private let motor = AVAudioEngine()
     @ObservationIgnored private let anillo = AnilloDeAudio()
     @ObservationIgnored private var avisos: [any NSObjectProtocol] = []
+    @ObservationIgnored private var ultimoUso: CFTimeInterval = 0
+    /// Si falló, cuándo se vuelve a intentar.
+    @ObservationIgnored private var siguienteIntento: CFTimeInterval = 0
 
     private init() {}
 
@@ -72,8 +77,11 @@ final class EntradaDeAudio {
     /// Kick, snare, hats, bajo, melodía y nivel de lo que se oye, de 0 a 1.
     func senales() -> [Senal: Double] { anillo.senales() }
 
+    /// Lo llama cada shader que oye, en cada cuadro.
     func encender() {
-        guard !encendida else { return }
+        let ahora = CACurrentMediaTime()
+        ultimoUso = ahora
+        guard !encendida, ahora >= siguienteIntento else { return }
         encendida = true
         Task { [self] in
             guard await AVAudioApplication.requestRecordPermission() else {
@@ -87,6 +95,8 @@ final class EntradaDeAudio {
                 try sesion.setActive(true)
             } catch {
                 falla = "Couldn't open audio: \(error.localizedDescription)"
+                siguienteIntento = CACurrentMediaTime() + 10
+                encendida = false
                 return
             }
             // Al conectar o quitar una interfaz, el motor se detiene y cambia de formato: se vuelve a arrancar.
@@ -97,8 +107,35 @@ final class EntradaDeAudio {
             avisos.append(centro.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { EntradaDeAudio.compartido.leerOrigen() }
             })
+            // Una llamada, Siri u otra app le quitan el audio a Mapiko: al terminar hay que volver a pedirlo, si no
+            // los shaders se quedan sordos el resto del show.
+            for n in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification,
+                      UIApplication.didBecomeActiveNotification] {
+                avisos.append(centro.addObserver(forName: n, object: nil, queue: .main) { a in
+                    let empieza = (a.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+                    guard !empieza else { return }
+                    MainActor.assumeIsolated { EntradaDeAudio.compartido.volver() }
+                })
+            }
             arrancar()
         }
+    }
+
+    private func volver() {
+        guard encendida, !motor.isRunning else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        arrancar()
+    }
+
+    /// Si nadie oye en cinco minutos, el micrófono se apaga: oír y analizar también calienta. Vuelve solo.
+    func revisarUso(_ ahora: CFTimeInterval) {
+        guard encendida, !sinPermiso, ultimoUso > 0, ahora - ultimoUso > 300 else { return }
+        motor.inputNode.removeTap(onBus: 0)
+        motor.stop()
+        avisos.forEach { NotificationCenter.default.removeObserver($0) }
+        avisos = []
+        encendida = false
+        Bitacora.compartido.anotar("Audio input off: nothing is listening.")
     }
 
     private func arrancar() {

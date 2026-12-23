@@ -335,6 +335,14 @@ public struct Mapeo: Equatable, Sendable, Codable {
         self.lienzo = lienzo
     }
 
+    /// El id que le toca a la siguiente superficie.
+    public var proximoId: Int { siguiente }
+
+    /// Las superficies que se agreguen llevan un id de `n` en adelante.
+    public mutating func numerar(desde n: Int) {
+        siguiente = max(siguiente, n)
+    }
+
     public func indice(_ id: Int) -> Int? {
         capas.firstIndex { $0.id == id }
     }

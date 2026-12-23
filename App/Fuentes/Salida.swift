@@ -53,7 +53,6 @@ final class ControlDeSalida: UIViewController {
         patron.view.frame = view.bounds
         patron.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         patron.view.backgroundColor = .black
-        view.addSubview(patron.view)
         patron.didMove(toParent: self)
     }
 
@@ -112,7 +111,7 @@ final class ControlDeSalida: UIViewController {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let inicio = CACurrentMediaTime()
-        // En Modo Frío va a 30.
+        // En Modo Frío o con mucho calor va a 30.
         let objetivo = Vigilante.compartido.cuadrosPorSegundo(hzMax)
         if Int(e.preferredFrameRateRange.preferred ?? 0) != objetivo {
             let hz = Float(objetivo)
@@ -121,10 +120,18 @@ final class ControlDeSalida: UIViewController {
         let p = Proyecto.compartido
         let motor = Motor.compartido
         let enPatron = p.salida == .patron || motor == nil
-        if patron.view.isHidden == enPatron { patron.view.isHidden = !enPatron }
+        // El patrón solo existe mientras se ve: escondido, SwiftUI lo seguiría dibujando en cada cuadro.
+        if enPatron != (patron.view.superview != nil) {
+            if enPatron {
+                patron.view.frame = view.bounds
+                view.addSubview(patron.view)
+            } else {
+                patron.view.removeFromSuperview()
+            }
+        }
         if lienzo.isHidden != enPatron { lienzo.isHidden = enPatron }
-        // Congelado, no se dibuja nada nuevo y el proyector se queda con el último cuadro.
-        if !enPatron, !p.congelado, let motor {
+        // Congelado, no se dibuja nada nuevo y el proyector se queda con el último cuadro. Blackout manda.
+        if !enPatron, !p.congelado || p.apagon, let motor {
             let a = p.alAire(e.targetTimestamp)
             motor.dibujar(en: lienzo.capa, a.escena, desde: a.desde, revision: p.revision, hora: e.targetTimestamp)
         }
@@ -225,7 +232,7 @@ final class VistaPrevia: VistaMetal {
 
     @objc private func cuadro(_ e: CADisplayLink) {
         let p = Proyecto.compartido
-        let objetivo = Vigilante.compartido.cuadrosPorSegundo(window?.screen.maximumFramesPerSecond ?? 60)
+        let objetivo = Vigilante.compartido.cuadrosDeVistaPrevia(window?.screen.maximumFramesPerSecond ?? 60)
         if Int(e.preferredFrameRateRange.preferred ?? 0) != objetivo {
             let hz = Float(objetivo)
             e.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)

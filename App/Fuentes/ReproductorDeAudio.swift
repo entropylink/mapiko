@@ -24,6 +24,10 @@ final class ReproductorDeAudio {
     @ObservationIgnored private var voces: [Int: Voz] = [:]
     @ObservationIgnored private var leyendo: Set<String> = []
     @ObservationIgnored private var conTap = false
+    /// Los archivos que no se pudieron abrir, y si la salida no arranca, cuándo volver a intentar.
+    @ObservationIgnored private var ilegibles: Set<String> = []
+    @ObservationIgnored private var siguienteIntento: CFTimeInterval = 0
+    @ObservationIgnored private var fallando = false
 
     private final class Voz {
         let nodo = AVAudioPlayerNode()
@@ -112,6 +116,7 @@ final class ReproductorDeAudio {
     /// para grabar y reproducir, se deja así.
     private func arrancar() -> Bool {
         if motor.isRunning { return true }
+        guard CACurrentMediaTime() >= siguienteIntento else { return false }
         let sesion = AVAudioSession.sharedInstance()
         do {
             if sesion.category != .playAndRecord && sesion.category != .playback {
@@ -124,19 +129,25 @@ final class ReproductorDeAudio {
                 conTap = true
             }
             try motor.start()
+            fallando = false
             return true
         } catch {
             registro.error("no arrancó la salida de audio: \(error.localizedDescription, privacy: .public)")
-            Bitacora.compartido.anotar("Couldn't play the timeline audio: \(error.localizedDescription)")
+            // Se pide diez veces por segundo: se intenta cada 2 s y se avisa una vez.
+            siguienteIntento = CACurrentMediaTime() + 2
+            if !fallando { Bitacora.compartido.anotar("Couldn't play the timeline audio: \(error.localizedDescription)") }
+            fallando = true
             return false
         }
     }
 
     private func voz(_ p: PistaDeAudio) -> Voz? {
         if let v = voces[p.id] { return v }
+        guard !ilegibles.contains(p.archivo) else { return nil }
         let url = Proyecto.carpetaDeMedios.appending(path: p.archivo)
         guard let archivo = try? AVAudioFile(forReading: url) else {
             registro.error("no se pudo abrir \(p.archivo, privacy: .public)")
+            ilegibles.insert(p.archivo)
             return nil
         }
         let v = Voz(archivo, p.archivo)
@@ -146,6 +157,18 @@ final class ReproductorDeAudio {
         motor.connect(v.eq, to: motor.mainMixerNode, format: archivo.processingFormat)
         voces[p.id] = v
         return v
+    }
+
+    /// Un archivo que cambió o se borró (`nil`, todos: se abrió otro show): la próxima vez se lee de nuevo.
+    func olvidar(_ nombre: String?) {
+        for (id, v) in voces where nombre == nil || v.nombre == nombre { quitar(id) }
+        guard let nombre else {
+            (ondas, leyendo, ilegibles) = ([:], [], [])
+            return
+        }
+        ondas[nombre] = nil
+        leyendo.remove(nombre)
+        ilegibles.remove(nombre)
     }
 
     private func quitar(_ id: Int) {

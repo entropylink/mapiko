@@ -43,6 +43,8 @@ struct BotonQueRepite<Etiqueta: View>: View {
     @ViewBuilder let etiqueta: () -> Etiqueta
     @State private var repitiendo: Task<Void, Never>?
     @State private var apretado = false
+    /// Vuelve solo a `false` aunque el sistema corte el toque; `onEnded` no llega y el botón seguía empujando.
+    @GestureState private var dedo = false
 
     var body: some View {
         etiqueta()
@@ -51,9 +53,11 @@ struct BotonQueRepite<Etiqueta: View>: View {
             .contentShape(.rect(cornerRadius: 10))
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($dedo) { _, abajo, _ in abajo = true }
                     .onChanged { _ in empezar() }
                     .onEnded { _ in parar() }
             )
+            .onChange(of: dedo) { if !dedo { parar() } }
             .onDisappear { parar() }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)

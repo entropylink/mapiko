@@ -272,17 +272,23 @@ public struct Timeline: Identifiable, Equatable, Sendable, Codable {
                 r = b
             }
         }
+        // Un cue guardado antes de mover un control no trae su valor: la pista parte del que tiene el mapeo.
+        func con(_ v: Double, _ k: Int, _ delCue: [Double]?, _ delMapeo: [Double]?) -> [Double]? {
+            guard var x = delCue ?? delMapeo, x.indices.contains(k) else { return delCue }
+            x[k] = v
+            return x
+        }
         for p in pistas where !p.silenciada {
             guard let v = p.valor(en: t), let i = r.indice(p.destino.capa) else { continue }
+            let c = m.capa(p.destino.capa)
             switch p.destino {
             case .opacidad:
                 r.capas[i].opacidad = min(max(v, 0), 1)
             case .parametro(_, let nombre, let k):
-                if r.capas[i].parametros[nombre]?.indices.contains(k) == true { r.capas[i].parametros[nombre]?[k] = v }
+                r.capas[i].parametros[nombre] = con(v, k, r.capas[i].parametros[nombre], c?.parametros[nombre])
             case .efecto(_, let nombre, let k):
-                if r.capas[i].parametrosDelEfecto[nombre]?.indices.contains(k) == true {
-                    r.capas[i].parametrosDelEfecto[nombre]?[k] = v
-                }
+                r.capas[i].parametrosDelEfecto[nombre] =
+                    con(v, k, r.capas[i].parametrosDelEfecto[nombre], c?.parametrosDelEfecto[nombre])
             }
         }
         return r

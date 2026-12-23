@@ -121,6 +121,8 @@ struct EditorDeMapeo: View {
                 controles
             }
         }
+        // En modo show no hay cómo alejarse: se ve el lienzo completo.
+        .onChange(of: proyecto.show.modoShow) { (zoom, corrimiento) = (1, .zero) }
     }
 
     private func lienzo(_ e: Encuadre, tam: CGSize) -> some View {
@@ -239,6 +241,8 @@ struct EditorDeMapeo: View {
 
     private func mover(_ g: DragGesture.Value, _ e: Encuadre) {
         if g.startLocation == toqueAnulado { return }
+        // Un toque que el sistema cortó sin avisar (una alerta, el centro de control): este ya es otro.
+        if tocando, g.startLocation != inicioDelToque { soltar() }
         let p = e.aLienzo(g.location)
         if !tocando {
             tocando = true
@@ -300,7 +304,7 @@ struct EditorDeMapeo: View {
     /// Cuando entra un segundo dedo, el primero deja lo que movía (vuelve a como estaba) y manda el pellizco.
     private func anularToque() {
         if let a = activo, a.movido || a.agregado { proyecto.mover { $0 = a.antes } }
-        toqueAnulado = tocando ? inicioDelToque : nil
+        if tocando { toqueAnulado = inicioDelToque }
         activo = nil
         tocando = false
         paneo = nil

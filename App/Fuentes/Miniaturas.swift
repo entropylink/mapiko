@@ -18,21 +18,26 @@ final class Miniaturas {
     /// Las que no compilaron: la galería enseña que no se pudo.
     private(set) var fallidas: Set<URL> = []
 
+    /// Los shaders por dibujar, de uno en uno; los videos e imágenes que se están leyendo van aparte.
     @ObservationIgnored private var pendientes: [URL] = []
+    @ObservationIgnored private var leyendo: Set<URL> = []
     @ObservationIgnored private var trabajando = false
     @ObservationIgnored private var cola: (any MTLCommandQueue)?
     @ObservationIgnored private var prueba: (any MTLTexture)?
 
     private init() {}
 
+    /// No está hecha ni se sabe que no se puede.
+    func falta(_ fs: URL) -> Bool { imagenes[fs] == nil && !fallidas.contains(fs) }
+
     func pedir(_ fs: URL) {
-        guard imagenes[fs] == nil, !fallidas.contains(fs), !pendientes.contains(fs) else { return }
+        guard falta(fs), !pendientes.contains(fs), !leyendo.contains(fs) else { return }
         // Un video o una imagen: su cuadro, sin la GPU.
         if fs.pathExtension.lowercased() != "fs" {
-            pendientes.append(fs)
+            leyendo.insert(fs)
             Task {
                 if let img = await Self.cuadro(de: fs) { imagenes[fs] = img } else { fallidas.insert(fs) }
-                pendientes.removeAll { $0 == fs }
+                leyendo.remove(fs)
             }
             return
         }
@@ -562,7 +567,8 @@ struct GaleriaDeShaders: View {
                 Button(textoDeBorrar(b), systemImage: "trash", role: .destructive) { porBorrar = t }
             }
         }
-        .onAppear { miniaturas.pedir(t.id) }
+        // También al reemplazar o renombrar el archivo con la galería abierta.
+        .task(id: miniaturas.falta(t.id)) { miniaturas.pedir(t.id) }
     }
 }
 

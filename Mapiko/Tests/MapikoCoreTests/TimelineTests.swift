@@ -194,3 +194,17 @@ func formaDeOnda() {
     #expect(picos([0.1, 0.4, 0.2], porBloque: 2) == [0.4, 0.2])
     #expect(picos([], porBloque: 4).isEmpty)
 }
+
+@Test("una pista mueve un control aunque el cue se haya guardado antes de tocarlo")
+func pistaConCueViejo() throws {
+    var m = Mapeo(lienzo: Punto(1920, 1080))
+    let a = m.nueva(.cuadro, contenido: .shader("shaders/rayas/rayas.fs"))
+    var show = Show()
+    let cue = show.capturar(m)
+    m.capas[0].parametros["ancho"] = [0.2]
+    let id = show.nuevaTimeline()
+    var tl = try #require(show.timelines.first { $0.id == id })
+    tl.ponerCue(cue, en: 0)
+    tl.grabar(.parametro(capa: a, nombre: "ancho", componente: 0), 0.9, en: 0)
+    #expect(tl.aplicar(a: m, en: 5, cues: show.cues).capa(a)?.parametros["ancho"] == [0.9])
+}

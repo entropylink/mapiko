@@ -40,7 +40,7 @@ struct SeccionDeTempo: View {
 /// Un punto que se prende en cada tiempo.
 private struct Latido: View {
     var body: some View {
-        TimelineView(.animation) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 15)) { _ in
             let f = Proyecto.compartido.pulso()
             Circle()
                 .fill(Marca.lima)

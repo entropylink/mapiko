@@ -73,6 +73,14 @@ public struct Escenas: Equatable, Sendable, Codable {
         return lista[((i + paso) % n + n) % n].id
     }
 
+    /// El mapeo de una escena, listo para editarse: lo que se le agregue no repite el id de ninguna superficie de
+    /// otra escena. Con ids repetidos, un cue, una perilla o un oscilador movía también la superficie de otra.
+    public func paraEditar(_ id: Int) -> Mapeo? {
+        guard var m = escena(id)?.mapeo else { return nil }
+        m.numerar(desde: lista.map(\.mapeo.proximoId).max() ?? 1)
+        return m
+    }
+
     /// Guarda el mapeo de una escena (el de la editada vive en el proyecto mientras se edita).
     public mutating func guardar(_ mapeo: Mapeo, en id: Int) {
         if let i = indice(id) { lista[i].mapeo = mapeo }

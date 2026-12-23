@@ -100,6 +100,7 @@ final class ShaderConClaude {
             return
         }
         guard let motor = Motor.compartido else { return }
+        let donde = p.paraDonde
         trabajando = true
         defer { trabajando = false }
         let contexto = Self.contexto(p.mapeo, ids)
@@ -150,13 +151,11 @@ final class ShaderConClaude {
             try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
             let archivo = carpeta.appending(path: "\(nombre).fs")
             try listo.fs.write(to: archivo, atomically: true, encoding: .utf8)
-            let siguen = ids.filter { p.mapeo.capa($0) != nil }
-            if let primera = siguen.first {
-                p.seleccionMultiple = siguen.count > 1
-                p.seleccion = Toque(primera)
-                p.elegidas = Set(siguen.dropFirst())
+            guard try await p.importar([archivo], a: donde) else {
+                mensaje = "\(nombre) is ready in My Shaders. It wasn't put on because the scene changed or the show is running."
+                Bitacora.compartido.anotar("Claude made the shader \(nombre).")
+                return
             }
-            try p.importar([archivo])
         } catch {
             mensaje = "Couldn't save the shader: \(error.localizedDescription)"
             return

@@ -35,6 +35,8 @@ nonisolated struct ShaderCompilado {
     let vertice: EtapaMetal
     let fragmento: EtapaMetal
     let tuberia: any MTLRenderPipelineState
+    /// Las entradas por su nombre: los uniforms se buscan así en cada cuadro.
+    let entradas: [String: EntradaISF]
 }
 
 /// Compila de uno en uno y fuera del hilo principal: con librerías grandes como MadNoise, glslang y el
@@ -59,7 +61,8 @@ private actor Compilador {
             d.fragmentFunction = fr.makeFunction(name: s.fragmento.entrada)
             d.colorAttachments[0].pixelFormat = .rgba16Float
             let t = try gpu.valor.makeRenderPipelineState(descriptor: d)
-            return ShaderCompilado(isf: isf, vertice: s.vertice, fragmento: s.fragmento, tuberia: t)
+            return ShaderCompilado(isf: isf, vertice: s.vertice, fragmento: s.fragmento, tuberia: t,
+                                   entradas: Dictionary(isf.entradas.map { ($0.nombre, $0) }, uniquingKeysWith: { a, _ in a }))
         })
     }
 }
@@ -84,11 +87,15 @@ final class MotorISF {
     @ObservationIgnored private let muestreo: any MTLSamplerState
     @ObservationIgnored private var compilados: [String: ShaderCompilado] = [:]
     @ObservationIgnored private var pendientes: Set<String> = []
-    /// La versión (ruta, revisión y defines) que no compiló, por ruta: esa no se vuelve a intentar.
-    @ObservationIgnored private var fallidos: [String: String] = [:]
-    @ObservationIgnored private var analisis: [String: Result<ShaderISF, Falla>] = [:]
+    /// Las versiones (ruta, contenido y defines) que no compilaron: esas no se vuelven a intentar.
+    @ObservationIgnored private var fallidos: Set<String> = []
+    /// Lo leído de cada shader: con qué revisión del proyecto se revisó, la huella de sus archivos y su encabezado.
+    @ObservationIgnored private var analisis: [String: Analizado] = [:]
     @ObservationIgnored private var estados: [String: Estado] = [:]
-    @ObservationIgnored private var importadas: [String: any MTLTexture] = [:]
+    /// Las imágenes de IMPORTED por ruta, también las que no se pudieron abrir (para no leer el disco en cada cuadro).
+    @ObservationIgnored private var importadas: [String: (revision: Int, huella: Int, textura: (any MTLTexture)?)] = [:]
+    /// Pasa una textura a otra de distinto tamaño (ver preparar).
+    @ObservationIgnored private let copiadora: (any MTLRenderPipelineState)?
     @ObservationIgnored private var disparos: Set<String> = []
     /// Para las imágenes que no hay: las entradas de imagen, por ahora.
     @ObservationIgnored private let negro: any MTLTexture
@@ -96,6 +103,12 @@ final class MotorISF {
     @ObservationIgnored private var audio: (hora: CFTimeInterval, cuadro: CuadroDeAudio)?
     /// Mientras se dibuja una miniatura: sus entradas de audio llegan en silencio y no encienden el micrófono.
     @ObservationIgnored private var sinMicrofono = false
+
+    private struct Analizado {
+        var revision: Int
+        let huella: Int
+        let encabezado: Result<ShaderISF, Falla>
+    }
 
     /// Lo que cada superficie lleva de un cuadro al siguiente.
     private final class Estado {
@@ -138,6 +151,12 @@ final class MotorISF {
         self.gpu = gpu
         muestreo = m
         negro = n
+        let dc = MTLRenderPipelineDescriptor()
+        let biblioteca = gpu.makeDefaultLibrary()
+        dc.vertexFunction = biblioteca?.makeFunction(name: "copiarVertice")
+        dc.fragmentFunction = biblioteca?.makeFunction(name: "copiarFragmento")
+        dc.colorAttachments[0].pixelFormat = Self.formato
+        copiadora = dc.vertexFunction == nil ? nil : try? gpu.makeRenderPipelineState(descriptor: dc)
     }
 
     /// La clave del estado de un shader en una superficie: su contenido y su efecto llevan cada uno el suyo.
@@ -158,17 +177,41 @@ final class MotorISF {
         disparos.insert("\(clave) \(nombre)")
     }
 
-    /// El encabezado del shader, para los controles del panel y para saber si es efecto. Se lee una vez por revisión.
+    /// El encabezado del shader, para los controles del panel y para saber si es efecto.
     func encabezado(_ ruta: String, revision: Int) -> Result<ShaderISF, Falla> {
-        let k = "\(ruta)#\(revision)"
-        if let r = analisis[k] { return r }
-        let r: Result<ShaderISF, Falla>
+        analizado(ruta, revision: revision).encabezado
+    }
+
+    /// Se lee del disco una vez por revisión del proyecto. Si los archivos de este shader son los mismos, su huella
+    /// no cambia y sigue con lo compilado y con su tiempo: elegir o importar otra cosa no lo toca.
+    private func analizado(_ ruta: String, revision: Int) -> Analizado {
+        if let a = analisis[ruta], a.revision == revision { return a }
+        let r: Analizado
         do {
-            r = .success(try analizarISF(Self.leer(Self.archivo(ruta))))
+            let f = try Self.fuentes(ruta, conLibrerias: false)
+            var h = Hasher()
+            h.combine(f.fs)
+            h.combine(f.vs)
+            h.combine(f.incluidos)
+            let huella = h.finalize()
+            if var a = analisis[ruta], a.huella == huella {
+                a.revision = revision
+                analisis[ruta] = a
+                return a
+            }
+            r = Analizado(revision: revision, huella: huella, encabezado: Result { try analizarISF(f.fs) }.mapError { Falla("\($0)") })
         } catch {
-            r = .failure(Falla("\(error)"))
+            r = Analizado(revision: revision, huella: 0, encabezado: .failure(Falla("\(error)")))
         }
-        analisis[k] = r
+        analisis[ruta] = r
+        return r
+    }
+
+    /// El último cuadro del shader si todavía sirve: en el mismo cuadro (lo pide otra pantalla) o, con calor, con la
+    /// GPU llena o con Heat Saver (`intervalo`), en los que se salta. `nil` si toca dibujar.
+    func vigente(_ clave: String, intervalo: Double, hora: CFTimeInterval) -> (any MTLTexture)? {
+        guard let e = estados[clave], let r = e.resultado, hora > e.ultima - 1,
+              hora < e.ultima + max(Vigilante.compartido.intervaloDeShaders, intervalo) else { return nil }
         return r
     }
 
@@ -182,14 +225,27 @@ final class MotorISF {
                  entrada: (textura: any MTLTexture, voltear: Bool)?,
                  tamano: (Int, Int), intervalo: Double = 0, revision: Int, hora: CFTimeInterval,
                  comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
-        guard case .success(let isf) = encabezado(ruta, revision: revision) else { return nil }
-        var valores = valoresPorDefecto(isf.entradas).merging(parametros) { _, nuevo in nuevo }
-        if isf.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
-            aplicarAudio(&valores, entradas: isf.entradas, enlaces: enlaces, senales: senalesDeAudio(), respuestas: respuestas)
+        if let r = vigente(clave, intervalo: intervalo, hora: hora) { return r }
+        let leido = analizado(ruta, revision: revision)
+        guard case .success(let nuevo) = leido.encabezado else { return nil }
+        var valores = valoresPorDefecto(nuevo.entradas).merging(parametros) { _, nuevo in nuevo }
+        if nuevo.entradas.contains(where: { senal(de: $0, enlaces: enlaces) != nil }) {
+            aplicarAudio(&valores, entradas: nuevo.entradas, enlaces: enlaces, senales: senalesDeAudio(), respuestas: respuestas)
         }
-        let defines = definesDe(isf, valores: valores)
-        let claveDelShader = "\(ruta)#\(revision)#\(defines)"
-        guard let s = compilado(ruta, clave: claveDelShader, defines: defines) else { return nil }
+        let defines = definesDe(nuevo, valores: valores)
+        var claveDelShader = "\(ruta)#\(leido.huella)#\(defines)"
+        let s: ShaderCompilado
+        if let listo = compilado(ruta, clave: claveDelShader, defines: defines) {
+            s = listo
+        } else if let viejo = estados[clave], let anterior = compilados[viejo.clave] {
+            // Mientras compila la versión nueva (otra opción del panel, el archivo cambió), sigue la de antes: en
+            // pleno show la superficie no se queda vacía. Si la nueva no compila, también.
+            s = anterior
+            claveDelShader = viejo.clave
+        } else {
+            return nil
+        }
+        let isf = s.isf
 
         let e: Estado
         if let viejo = estados[clave], viejo.clave == claveDelShader {
@@ -198,8 +254,6 @@ final class MotorISF {
             e = Estado(clave: claveDelShader, inicio: hora, generadores: Generadores(isf.generadores, entradas: isf.entradas))
             estados[clave] = e
         }
-        // Lo ya dibujado se reusa en el mismo cuadro (otra pantalla) o, si la GPU no alcanza, en uno sí y uno no.
-        if let r = e.resultado, hora < e.ultima + max(Vigilante.compartido.intervaloDeShaders, intervalo), hora > e.ultima - 1 { return r }
         let dt = e.ultima < 0 ? 0 : max(0, hora - e.ultima)
         e.ultima = hora
         // Cada deslizador con respuesta va hacia su valor (mano más audio) a su paso, en vez de saltar.
@@ -234,7 +288,7 @@ final class MotorISF {
             if let i = isf.importados.first(where: { $0.nombre == n }), let t = importada(i, carpeta: carpeta, revision: revision) {
                 return (t, false)
             }
-            if let ent = isf.entradas.first(where: { $0.nombre == n }), ent.tipo == .curve,
+            if let ent = s.entradas[n], ent.tipo == .curve,
                let t = curva(e, n, valores[n] ?? [0, 0, 1, 1]) {
                 return (t, false)
             }
@@ -249,9 +303,6 @@ final class MotorISF {
         }
 
         let ahora = Date()
-        let fecha = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: ahora)
-        let segundosDelDia = Float((fecha.hour ?? 0) * 3600 + (fecha.minute ?? 0) * 60 + (fecha.second ?? 0))
-            + Float(fecha.nanosecond ?? 0) / 1e9
         var pase: Int32 = 0
         var tamanoDelPase = tamano
 
@@ -262,12 +313,16 @@ final class MotorISF {
             case "TIME": return .f([Float(hora - e.inicio)])
             case "TIMEDELTA": return .f([Float(dt)])
             case "FRAMEINDEX": return .i(e.cuadro)
-            case "DATE": return .f([Float(fecha.year ?? 0), Float(fecha.month ?? 0), Float(fecha.day ?? 0), segundosDelDia])
+            case "DATE":
+                let fecha = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: ahora)
+                let segundosDelDia = Float((fecha.hour ?? 0) * 3600 + (fecha.minute ?? 0) * 60 + (fecha.second ?? 0))
+                    + Float(fecha.nanosecond ?? 0) / 1e9
+                return .f([Float(fecha.year ?? 0), Float(fecha.month ?? 0), Float(fecha.day ?? 0), segundosDelDia])
             case "CLOCK_TIME": return .f([Float(ahora.timeIntervalSince1970.truncatingRemainder(dividingBy: 86400))])
             default: break
             }
             if let g = generados[n] { return .f([Float(g)]) }
-            if let ent = isf.entradas.first(where: { $0.nombre == n }) {
+            if let ent = s.entradas[n] {
                 let v = valores[n] ?? [0]
                 switch ent.tipo {
                 case .bool, .event: return .b((v.first ?? 0) != 0)
@@ -343,6 +398,7 @@ final class MotorISF {
     /// Suelta lo compilado de un shader que ya no se usa (el de una miniatura ya hecha).
     func olvidar(_ ruta: String) {
         compilados = compilados.filter { !$0.key.hasPrefix("\(ruta)#") }
+        analisis[ruta] = nil
     }
 
     /// Cuando iOS avisa que falta memoria: las imágenes de los shaders se vuelven a leer cuando hagan falta, y
@@ -367,16 +423,17 @@ final class MotorISF {
         if let s = compilados[clave] { return s }
         guard !pendientes.contains(clave) else { return nil }
         // Un shader que no compiló no se vuelve a intentar hasta que cambie (otra revisión u otros defines).
-        guard fallidos[ruta] != clave else { return nil }
+        guard !fallidos.contains(clave) else { return nil }
         let fuentes: FuentesDeShader
         do {
-            fuentes = try Self.fuentes(ruta)
+            fuentes = try Self.fuentes(ruta, conLibrerias: true)
         } catch {
             errores[ruta] = "Couldn't read: \(error.localizedDescription)"
-            fallidos[ruta] = clave
+            fallidos.insert(clave)
             return nil
         }
         pendientes.insert(clave)
+        if errores[ruta] != nil { errores[ruta] = nil }
         let gpu = Enviable(valor: gpu)
         let compilador = compilador
         Task { [self] in
@@ -385,12 +442,10 @@ final class MotorISF {
             switch r.valor {
             case .success(let s):
                 compilados[clave] = s
-                errores[ruta] = nil
-                fallidos[ruta] = nil
             case .failure(let error):
                 registro.error("\(ruta, privacy: .public) no compiló: \(String(describing: error), privacy: .public)")
                 errores[ruta] = (error as? Falla)?.errorDescription ?? String(describing: error)
-                fallidos[ruta] = clave
+                fallidos.insert(clave)
             }
         }
         return nil
@@ -405,34 +460,33 @@ final class MotorISF {
         } catch {
             return (error as? Falla)?.errorDescription ?? String(describing: error)
         }
-        var incluidos: [String: String] = [:]
-        if let libs = Bundle.main.url(forResource: "Librerias", withExtension: nil, subdirectory: "Shaders") {
-            for f in (try? FileManager.default.contentsOfDirectory(atPath: libs.path(percentEncoded: false))) ?? []
-            where f.lowercased().hasSuffix(".glsl") {
-                incluidos[f] = try? Self.leer(libs.appending(path: f))
-            }
-        }
-        let r = await compilador.compilar(FuentesDeShader(fs: fs, vs: nil, incluidos: incluidos),
+        let r = await compilador.compilar(FuentesDeShader(fs: fs, vs: nil, incluidos: Self.librerias),
                                           defines: definesDe(isf, valores: valoresPorDefecto(isf.entradas)),
                                           gpu: Enviable(valor: gpu))
         if case .failure(let e) = r.valor { return (e as? Falla)?.errorDescription ?? String(describing: e) }
         return nil
     }
 
+    /// Las librerías de MadMapper que trae la app. No cambian: se leen una vez.
+    private static let librerias: [String: String] = {
+        guard let libs = Bundle.main.url(forResource: "Librerias", withExtension: nil, subdirectory: "Shaders") else { return [:] }
+        var r: [String: String] = [:]
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: libs.path(percentEncoded: false))) ?? []
+        where f.lowercased().hasSuffix(".glsl") {
+            r[f] = try? leer(libs.appending(path: f))
+        }
+        return r
+    }()
+
     /// El .fs, su .vs si hay, y los archivos que puede incluir: las librerías de MadMapper que trae la app y
     /// los .glsl de su carpeta (que mandan si se llaman igual).
-    private static func fuentes(_ ruta: String) throws -> FuentesDeShader {
+    private static func fuentes(_ ruta: String, conLibrerias: Bool) throws -> FuentesDeShader {
         let fs = archivo(ruta)
         let carpeta = fs.deletingLastPathComponent()
         let fm = FileManager.default
-        var incluidos: [String: String] = [:]
-        var carpetas: [URL] = []
-        if let libs = Bundle.main.url(forResource: "Librerias", withExtension: nil, subdirectory: "Shaders") { carpetas.append(libs) }
-        carpetas.append(carpeta)
-        for c in carpetas {
-            for f in (try? fm.contentsOfDirectory(atPath: c.path(percentEncoded: false))) ?? [] where f.lowercased().hasSuffix(".glsl") {
-                incluidos[f] = try leer(c.appending(path: f))
-            }
+        var incluidos = conLibrerias ? librerias : [:]
+        for f in (try? fm.contentsOfDirectory(atPath: carpeta.path(percentEncoded: false))) ?? [] where f.lowercased().hasSuffix(".glsl") {
+            incluidos[f] = try leer(carpeta.appending(path: f))
         }
         let vs = fs.deletingPathExtension().appendingPathExtension("vs")
         return FuentesDeShader(fs: try leer(fs),
@@ -454,23 +508,23 @@ final class MotorISF {
 
     // MARK: Texturas
 
-    /// Las texturas de la salida y de los pases, del tamaño pedido. Si cambia el tamaño se hacen de nuevo y se
-    /// pierde la memoria de los cuadros anteriores.
+    /// Las texturas de la salida y de los pases, del tamaño pedido. Si cambia el tamaño (la superficie, o la calidad
+    /// que baja por la carga) se hacen de nuevo con lo que tenían las anteriores, para que un eco no se corte.
     private func preparar(_ e: Estado, _ isf: ShaderISF, tamano: (Int, Int), comandos: any MTLCommandBuffer) -> Bool {
-        var nuevas: [any MTLTexture] = []
-        func hacer(_ w: Int, _ h: Int) -> (any MTLTexture)? {
+        var nuevas: [(textura: any MTLTexture, de: (any MTLTexture)?)] = []
+        func hacer(_ w: Int, _ h: Int, de vieja: (any MTLTexture)?) -> (any MTLTexture)? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.formato, width: max(w, 1), height: max(h, 1), mipmapped: false)
             d.usage = [.shaderRead, .renderTarget]
             d.storageMode = .private
             let t = gpu.makeTexture(descriptor: d)
-            if let t { nuevas.append(t) }
+            if let t { nuevas.append((t, vieja)) }
             return t
         }
         if e.salidas.isEmpty || e.tamano != tamano {
-            guard let a = hacer(tamano.0, tamano.1), let b = hacer(tamano.0, tamano.1) else { return false }
+            guard let a = hacer(tamano.0, tamano.1, de: e.salidas.first),
+                  let b = hacer(tamano.0, tamano.1, de: e.salidas.last) else { return false }
             e.salidas = [a, b]
             e.tamano = tamano
-            e.objetivos = [:]
         }
         let variables = ["WIDTH": Double(tamano.0), "HEIGHT": Double(tamano.1)]
         for p in isf.pases {
@@ -479,17 +533,24 @@ final class MotorISF {
             let h = p.alto.flatMap { try? evaluarTamano($0, variables: variables) } ?? Double(tamano.1)
             let (wi, hi) = (min(max(Int(w.rounded()), 1), 4096), min(max(Int(h.rounded()), 1), 4096))
             if let par = e.objetivos[o], par[0].width == wi, par[0].height == hi { continue }
-            guard let a = hacer(wi, hi), let b = hacer(wi, hi) else { return false }
+            guard let a = hacer(wi, hi, de: e.objetivos[o]?.first), let b = hacer(wi, hi, de: e.objetivos[o]?.last) else { return false }
             e.objetivos[o] = [a, b]
         }
-        // Las texturas nuevas empiezan en transparente: Metal no las limpia solo.
-        for t in nuevas {
+        // Las texturas nuevas empiezan en transparente (Metal no las limpia solo) o con lo de la anterior.
+        for (t, vieja) in nuevas {
             let d = MTLRenderPassDescriptor()
             d.colorAttachments[0].texture = t
             d.colorAttachments[0].loadAction = .clear
             d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             d.colorAttachments[0].storeAction = .store
-            comandos.makeRenderCommandEncoder(descriptor: d)?.endEncoding()
+            guard let cod = comandos.makeRenderCommandEncoder(descriptor: d) else { continue }
+            if let vieja, let copiadora {
+                cod.setRenderPipelineState(copiadora)
+                cod.setFragmentTexture(vieja, index: 0)
+                cod.setFragmentSamplerState(muestreo, index: 0)
+                cod.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
+            cod.endEncoding()
         }
         return true
     }
@@ -497,15 +558,21 @@ final class MotorISF {
     /// Una imagen de IMPORTED, de la carpeta del shader, con la fila de abajo primero como espera ISF.
     private func importada(_ i: ImportadoISF, carpeta: URL, revision: Int) -> (any MTLTexture)? {
         let url = carpeta.appending(path: i.ruta)
-        let k = "\(url.path(percentEncoded: false))#\(revision)"
-        if let t = importadas[k] { return t }
+        let k = url.path(percentEncoded: false)
+        if let i = importadas[k], i.revision == revision { return i.textura }
+        let huella = Proyecto.huellaDeArchivo(url)
+        if let i = importadas[k], i.huella == huella {
+            importadas[k]?.revision = revision
+            return i.textura
+        }
         let opciones: [MTKTextureLoader.Option: Any] = [.SRGB: false, .origin: MTKTextureLoader.Origin.bottomLeft]
         do {
             let t = try MTKTextureLoader(device: gpu).newTexture(URL: url, options: opciones)
-            importadas[k] = t
+            importadas[k] = (revision, huella, t)
             return t
         } catch {
             registro.error("no se pudo abrir \(i.ruta, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            importadas[k] = (revision, huella, nil)
             return nil
         }
     }

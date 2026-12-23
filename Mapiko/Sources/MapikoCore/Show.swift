@@ -11,6 +11,39 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
     public var parametros: [String: [Double]]
     public var efectos: [EfectoDeCapa]
     public var parametrosDelEfecto: [String: [Double]]
+    /// `nil` en un cue guardado antes de que se guardara: la superficie se queda con el suyo.
+    public var aspecto: Aspecto?
+
+    /// Lo demás de cómo se ve: colores, acomodo, video y qué sonido mueve cada control.
+    public struct Aspecto: Equatable, Sendable, Codable {
+        public var matiz: Double
+        public var colorConAudio: Senal?
+        public var giroConAudio: Double
+        public var tenido: Double
+        public var colorDeTinte: [Double]
+        public var acomodo: Acomodo?
+        public var video: AjustesDeVideo?
+        public var enlacesDeAudio: [String: Senal]
+        public var enlacesDeAudioDelEfecto: [String: Senal]
+        public var respuestas: [String: Respuesta]
+        public var respuestasDelEfecto: [String: Respuesta]
+
+        init(_ c: CapaDeMapeo) {
+            (matiz, colorConAudio, giroConAudio) = (c.matiz, c.colorConAudio, c.giroConAudio)
+            (tenido, colorDeTinte) = (c.tenido, c.colorDeTinte)
+            (acomodo, video) = (c.acomodo, c.video)
+            (enlacesDeAudio, enlacesDeAudioDelEfecto) = (c.enlacesDeAudio, c.enlacesDeAudioDelEfecto)
+            (respuestas, respuestasDelEfecto) = (c.respuestas, c.respuestasDelEfecto)
+        }
+
+        func aplicar(a c: inout CapaDeMapeo) {
+            (c.matiz, c.colorConAudio, c.giroConAudio) = (matiz, colorConAudio, giroConAudio)
+            (c.tenido, c.colorDeTinte) = (tenido, colorDeTinte)
+            (c.acomodo, c.video) = (acomodo, video)
+            (c.enlacesDeAudio, c.enlacesDeAudioDelEfecto) = (enlacesDeAudio, enlacesDeAudioDelEfecto)
+            (c.respuestas, c.respuestasDelEfecto) = (respuestas, respuestasDelEfecto)
+        }
+    }
 
     public init(_ c: CapaDeMapeo) {
         contenido = c.contenido
@@ -20,6 +53,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         parametros = c.parametros
         efectos = c.efectos
         parametrosDelEfecto = c.parametrosDelEfecto
+        aspecto = Aspecto(c)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -31,6 +65,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         parametros = try c.decode([String: [Double]].self, forKey: .parametros)
         efectos = try c.decodeIfPresent([EfectoDeCapa].self, forKey: .efectos) ?? EfectoDeCapa.delFormatoViejo(decoder)
         parametrosDelEfecto = try c.decode([String: [Double]].self, forKey: .parametrosDelEfecto)
+        aspecto = try c.decodeIfPresent(Aspecto.self, forKey: .aspecto)
     }
 
     public func aplicar(a c: inout CapaDeMapeo) {
@@ -46,6 +81,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         c.enlacesDeAudioDelEfecto = c.enlacesDeAudioDelEfecto.filter { sigue($0.key) }
         c.respuestasDelEfecto = c.respuestasDelEfecto.filter { sigue($0.key) }
         c.parametrosDelEfecto = parametrosDelEfecto
+        aspecto?.aplicar(a: &c)
     }
 
     /// Cuánto se ve: oculta cuenta como opacidad 0.
@@ -238,6 +274,14 @@ public func mapeoEnFundido(_ m: Mapeo, desde: [Int: EstadoDeCapa], k: Double) ->
                 n.parametros = interpolar(a.parametros, b.parametros, k)
                 n.parametrosDelEfecto = interpolar(a.parametrosDelEfecto, b.parametrosDelEfecto, k)
                 if k >= 0.5 { n.mezcla = b.mezcla } else { n.mezcla = a.mezcla }
+                if let x = a.aspecto, let y = b.aspecto {
+                    // El matiz da la vuelta: va por el lado corto.
+                    n.matiz = x.matiz + (y.matiz - x.matiz - (y.matiz - x.matiz).rounded()) * k
+                    n.tenido = x.tenido + (y.tenido - x.tenido) * k
+                    if x.colorDeTinte.count == y.colorDeTinte.count {
+                        n.colorDeTinte = zip(x.colorDeTinte, y.colorDeTinte).map { $0 + ($1 - $0) * k }
+                    }
+                }
             }
             r.capas.append(n)
             continue

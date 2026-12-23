@@ -23,7 +23,7 @@ final class Reescalador {
 
     /// La textura `t` agrandada a `w` × `h`. `nil` si no hace falta (ya es de ese tamaño) o no se puede.
     func agrandar(_ t: any MTLTexture, a w: Int, _ h: Int, llave: String, hora: CFTimeInterval,
-                  comandos: any MTLCommandBuffer) -> (any MTLTexture)? {
+                  comandos: () -> (any MTLCommandBuffer)?) -> (any MTLTexture)? {
         guard disponible, w > t.width || h > t.height else { return nil }
         let k = "\(llave) \(t.width)x\(t.height) \(w)x\(h) \(t.pixelFormat.rawValue)"
         let hecho: (escalador: any MTLFXSpatialScaler, salida: any MTLTexture, uso: CFTimeInterval, entrada: ObjectIdentifier?)
@@ -47,8 +47,13 @@ final class Reescalador {
             hecho = (e, salida, hora, nil)
         }
         let entrada = ObjectIdentifier(t)
+        if hecho.entrada == entrada {
+            hechos[k] = hecho
+            hechos[k]?.uso = hora
+            return hecho.salida
+        }
+        guard let comandos = comandos() else { return nil }
         hechos[k] = (hecho.escalador, hecho.salida, hora, entrada)
-        if hecho.entrada == entrada { return hecho.salida }
         hecho.escalador.colorTexture = t
         hecho.escalador.outputTexture = hecho.salida
         hecho.escalador.inputContentWidth = t.width
@@ -67,6 +72,6 @@ final class Reescalador {
     let disponible = false
     init(gpu: any MTLDevice) {}
     func agrandar(_ t: any MTLTexture, a w: Int, _ h: Int, llave: String, hora: CFTimeInterval,
-                  comandos: any MTLCommandBuffer) -> (any MTLTexture)? { nil }
+                  comandos: () -> (any MTLCommandBuffer)?) -> (any MTLTexture)? { nil }
 }
 #endif
