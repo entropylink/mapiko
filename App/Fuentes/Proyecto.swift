@@ -559,7 +559,7 @@ final class Proyecto {
             }
         }
         seleccion = Toque(ids[0])
-        if let s = Self.incluidos.first(where: { !$0.efecto }) { try? ponerIncluido(s) }
+        if let s = Self.incluidos.first(where: { $0.fs.lastPathComponent == "ondas.fs" }) { try? ponerIncluido(s) }
         vincular(Set(ids), con: ids[0], unida: unida)
     }
 

@@ -52,6 +52,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/MapikoApp.app
+          xcrun simctl privacy "$UDID" grant microphone mx.entropy.mapiko
           mkdir -p capturas
           for p in superficies contenido show; do
             xcrun simctl launch --terminate-running-process "$UDID" mx.entropy.mapiko -captura YES -pestanaDelPanel "$p"

@@ -38,7 +38,7 @@ struct ControlesDeVinculo: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                Text("What you change on one changes on all of them: content, sliders, sound, effects and color. Opacity, blend and Fit stay with each one.")
+                Text("What you change on one changes on all of them: content, sliders, sound, effects and color. Opacity and blend stay with each one.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

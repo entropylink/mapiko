@@ -757,7 +757,7 @@ struct PanelDelIPad: View {
             List {
                 contenido(c)
                 ControlesDeVideo(capa: c)
-                if Self.llevaAcomodo(c.contenido) {
+                if Self.llevaAcomodo(c.contenido), c.zonaUnida == nil {
                     acomodo(c)
                 }
                 color(c)
