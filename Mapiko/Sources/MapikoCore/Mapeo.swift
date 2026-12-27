@@ -87,6 +87,8 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
     /// One Picture: el contenido se ve como una sola imagen extendida sobre todas las superficies unidas de su
     /// grupo, en el lugar del lienzo donde cae cada una (como si se proyectara de frente sobre todas juntas).
     public var unida = false
+    /// Las superficies con el mismo número muestran lo mismo, sincronizadas (ver `Mapeo.vincular`).
+    public var vinculo: Int?
     /// Solo las máscaras: tapa lo de afuera en vez de lo de adentro. En una superficie con mezcla de máscara,
     /// tapa donde el contenido es blanco en vez de donde es negro.
     public var invertida = false
@@ -138,6 +140,7 @@ public struct CapaDeMapeo: Identifiable, Equatable, Sendable, Codable {
         grupo = try c.decodeIfPresent(String.self, forKey: .grupo)
         recorte = try c.decodeIfPresent(Recorte.self, forKey: .recorte)
         unida = try c.decodeIfPresent(Bool.self, forKey: .unida) ?? false
+        vinculo = try c.decodeIfPresent(Int.self, forKey: .vinculo)
         invertida = try c.decodeIfPresent(Bool.self, forKey: .invertida) ?? false
         opacidad = try c.decodeIfPresent(Double.self, forKey: .opacidad) ?? 1
         mezcla = try c.decodeIfPresent(Mezcla.self, forKey: .mezcla) ?? .normal
@@ -343,6 +346,12 @@ public struct Mapeo: Equatable, Sendable, Codable {
         siguiente = max(siguiente, n)
     }
 
+    /// Un número que no lleva ninguna superficie ni otro vínculo, ni siquiera uno que ya no existe (un cue lo recuerda).
+    mutating func nuevoVinculo() -> Int {
+        defer { siguiente += 1 }
+        return siguiente
+    }
+
     public func indice(_ id: Int) -> Int? {
         capas.firstIndex { $0.id == id }
     }
@@ -398,6 +407,7 @@ public struct Mapeo: Equatable, Sendable, Codable {
 
     public mutating func borrar(_ id: Int) {
         capas.removeAll { $0.id == id }
+        soltarSolas()
     }
 
     /// Sube (+1) o baja (-1) varias superficies juntas un lugar, sin cambiar su orden entre ellas. La que ya
@@ -497,11 +507,11 @@ public struct Mapeo: Equatable, Sendable, Codable {
     }
 
     /// One Picture: el rectángulo del lienzo (esquina mínima y máxima) que cubren las superficies unidas de cada
-    /// grupo, sin contar las ocultas ni las máscaras. Es donde se extiende la imagen que comparten.
+    /// `zonaUnida` (un grupo o unas vinculadas), sin contar las ocultas ni las máscaras. Es donde se extiende la imagen que comparten.
     public func zonasUnidas() -> [String: (min: Punto, max: Punto)] {
         var r: [String: (min: Punto, max: Punto)] = [:]
         for c in capas where c.unida && !c.oculta && c.superficie.forma != .mascara {
-            guard let g = c.grupo, !c.superficie.pts.isEmpty else { continue }
+            guard let g = c.zonaUnida, !c.superficie.pts.isEmpty else { continue }
             var (a, b) = r[g] ?? (Punto(.infinity, .infinity), Punto(-.infinity, -.infinity))
             for p in c.superficie.pts {
                 a = pointwiseMin(a, p)
@@ -513,10 +523,11 @@ public struct Mapeo: Equatable, Sendable, Codable {
     }
 
     /// Las que comparten una sola imagen con esta (unidas, del mismo grupo y con el mismo contenido), con ella.
-    /// Mover un control del shader en una lo mueve en todas: el shader se dibuja una vez para todas.
+    /// Mover un control del shader en una lo mueve en todas: el shader se dibuja una vez para todas. Las vinculadas
+    /// no: de esas se encarga `igualarVinculadas`.
     public func unidasCon(_ id: Int) -> [Int] {
-        guard let c = capa(id), c.unida, let g = c.grupo else { return capa(id) == nil ? [] : [id] }
-        return capas.filter { $0.unida && $0.grupo == g && $0.contenido == c.contenido }.map(\.id)
+        guard let c = capa(id), c.vinculo == nil, let g = c.zonaUnida else { return capa(id) == nil ? [] : [id] }
+        return capas.filter { $0.zonaUnida == g && $0.contenido == c.contenido }.map(\.id)
     }
 
     /// Las superficies que se mueven junto con esta: las de su grupo, o solo ella si no tiene grupo.

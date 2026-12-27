@@ -13,6 +13,13 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
     public var parametrosDelEfecto: [String: [Double]]
     /// `nil` en un cue guardado antes de que se guardara: la superficie se queda con el suyo.
     public var aspecto: Aspecto?
+    /// Con quién estaba vinculada; `nil` en un cue guardado antes de que hubiera vínculos.
+    public var union: Union?
+
+    public struct Union: Equatable, Sendable, Codable {
+        var vinculo: Int?
+        var unida: Bool
+    }
 
     /// Lo demás de cómo se ve: colores, acomodo, video y qué sonido mueve cada control.
     public struct Aspecto: Equatable, Sendable, Codable {
@@ -54,6 +61,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         efectos = c.efectos
         parametrosDelEfecto = c.parametrosDelEfecto
         aspecto = Aspecto(c)
+        union = Union(vinculo: c.vinculo, unida: c.unida)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -66,6 +74,7 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         efectos = try c.decodeIfPresent([EfectoDeCapa].self, forKey: .efectos) ?? EfectoDeCapa.delFormatoViejo(decoder)
         parametrosDelEfecto = try c.decode([String: [Double]].self, forKey: .parametrosDelEfecto)
         aspecto = try c.decodeIfPresent(Aspecto.self, forKey: .aspecto)
+        union = try c.decodeIfPresent(Union.self, forKey: .union)
     }
 
     public func aplicar(a c: inout CapaDeMapeo) {
@@ -82,6 +91,8 @@ public struct EstadoDeCapa: Equatable, Sendable, Codable {
         c.respuestasDelEfecto = c.respuestasDelEfecto.filter { sigue($0.key) }
         c.parametrosDelEfecto = parametrosDelEfecto
         aspecto?.aplicar(a: &c)
+        // One Picture en un grupo no es del cue: solo se toca si hay un vínculo de por medio.
+        if let union, union.vinculo != nil || c.vinculo != nil { (c.vinculo, c.unida) = (union.vinculo, union.unida) }
     }
 
     /// Cuánto se ve: oculta cuenta como opacidad 0.
@@ -107,6 +118,7 @@ public struct Cue: Identifiable, Equatable, Sendable, Codable {
         for i in m.capas.indices {
             capas[m.capas[i].id]?.aplicar(a: &m.capas[i])
         }
+        if m.hayVinculos, capas.values.contains(where: { $0.union == nil }) { m.soltarDesiguales() }
     }
 }
 
@@ -217,6 +229,17 @@ public struct Show: Equatable, Sendable, Codable {
         osciladores[i].destino = destino
         osciladores[i].forma = .triangulo
         return id
+    }
+
+    /// Quita osciladores y lo que tuvieran asignado en MIDI.
+    public mutating func quitarOsciladores(_ ids: Set<Int>) {
+        osciladores.removeAll { ids.contains($0.id) }
+        midi.removeAll { m in
+            switch m.accion {
+            case .oscilador(let o), .velocidad(let o): ids.contains(o)
+            default: false
+            }
+        }
     }
 
     public static func estados(_ m: Mapeo) -> [Int: EstadoDeCapa] {

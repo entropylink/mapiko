@@ -272,6 +272,7 @@ public struct Timeline: Identifiable, Equatable, Sendable, Codable {
                 r = b
             }
         }
+        let sinPistas = r
         // Un cue guardado antes de mover un control no trae su valor: la pista parte del que tiene el mapeo.
         func con(_ v: Double, _ k: Int, _ delCue: [Double]?, _ delMapeo: [Double]?) -> [Double]? {
             guard var x = delCue ?? delMapeo, x.indices.contains(k) else { return delCue }
@@ -291,6 +292,7 @@ public struct Timeline: Identifiable, Equatable, Sendable, Codable {
                     con(v, k, r.capas[i].parametrosDelEfecto[nombre], c?.parametrosDelEfecto[nombre])
             }
         }
+        r.igualarVinculadas(desde: sinPistas)
         return r
     }
 

@@ -634,6 +634,21 @@ Mapiko les pone superficies ya acomodadas, con la rejilla de alineación puesta 
   Picture: el shader o video que se toque pasa por todas como una sola imagen. Cada AI Map va a su propio grupo
   ("AI Map", "AI Map 2"…). En `MapikoCore/Piezas.swift`, con pruebas de un librero sintético.
 
+## Lo mismo en varias superficies, sincronizado
+
+En Content, con la superficie que ya tiene el shader o el video: **Put on More Surfaces**. Se palomean las demás (o
+Select All) y se elige cómo se ve:
+
+- **Same on Each:** cada una muestra la imagen completa, todas en el mismo cuadro.
+- **One Picture:** una sola imagen grande pasa por todas y cada una enseña la parte donde está. No hace falta grupo.
+
+Quedan vinculadas (el eslabón en la tira de abajo): contenido, sliders, sonidos, efectos, colores y presets que se
+cambien en una cambian en todas, también con MIDI, loops, timeline y cues. Opacidad, mezcla, recorte y Fit son de cada
+una. **Surfaces…** agrega o quita superficies y **Unlink** suelta una o todas. Un cue recuerda si estaban vinculadas.
+El shader se dibuja una sola vez para todas: diez superficies vinculadas calientan casi como una. En Same on Each, ese
+dibujo tiene las proporciones de la más grande; las demás lo llenan recortando, sin estirarlo. El modelo está en
+`MapikoCore/Vinculos.swift`.
+
 ## One Picture: una sola imagen sobre muchas superficies
 
 En Arrange, con la superficie en un grupo: **One Picture Across the Group**. El contenido de todas las del grupo se

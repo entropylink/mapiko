@@ -231,7 +231,7 @@ struct ControlesDeShader: View {
         default:
             BotonDeAprender(.parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0), etiqueta)
             // Su loop, si tiene: prenderlo o apagarlo con un pad y su velocidad con una perilla.
-            if let o = proyecto.show.osciladores.first(where: { $0.destino == .parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0) }) {
+            if let o = proyecto.show.osciladores.first(where: { $0.destino == proyecto.destinoDeLoop(capa.id, efecto: efecto, e.nombre) }) {
                 BotonDeAprender(.oscilador(o.id), "\(etiqueta) · Loop On/Off")
                 BotonDeAprender(.velocidad(o.id), "\(etiqueta) · Loop Speed")
             }
@@ -249,8 +249,8 @@ struct ControlesDeShader: View {
         case .event:
             Button(etiqueta) {
                 let escena = proyecto.escenas.editada
-                motor.disparar(cual.map { MotorISF.claveDeEfecto(capa.id, escena: escena, $0) }
-                               ?? MotorISF.clave(capa.id, escena: escena, efecto: efecto, ruta: ruta), EfectoDeCapa.partir(e.nombre).nombre)
+                motor.disparar(cual.map { MotorISF.claveDeEfecto(capa, escena: escena, $0) }
+                               ?? MotorISF.clave(capa, escena: escena, efecto: efecto, ruta: ruta), EfectoDeCapa.partir(e.nombre).nombre)
             }
         case .long:
             let valores = e.valores ?? []
@@ -304,7 +304,7 @@ struct ControlesDeShader: View {
                 Text(etiqueta)
                 Spacer()
                 if let e = audio {
-                    BotonDeLoop(destino: .parametro(capa: capa.id, efecto: efecto, nombre: e.nombre, componente: 0), etiqueta: etiqueta)
+                    BotonDeLoop(destino: proyecto.destinoDeLoop(capa.id, efecto: efecto, e.nombre), etiqueta: etiqueta)
                     BotonDeRespuesta(etiqueta: etiqueta, respuesta: (efecto ? capa.respuestasDelEfecto : capa.respuestas)[e.nombre] ?? Respuesta()) {
                         proyecto.cambiarRespuesta(capa.id, efecto: efecto, e.nombre, $0)
                     }

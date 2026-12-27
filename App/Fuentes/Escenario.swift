@@ -131,6 +131,7 @@ struct TiraDeSuperficies: View {
                 Image(systemName: c.oculta ? "eye.slash" : c.superficie.forma.icono)
                 Text(c.nombre).lineLimit(1)
                 if c.bloqueada { Image(systemName: "lock.fill").font(.caption2) }
+                if c.vinculo != nil { Image(systemName: "link").font(.caption2).accessibilityLabel("Linked") }
             }
             .font(.subheadline.weight(elegida ? .semibold : .regular))
             .foregroundStyle(principal ? Color.black : (c.oculta ? Marca.tenue : .white))

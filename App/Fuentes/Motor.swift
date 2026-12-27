@@ -308,6 +308,9 @@ final class Motor {
                 estilo.recortar = 1
                 estilo.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
             }
+            if let z = c.zonaUnida.flatMap({ zonas[$0] }) {
+                estilo.unido = SIMD4<Float>(Float(z.min.x), Float(z.min.y), Float(z.max.x - z.min.x), Float(z.max.y - z.min.y))
+            }
             var fragmento = "alineacion"
             switch c.contenido {
             case .nada, .alineacion:
@@ -321,7 +324,11 @@ final class Motor {
                 if let t = texturas[c.id] {
                     fragmento = "conTextura"
                     cod.setFragmentTexture(t.textura, index: 0)
-                    if let a = c.acomodo, a != Acomodo() {
+                    // Las vinculadas comparten un solo dibujo, con las proporciones de la más grande: en las demás
+                    // llena la superficie en vez de estirarse, para que un círculo siga siendo un círculo.
+                    let suyo = c.acomodo ?? Acomodo()
+                    let a = suyo == Acomodo() && c.vinculo != nil && t.deAbajo ? Acomodo(ajuste: .llenar) : suyo
+                    if a != Acomodo() {
                         let n = c.superficie.tamanoNatural
                         let m = matrizDeAcomodo(a, forma: n.y > 0 ? n.x / n.y : 1,
                                                 contenido: Double(t.textura.width) / Double(max(t.textura.height, 1))).map(Float.init)
@@ -330,9 +337,6 @@ final class Motor {
                     }
                     // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
-                    if c.unida, let g = c.grupo, let z = zonas[g] {
-                        estilo.unido = SIMD4<Float>(Float(z.min.x), Float(z.min.y), Float(z.max.x - z.min.x), Float(z.max.y - z.min.y))
-                    }
                 }
             }
             // Vacía, sin archivo o sin su cuadro todavía (el video abriendo, el shader compilando): no se dibuja
@@ -370,22 +374,28 @@ final class Motor {
                             hora: CFTimeInterval) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         let vigilante = Vigilante.compartido
-        // One Picture: un shader se dibuja una sola vez para todas las unidas de su grupo (con los valores y los
-        // efectos de la primera), del tamaño de la zona que cubren juntas, y cada una muestra su parte.
+        // Las vinculadas, y con One Picture las del grupo con el mismo shader, se dibujan una sola vez con los
+        // valores y los efectos de la primera: así van al mismo tiempo y cuestan como una. Con One Picture, del
+        // tamaño de la zona que cubren juntas (cada una muestra su parte); si no, del de la más grande.
         var compartidas: [String: (textura: any MTLTexture, deAbajo: Bool)] = [:]
+        var mayores: [Int: Punto] = [:]
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
-            var unida: (llave: String, zona: Punto)?
-            if c.unida, let g = c.grupo, let z = zonas[g], case .shader(let ruta) = c.contenido {
-                let llave = "\(g)\u{1F}\(ruta)"
-                if let t = compartidas[llave] {
-                    r[c.id] = t
-                    continue
-                }
-                unida = (llave, z.max - z.min)
+            guard let v = c.vinculo else { continue }
+            let n = c.superficie.tamanoNatural
+            if let m = mayores[v], m.x * m.y >= n.x * n.y { continue }
+            mayores[v] = n
+        }
+        for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
+            // Durante un fundido, las copias de antes (id negativo) comparten entre ellas y no con las nuevas.
+            let llave = c.dibujoCompartido.map { c.id < 0 ? "-\($0)" : $0 }
+            if let llave, let t = compartidas[llave] {
+                r[c.id] = t
+                continue
             }
             // Del tamaño completo de la superficie; si la GPU no alcanza o la superficie tiene Heat Saver, más chico
             // y MetalFX lo agranda. Con Heat Saver, además, se dibuja a menos cuadros por segundo.
-            let natural = unida?.zona ?? c.superficie.tamanoNatural
+            let natural = c.zonaUnida.flatMap { llave == nil ? nil : zonas[$0] }.map { $0.max - $0.min }
+                ?? c.vinculo.flatMap { mayores[$0] } ?? c.superficie.tamanoNatural
             let completo = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica)
             let tamano = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica * vigilante.escalaPorCarga
                                                           * (c.ahorro?.escala ?? 1))
@@ -400,7 +410,7 @@ final class Motor {
                                    rapidez: rapidezDeVideoLook(c, escena: escena.id, revision: revision, hora: hora),
                                    revision: revision, hora: hora).map { ($0, false) }
             case .shader(let ruta):
-                let clave = unida.map { "\(escena.id) unida \($0.llave)" } ?? MotorISF.clave(c.id, escena: escena.id, efecto: false, ruta: ruta)
+                let clave = MotorISF.clave(c, escena: escena.id, efecto: false, ruta: ruta)
                 t = medido(ruta, clave: clave, intervalo: intervalo, hora: hora, tamano: tamano) {
                     isf.textura(ruta, clave: clave, parametros: c.parametros, enlaces: c.enlacesDeAudio, respuestas: c.respuestas, entrada: nil, tamano: tamano,
                                 intervalo: intervalo, revision: revision, hora: hora, comandos: $0)
@@ -416,7 +426,7 @@ final class Motor {
             // Los efectos en orden: cada uno recibe lo que dejó el anterior.
             if var base = t {
                 for e in c.efectos {
-                    let clave = MotorISF.claveDeEfecto(c.id, escena: escena.id, e)
+                    let clave = MotorISF.claveDeEfecto(c, escena: escena.id, e)
                     let a = c.ajustes(de: e)
                     let entrada = base
                     // Mientras un efecto compila, se salta.
@@ -442,7 +452,7 @@ final class Motor {
                 t = (grande, true)
             }
             r[c.id] = t
-            if let u = unida, let t { compartidas[u.llave] = t }
+            if let llave, let t { compartidas[llave] = t }
         }
         return r
     }

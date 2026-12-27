@@ -230,6 +230,7 @@ struct PanelDelIPad: View {
                 // Para las capturas de la nube (simulador): abrir en horizontal y con una superficie ya elegida.
                 guard UserDefaults.standard.bool(forKey: "captura") else { return }
                 if let c = proyecto.mapeo.capas.last { proyecto.seleccion = Toque(c.id) }
+                if let v = UserDefaults.standard.string(forKey: "vinculos") { proyecto.ejemploDeVinculos(unida: v == "unida") }
                 for case let escena as UIWindowScene in UIApplication.shared.connectedScenes
                 where escena.session.role == .windowApplication {
                     escena.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -680,11 +681,11 @@ struct PanelDelIPad: View {
             } label: {
                 Opcion("Group", value: c.grupo ?? "none")
             }
-            if let g = c.grupo, c.superficie.forma != .mascara {
+            if let g = c.grupo, c.vinculo == nil, c.superficie.forma != .mascara {
                 // One Picture: lo que muestra el grupo se ve como una sola imagen sobre todas sus superficies.
                 Toggle(isOn: Binding(get: { c.unida }, set: { si in
                     proyecto.cambiar { m in
-                        for i in m.capas.indices where m.capas[i].grupo == g && m.capas[i].superficie.forma != .mascara {
+                        for i in m.capas.indices where m.capas[i].grupo == g && m.capas[i].vinculo == nil && m.capas[i].superficie.forma != .mascara {
                             m.capas[i].unida = si
                         }
                     }
@@ -813,6 +814,7 @@ struct PanelDelIPad: View {
             Button { viendoShaders = true } label: {
                 Opcion("Gallery", value: "videos, images and shaders")
             }
+            ControlesDeVinculo(capa: c)
             Button { pintar() } label: {
                 Label(Self.esPintura(c.contenido) ? "Paint on It" : "Live Paint", systemImage: "paintbrush.pointed.fill")
                     .frame(maxWidth: .infinity, minHeight: 36)

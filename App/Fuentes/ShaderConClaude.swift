@@ -78,10 +78,12 @@ final class ShaderConClaude {
         let p = Proyecto.compartido
         let ids = p.idsElegidos
         guard let primera = ids.first.flatMap({ p.mapeo.capa($0) }) else { return "Select the surfaces first." }
-        if primera.unida, let g = primera.grupo, p.mapeo.zonasUnidas()[g] != nil {
-            let n = p.mapeo.capas.filter { $0.unida && $0.grupo == g && $0.superficie.forma != .mascara }.count
-            return "Goes on the selected surfaces, as one picture across the \(n) pieces of \(g)."
+        if let g = primera.zonaUnida, p.mapeo.zonasUnidas()[g] != nil {
+            let n = p.mapeo.capas.filter { $0.zonaUnida == g && $0.superficie.forma != .mascara }.count
+            return "Goes on the selected surfaces, as one picture across \(n) pieces."
         }
+        let vinculadas = p.mapeo.vinculadas(primera.id).count
+        if ids.count == 1, vinculadas > 1 { return "Goes on \(primera.nombre) and the \(vinculadas - 1) linked with it." }
         return ids.count == 1 ? "Goes on \(primera.nombre)." : "Goes on the \(ids.count) selected surfaces."
     }
 
@@ -267,9 +269,9 @@ final class ShaderConClaude {
         let capas = ids.compactMap { m.capa($0) }.filter { $0.superficie.forma != .mascara }
         guard let primera = capas.first else { return "" }
         func numero(_ x: Double) -> String { String(format: "%.3f", x) }
-        if primera.unida, let g = primera.grupo, let z = m.zonasUnidas()[g] {
+        if let g = primera.zonaUnida, let z = m.zonasUnidas()[g] {
             let tam = z.max - z.min
-            let piezas = m.capas.filter { $0.unida && $0.grupo == g && !$0.oculta && $0.superficie.forma != .mascara }
+            let piezas = m.capas.filter { $0.zonaUnida == g && !$0.oculta && $0.superficie.forma != .mascara }
             let cajas: [(x: Double, y: Double, w: Double, h: Double)] = piezas.map { c in
                 let (a, b) = (c.superficie.pts.reduce(Punto(.infinity, .infinity)) { pointwiseMin($0, $1) },
                               c.superficie.pts.reduce(Punto(-.infinity, -.infinity)) { pointwiseMax($0, $1) })

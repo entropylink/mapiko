@@ -532,6 +532,43 @@ final class Proyecto {
         }
     }
 
+    /// Vincula varias superficies con `fuente` (ver `Mapeo.vincular`). Los loops que movían lo que mostraban antes las
+    /// otras se quitan: con lo nuevo, se pelearían con los de `fuente`.
+    func vincular(_ ids: Set<Int>, con fuente: Int, unida: Bool) {
+        let yaEstaban = Set(mapeo.vinculadas(fuente))
+        cambiar { $0.vincular(ids, con: fuente, unida: unida) }
+        let nuevas = Set(mapeo.vinculadas(fuente)).subtracting(yaEstaban)
+        let sobran = Set(show.osciladores.filter { o in
+            guard case .parametro(let id, _, _, _) = o.destino else { return false }
+            return nuevas.contains(id)
+        }.map(\.id))
+        if !sobran.isEmpty { cambiarShow { $0.quitarOsciladores(sobran) } }
+        Bitacora.compartido.anotar("Linked \(mapeo.vinculadas(fuente).count) surfaces\(unida ? " as one picture" : "").")
+    }
+
+    /// Para las capturas de la nube: tres cuadros separados con el mismo shader, vinculados.
+    func ejemploDeVinculos(unida: Bool) {
+        var ids: [Int] = []
+        cambiar { m in
+            m.capas = []
+            for x in [-500.0, 0, 500] {
+                ids.append(m.nueva(.cuadro))
+                let centro = m.capas[m.capas.count - 1].superficie.pts.reduce(Punto(0, 0), +) / 4
+                m.capas[m.capas.count - 1].superficie = m.capas[m.capas.count - 1].superficie
+                    .desplazada(m.lienzo / 2 + Punto(x, x / 4) - centro)
+            }
+        }
+        seleccion = Toque(ids[0])
+        if let s = Self.incluidos.first(where: { !$0.efecto }) { try? ponerIncluido(s) }
+        vincular(Set(ids), con: ids[0], unida: unida)
+    }
+
+    /// El loop de un control, esté en esta superficie o en una vinculada con ella.
+    func destinoDeLoop(_ id: Int, efecto: Bool, _ nombre: String) -> AccionMIDI {
+        let opciones = ([id] + mapeo.vinculadas(id)).map { AccionMIDI.parametro(capa: $0, efecto: efecto, nombre: nombre, componente: 0) }
+        return opciones.first { d in show.osciladores.contains { $0.destino == d } } ?? opciones[0]
+    }
+
     /// Para los deslizadores del panel: el recorte de la superficie elegida. Arrastrar uno es un solo paso de deshacer.
     var recorteElegido: Recorte {
         get { elegida?.recorte ?? .completo }
@@ -616,6 +653,9 @@ final class Proyecto {
         var nuevo = mapeo
         cambio(&nuevo)
         guard nuevo != antes else { return }
+        // La timeline graba solo lo que se movió; a las vinculadas les llega también al reproducirla.
+        let pedido = nuevo
+        nuevo.igualarVinculadas(desde: antes)
         let ahora = CACurrentMediaTime()
         if let clave, let g = grupo, g.clave == clave, ahora - g.hora < 1 {
             grupo = (clave, ahora)
@@ -624,7 +664,7 @@ final class Proyecto {
             grupo = clave.map { (clave: $0, hora: ahora) }
         }
         mapeo = nuevo
-        grabar(antes, nuevo)
+        grabar(antes, pedido)
         terminarCambio()
     }
 
@@ -1263,7 +1303,7 @@ final class Proyecto {
         let respuestas = efecto ? c.respuestasDelEfecto : c.respuestas
         var r: [String: AjusteDeSlider] = [:]
         for e in entradas where e.tipo == .float && !e.oculta && senalAutomatica(paraEntrada: e.nombre) == nil {
-            let destino = AccionMIDI.parametro(capa: c.id, efecto: efecto, nombre: e.nombre, componente: 0)
+            let destino = destinoDeLoop(c.id, efecto: efecto, e.nombre)
             r[e.nombre] = AjusteDeSlider(senal: enlaces[e.nombre].flatMap { $0 == .ninguna ? nil : $0 },
                                          respuesta: respuestas[e.nombre],
                                          loop: show.osciladores.first { $0.destino == destino }.map(LoopDeSlider.init))
@@ -1287,22 +1327,17 @@ final class Proyecto {
                 }
             }
         }
+        let destinos = Dictionary(uniqueKeysWithValues: ajustes.keys.map { ($0, destinoDeLoop(id, efecto: efecto, $0)) })
         cambiarShow { s in
             for (n, a) in ajustes {
-                let destino = AccionMIDI.parametro(capa: id, efecto: efecto, nombre: n, componente: 0)
+                guard let destino = destinos[n] else { continue }
                 if let l = a.loop {
                     let o = s.oscilador(para: destino, nombre: "Loop · \(etiquetas[n] ?? n)")
                     if let k = s.osciladores.firstIndex(where: { $0.id == o }) { l.poner(en: &s.osciladores[k]) }
                 } else {
                     let quitados = Set(s.osciladores.filter { $0.destino == destino }.map(\.id))
                     guard !quitados.isEmpty else { continue }
-                    s.osciladores.removeAll { quitados.contains($0.id) }
-                    s.midi.removeAll { m in
-                        switch m.accion {
-                        case .oscilador(let o), .velocidad(let o): quitados.contains(o)
-                        default: false
-                        }
-                    }
+                    s.quitarOsciladores(quitados)
                 }
             }
         }
@@ -1858,9 +1893,9 @@ final class Proyecto {
         case .disparo(let id, let efecto, let nombre):
             guard let c = mapeo.capa(id), let r = Self.ruta(c, efecto: efecto, nombre) else { return }
             if efecto, let fx = c.efectos.first(where: { $0.id == EfectoDeCapa.partir(nombre).id }) {
-                Motor.compartido?.isf.disparar(MotorISF.claveDeEfecto(id, escena: escenas.editada, fx), r.nombre)
+                Motor.compartido?.isf.disparar(MotorISF.claveDeEfecto(c, escena: escenas.editada, fx), r.nombre)
             } else {
-                Motor.compartido?.isf.disparar(MotorISF.clave(id, escena: escenas.editada, efecto: efecto, ruta: r.ruta), r.nombre)
+                Motor.compartido?.isf.disparar(MotorISF.clave(c, escena: escenas.editada, efecto: efecto, ruta: r.ruta), r.nombre)
             }
         case .reproducir:
             if timeline != nil { reproduciendo ? pausar() : reproducir() }
@@ -2014,6 +2049,8 @@ final class Proyecto {
     /// Cada oscilador encendido pone su valor en su destino, como una perilla, sin tocar el mapeo guardado.
     private func aplicarOsciladores(_ m: inout Mapeo, _ hora: CFTimeInterval) {
         guard !show.osciladores.isEmpty else { return }
+        let antes = m
+        defer { m.igualarVinculadas(desde: antes) }
         let p = pulso(hora)
         for o in show.osciladores where o.encendido {
             let v = o.valor(pulso: p, segundos: hora)

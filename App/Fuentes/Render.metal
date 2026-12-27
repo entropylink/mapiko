@@ -188,7 +188,8 @@ static float ruidoSuave(float2 p) {
 
 fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]],
                           texture2d<float> forma [[texture(1)]], sampler muestreo [[sampler(0)]]) {
-    float2 uv = f.uv;
+    // Con One Picture, el dibujo se extiende sobre todas, como en conTextura.
+    float2 uv = e.unido.z > 0.0 ? (f.pix - e.unido.xy) / e.unido.zw : f.uv;
     float t = e.tiempo;
     float3 color = float3(0.0);
     switch (e.generador) {

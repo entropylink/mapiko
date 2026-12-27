@@ -58,6 +58,11 @@ jobs:
             sleep 8
             xcrun simctl io "$UDID" screenshot "capturas/$p.png"
           done
+          for v in cada unida hoja; do
+            xcrun simctl launch --terminate-running-process "$UDID" mx.entropy.mapiko -captura YES -pestanaDelPanel contenido -vinculos "$v"
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "capturas/vinculos-$v.png"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

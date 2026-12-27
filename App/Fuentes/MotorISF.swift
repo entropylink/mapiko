@@ -163,13 +163,13 @@ final class MotorISF {
     /// Lleva el archivo para que, en un fundido entre dos shaders, el que sale siga con su tiempo y su cuadro
     /// anterior. La copia que sale en un fundido (id negativo) usa la clave de su superficie.
     /// Cada escena lleva sus propios estados: una escena y su clon tienen los mismos ids de superficie.
-    static func clave(_ id: Int, escena: Int, efecto: Bool, ruta: String) -> String {
-        "\(escena) \(id < 0 ? -id - 1 : id) \(efecto ? "efecto" : "contenido") \(ruta)"
+    static func clave(_ c: CapaDeMapeo, escena: Int, efecto: Bool, ruta: String) -> String {
+        "\(escena) \(c.dibujoCompartido ?? String(c.id < 0 ? -c.id - 1 : c.id)) \(efecto ? "efecto" : "contenido") \(ruta)"
     }
 
     /// La de un efecto de la superficie: cada efecto de la pila lleva la suya, aunque dos sean el mismo shader.
-    static func claveDeEfecto(_ id: Int, escena: Int, _ e: EfectoDeCapa) -> String {
-        clave(id, escena: escena, efecto: true, ruta: e.id == 0 ? e.ruta : "\(e.ruta) #\(e.id)")
+    static func claveDeEfecto(_ c: CapaDeMapeo, escena: Int, _ e: EfectoDeCapa) -> String {
+        clave(c, escena: escena, efecto: true, ruta: e.id == 0 ? e.ruta : "\(e.ruta) #\(e.id)")
     }
 
     /// Un botón (entrada "event"): vale verdadero en el siguiente cuadro y luego vuelve a falso.
