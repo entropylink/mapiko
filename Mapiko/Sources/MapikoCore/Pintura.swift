@@ -808,7 +808,9 @@ fileprivate func longitud(_ p: Punto) -> Double { (p.x * p.x + p.y * p.y).square
 
 /// De un color a otro (RGB), sin transparencia.
 fileprivate func mezcla(_ a: [Double], _ b: [Double], _ k: Double) -> [Double] {
-    (0..<3).map { a[$0] + (b[$0] - a[$0]) * min(max(k, 0), 1) } + [1]
+    let u: Double = min(max(k, 0), 1)
+    let color: [Double] = (0..<3).map { (i: Int) -> Double in a[i] + (b[i] - a[i]) * u }
+    return color + [1]
 }
 
 /// Junta una semilla con un número en otra semilla.
