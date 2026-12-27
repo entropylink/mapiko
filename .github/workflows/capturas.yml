@@ -64,6 +64,11 @@ jobs:
             sleep 12
             xcrun simctl io "$UDID" screenshot "capturas/vinculos-$v.png"
           done
+          for e in plano pared lienzo pintura; do
+            xcrun simctl launch --terminate-running-process "$UDID" mx.entropy.mapiko -captura YES -pestanaDelPanel contenido -escena "$e" -pincel goo
+            sleep 10
+            xcrun simctl io "$UDID" screenshot "capturas/$e.png"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

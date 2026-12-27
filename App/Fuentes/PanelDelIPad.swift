@@ -50,6 +50,7 @@ struct PanelDelIPad: View {
     /// La pintura abierta en Live Paint, a pantalla completa.
     @State private var pintando: PinturaAbierta?
     @State private var mapeandoConIA = false
+    @State private var enderezando = false
     @State private var creandoConClaude = false
 
     var body: some View {
@@ -123,6 +124,7 @@ struct PanelDelIPad: View {
             .sheet(isPresented: $exportando) {
                 Exportador(url: Proyecto.carpeta) { exportando = false }
             }
+            .sheet(isPresented: $enderezando) { HojaDeLaPared() }
             .sheet(isPresented: $mapeandoConIA) { HojaDeMapeoConIA() }
             .sheet(isPresented: $creandoConClaude) { HojaDeShaderConClaude() }
             .fullScreenCover(item: $pintando) { p in
@@ -231,6 +233,19 @@ struct PanelDelIPad: View {
                 guard UserDefaults.standard.bool(forKey: "captura") else { return }
                 if let c = proyecto.mapeo.capas.last { proyecto.seleccion = Toque(c.id) }
                 if let v = UserDefaults.standard.string(forKey: "vinculos") { proyecto.ejemploDeVinculos(unida: v == "unida") }
+                switch UserDefaults.standard.string(forKey: "escena") {
+                case "plano", "pared":
+                    proyecto.ejemploSinDeformar()
+                    enderezando = UserDefaults.standard.string(forKey: "escena") == "pared"
+                case "pintura":
+                    proyecto.seleccion = nil
+                    pintar()
+                    if let n = pintando?.id { Pinturas.compartido.poner(.ejemplo, en: n, guardar: true) }
+                case "lienzo":
+                    proyecto.seleccion = nil
+                    pintar()
+                default: break
+                }
                 for case let escena as UIWindowScene in UIApplication.shared.connectedScenes
                 where escena.session.role == .windowApplication {
                     escena.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -244,11 +259,7 @@ struct PanelDelIPad: View {
     private var barra: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             HStack(spacing: 10) {
-                Text("MAPIKO")
-                    .font(.headline.weight(.heavy))
-                    .tracking(3)
-                    .foregroundStyle(Marca.lima)
-                    .fixedSize()
+                LogoDeMapiko()
                 if proyecto.show.modoShow {
                     Text("Live")
                         .font(.subheadline.weight(.semibold))
@@ -260,6 +271,7 @@ struct PanelDelIPad: View {
             }
             .accessibilityElement(children: .combine)
         }
+        .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) {
             Button { viendoEstado = true } label: { EstadoDelProyector() }
                 .buttonStyle(.plain)
@@ -301,8 +313,7 @@ struct PanelDelIPad: View {
                         .labelStyle(.titleAndIcon)
                 }
                 .tint(Marca.lima)
-                .disabled(!puedePintar)
-                .help("Live Paint: paint on the selected surface and it's projected as you paint")
+                .help("Live Paint: a blank canvas you paint on while it's projected. It's one more surface, so you can move and resize it")
                 menuDelProyecto
                 Button {
                     if proyecto.show.cues.isEmpty { sinCues = true } else { antesDelShow = true }
@@ -757,7 +768,7 @@ struct PanelDelIPad: View {
             List {
                 contenido(c)
                 ControlesDeVideo(capa: c)
-                if Self.llevaAcomodo(c.contenido), c.zonaUnida == nil {
+                if c.contenido.seAcomoda {
                     acomodo(c)
                 }
                 color(c)
@@ -822,7 +833,6 @@ struct PanelDelIPad: View {
             .buttonStyle(.borderedProminent)
             .tint(Marca.lima)
             .foregroundStyle(Marca.fondo)
-            .disabled(!puedePintar)
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             Button { creandoConClaude = true } label: {
                 Label("Create a Shader with Claude", systemImage: "sparkles")
@@ -1004,11 +1014,12 @@ struct PanelDelIPad: View {
     }
 
     /// Cómo entra el contenido en la figura: llenarla sin deformarse, verse entero o estirarse, y además acercarlo,
-    /// correrlo y girarlo. Va a todas las superficies elegidas.
+    /// correrlo y girarlo. Va a todas las superficies elegidas. Una One Picture solo se acomoda con Don't Distort.
     private func acomodo(_ c: CapaDeMapeo) -> some View {
         let a = c.acomodo ?? Acomodo()
         func poner(_ clave: String, _ cambio: @escaping (inout Acomodo) -> Void) {
-            proyecto.cambiarElegidas(clave: clave.isEmpty ? nil : "\(clave) \(c.id)") { capa in
+            let ids = Set(proyecto.idsElegidos.flatMap(proyecto.mapeo.acomodadasCon))
+            proyecto.cambiarElegidas(clave: clave.isEmpty ? nil : "\(clave) \(c.id)", en: ids) { capa in
                 var n = capa.acomodo ?? Acomodo()
                 cambio(&n)
                 capa.acomodo = n == Acomodo() ? nil : n
@@ -1022,12 +1033,26 @@ struct PanelDelIPad: View {
             }
         }
         return Section {
-            Picker("Fit", selection: Binding(get: { a.ajuste }, set: { aj in poner("") { $0.ajuste = aj } })) {
-                Text("Fill").tag(Ajuste.llenar)
-                Text("Fit").tag(Ajuste.caber)
-                Text("Stretch").tag(Ajuste.estirar)
+            Toggle(isOn: Binding(get: { c.plana }, set: { si in proyecto.cambiar { $0.aplanar(proyecto.idsElegidos, si) } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Don't Distort", systemImage: "squareshape.split.3x3").font(.headline)
+                    Text("Squares stay square, even if the corners aren't exact.")
+                        .font(.subheadline)
+                        .foregroundStyle(Marca.tenue)
+                }
             }
-            .pickerStyle(.segmented)
+            .tint(Marca.lima)
+            if c.plana {
+                Button("Straighten the Wall…", systemImage: "perspective") { enderezando = true }
+            } else if c.zonaUnida == nil {
+                Picker("Fit", selection: Binding(get: { a.ajuste }, set: { aj in poner("") { $0.ajuste = aj } })) {
+                    Text("Fill").tag(Ajuste.llenar)
+                    Text("Fit").tag(Ajuste.caber)
+                    Text("Stretch").tag(Ajuste.estirar)
+                }
+                .pickerStyle(.segmented)
+            }
+            if c.plana || c.zonaUnida == nil {
             // El zoom va de ¼ a 4 en escala logarítmica: el centro del deslizador es 1.
             Aprendible(.ajusteDeCapa(capa: c.id, .zoom), "\(c.nombre) Zoom") {
                 fila("Zoom", String(format: "%.2f×", a.zoom), log2(a.zoom), -2...2, "zoom") { $0.zoom = pow(2, ($1 * 20).rounded() / 20) }
@@ -1043,14 +1068,16 @@ struct PanelDelIPad: View {
                 Button("Center") { poner("") { $0.x = 0; $0.y = 0 } }
                     .disabled(a.x == 0 && a.y == 0)
                 Spacer()
-                Button("Reset") { poner("") { $0 = Acomodo() } }
-                    .disabled(a == Acomodo())
+                Button("Reset") { poner("") { $0 = Acomodo(ajuste: $0.ajuste == .plano ? .plano : .estirar) } }
+                    .disabled(a == Acomodo(ajuste: c.plana ? .plano : .estirar))
             }
             .buttonStyle(.borderless)
+            }
         } header: {
             Text("Fit in Shape")
         } footer: {
-            Text("Fill covers the shape without distorting the content; Fit shows all of it; Stretch makes it match the shape exactly.")
+            Text(c.plana ? "The picture lies flat on the wall and the surface is only a window. If the projector isn't facing the wall straight on, use Straighten the Wall once. Move Content, under the canvas, lets you drag and pinch it."
+                 : "Fill covers the shape without distorting the content; Fit shows all of it; Stretch makes it match the shape exactly, corner by corner.")
         }
     }
 
@@ -1139,13 +1166,6 @@ struct PanelDelIPad: View {
     }
 
     /// Lo que se dibuja en una textura (imagen, video o shader) se puede acomodar dentro de la figura.
-    private static func llevaAcomodo(_ c: Contenido) -> Bool {
-        switch c {
-        case .imagen, .video, .shader, .pintura: true
-        case .nada, .alineacion, .blanco, .generador: false
-        }
-    }
-
     private static func esArchivo(_ c: Contenido) -> Bool {
         switch c {
         case .imagen, .video: true
@@ -1199,27 +1219,30 @@ struct PanelDelIPad: View {
         return "\(m.nx)×\(m.ny)"
     }
 
-    private var puedePintar: Bool {
-        guard let c = proyecto.elegida else { return false }
-        return c.superficie.forma != .mascara && c.superficie.forma != .linea
-    }
-
     private static func esPintura(_ c: Contenido) -> Bool {
         if case .pintura = c { true } else { false }
     }
 
-    /// Live Paint en la superficie elegida: la pintura que ya tiene o una nueva con su forma.
+    /// Live Paint: si la superficie elegida ya tiene una pintura, sigue con ella; si no, un lienzo nuevo con la forma de
+    /// la salida, en su propia superficie. Antes tomaba la forma de la elegida, y en una flaca no había dónde pintar.
     private func pintar() {
-        guard let c = proyecto.elegida, puedePintar else { return }
         let pinturas = Pinturas.compartido
-        if case .pintura(let n) = c.contenido, pinturas.pintura(n) != nil {
+        let l = proyecto.mapeo.lienzo
+        let aspecto = l.y > 0 ? l.x / l.y : 16.0 / 9.0
+        if let c = proyecto.elegida, case .pintura(let n) = c.contenido, let p = pinturas.pintura(n) {
+            // Una vacía de antes, larga o flaca: se le da el lienzo completo.
+            if p.trazos.isEmpty, abs(p.aspecto - aspecto) > 0.01 {
+                pinturas.poner(Pintura(aspecto: aspecto, fondo: p.fondo), en: n, guardar: true)
+                proyecto.cambiar { $0.crecerLienzo(de: .pintura(n), viejo: p.aspecto, a: aspecto) }
+            }
             pintando = PinturaAbierta(id: n, superficie: c.nombre)
             return
         }
-        let t = c.superficie.tamanoNatural
-        let n = pinturas.nueva(aspecto: t.y > 0 && t.x > 0 ? t.x / t.y : 16.0 / 9.0)
-        asignar(.pintura(n), a: c.id)
-        pintando = PinturaAbierta(id: n, superficie: c.nombre)
+        let n = pinturas.nueva(aspecto: aspecto)
+        var id = 0
+        proyecto.cambiar { m in id = m.nuevoLienzo(.pintura(n), nombre: n) }
+        proyecto.seleccion = Toque(id)
+        pintando = PinturaAbierta(id: n, superficie: n)
     }
 
     /// En todas las superficies elegidas.

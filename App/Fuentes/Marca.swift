@@ -27,6 +27,13 @@ nonisolated enum Marca {
     }
 }
 
+/// El logo de Mapiko, para la barra de arriba.
+struct LogoDeMapiko: View {
+    var body: some View {
+        Image("Logo").accessibilityLabel("Mapiko")
+    }
+}
+
 extension View {
     /// Una lista sobre el grafito, con renglones un tono arriba.
     func listaDeMapiko() -> some View {

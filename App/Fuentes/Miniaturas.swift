@@ -373,7 +373,7 @@ struct GaleriaDeShaders: View {
                     if texto.trimmingCharacters(in: .whitespaces).isEmpty {
                         ContentUnavailableView("No \(pestana.rawValue) Yet", systemImage: "photo.on.rectangle",
                                                description: Text(pestana == .pinturas
-                                                                 ? "Choose Paint on a surface to make one."
+                                                                 ? "Tap Paint at the top to make one."
                                                                  : "Add them from Photos or Files."))
                             .padding(.top, 40)
                     } else {

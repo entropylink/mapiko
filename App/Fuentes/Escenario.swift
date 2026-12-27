@@ -117,32 +117,43 @@ struct TiraDeSuperficies: View {
     private func ficha(_ c: CapaDeMapeo, ids: Set<Int>) -> some View {
         let principal = proyecto.seleccion?.id == c.id
         let elegida = ids.contains(c.id)
-        return Button {
-            if proyecto.seleccionMultiple {
-                proyecto.alternarEnSeleccion(c.id)
-            } else {
-                proyecto.seleccion = Toque(c.id)
-            }
-        } label: {
-            HStack(spacing: 6) {
+        return HStack(spacing: 0) {
+            Button {
                 if proyecto.seleccionMultiple {
-                    Image(systemName: elegida ? "checkmark.circle.fill" : "circle")
+                    proyecto.alternarEnSeleccion(c.id)
+                } else {
+                    proyecto.seleccion = Toque(c.id)
                 }
-                Image(systemName: c.oculta ? "eye.slash" : c.superficie.forma.icono)
-                Text(c.nombre).lineLimit(1)
-                if c.bloqueada { Image(systemName: "lock.fill").font(.caption2) }
-                if c.vinculo != nil { Image(systemName: "link").font(.caption2).accessibilityLabel("Linked") }
+            } label: {
+                HStack(spacing: 6) {
+                    if proyecto.seleccionMultiple {
+                        Image(systemName: elegida ? "checkmark.circle.fill" : "circle")
+                    }
+                    Image(systemName: c.oculta ? "eye.slash" : c.superficie.forma.icono)
+                    Text(c.nombre).lineLimit(1)
+                    if c.vinculo != nil { Image(systemName: "link").font(.caption2).accessibilityLabel("Linked") }
+                }
+                .font(.subheadline.weight(elegida ? .semibold : .regular))
+                .foregroundStyle(principal ? Color.black : (c.oculta ? Marca.tenue : .white))
+                .padding(.leading, 14)
+                .frame(minHeight: 40)
+                .contentShape(.rect)
             }
-            .font(.subheadline.weight(elegida ? .semibold : .regular))
-            .foregroundStyle(principal ? Color.black : (c.oculta ? Marca.tenue : .white))
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .background(principal ? Marca.lima : (elegida ? Marca.lima.opacity(0.3) : Marca.fila), in: Capsule())
-            .overlay(Capsule().stroke(elegida && !principal ? Marca.lima : .clear, lineWidth: 1.5))
-            .contentShape(Capsule())
+            .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = c.id })
+            // El candado, a un toque: cerrado, los dedos ya no mueven la superficie.
+            Button { alternarCandado(c, ids: ids) } label: {
+                Image(systemName: c.bloqueada ? "lock.fill" : "lock.open")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(principal ? Color.black.opacity(c.bloqueada ? 1 : 0.5) : (c.bloqueada ? Marca.lima : Marca.tenue))
+                    .frame(width: 44, height: 40)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(c.bloqueada ? "Unlock \(c.nombre)" : "Lock \(c.nombre)")
         }
+        .background(principal ? Marca.lima : (elegida ? Marca.lima.opacity(0.3) : Marca.fila), in: Capsule())
+        .overlay(Capsule().stroke(elegida && !principal ? Marca.lima : .clear, lineWidth: 1.5))
+        .contentShape(Capsule())
         .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { menuDe = c.id })
         .contextMenu { acciones(c, ids: ids) }
         // Dejarla presionada y arrastrarla sobre otra la pone en su lugar (la tira va de la de adelante a la de atrás).
         .draggable(String(c.id))
@@ -165,6 +176,12 @@ struct TiraDeSuperficies: View {
         .accessibilityHint("Double-tap and hold, or tap twice, for more")
     }
 
+    /// Pone o quita el candado. Si es parte de la selección, les toca a todas las elegidas.
+    private func alternarCandado(_ c: CapaDeMapeo, ids: Set<Int>) {
+        let todas = ids.contains(c.id) ? ids : [c.id]
+        proyecto.cambiar { m in for i in m.capas.indices where todas.contains(m.capas[i].id) { m.capas[i].bloqueada = !c.bloqueada } }
+    }
+
     /// Lo del menú de una superficie. Si es parte de la selección, le toca a todas las elegidas.
     @ViewBuilder
     private func acciones(_ c: CapaDeMapeo, ids: Set<Int>) -> some View {
@@ -184,8 +201,7 @@ struct TiraDeSuperficies: View {
                 hecho()
             }
             Button(c.bloqueada ? "Unlock" : "Lock", systemImage: c.bloqueada ? "lock.open" : "lock") {
-                let bloquear = !c.bloqueada
-                proyecto.cambiar { m in for i in m.capas.indices where todas.contains(m.capas[i].id) { m.capas[i].bloqueada = bloquear } }
+                alternarCandado(c, ids: ids)
                 hecho()
             }
             Button("Duplicate", systemImage: "plus.square.on.square") {

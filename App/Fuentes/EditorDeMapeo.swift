@@ -30,7 +30,20 @@ struct EditorDeMapeo: View {
     @State private var dedo: Punto?
     @State private var puntero: Punto?
 
+    /// Move Content: los dedos mueven, giran y acercan lo que muestra la superficie, no la superficie.
+    @State private var moviendoContenido = false
+    @State private var contenidoEnMano: ContenidoEnMano?
+    @State private var eligiendoVinculo = false
+
     private static let zoomMaximo = 24.0
+
+    /// Un dedo que mueve el contenido: de cuáles superficies, cómo estaba todo y dónde empezó.
+    private struct ContenidoEnMano {
+        let ids: [Int]
+        let antes: Mapeo
+        let inicio: Punto
+        var movido = false
+    }
 
     /// Un arrastre en curso: la regla de MapikoCore, el mapeo de antes (para deshacer) y dónde empezó.
     private struct Activo {
@@ -44,7 +57,8 @@ struct EditorDeMapeo: View {
 
     /// Un gesto de dos dedos sobre una superficie: cómo estaba al empezar y lo que lleva cada dedo.
     private struct EnFigura {
-        let arrastre: Arrastre
+        /// Lleva al mapeo el giro (radianes), la escala y el corrimiento de los dedos.
+        let aplicar: (inout Mapeo, Double, Double, Punto) -> Void
         let antes: Mapeo
         var giro = 0.0
         var escala = 1.0
@@ -122,7 +136,11 @@ struct EditorDeMapeo: View {
             }
         }
         // En modo show no hay cómo alejarse: se ve el lienzo completo.
-        .onChange(of: proyecto.show.modoShow) { (zoom, corrimiento) = (1, .zero) }
+        .onChange(of: proyecto.show.modoShow) {
+            (zoom, corrimiento) = (1, .zero)
+            moviendoContenido = false
+        }
+        .sheet(isPresented: $eligiendoVinculo) { HojaDeVinculo(capa: proyecto.elegida.flatMap { $0.superficie.forma == .mascara ? nil : $0 }) }
     }
 
     private func lienzo(_ e: Encuadre, tam: CGSize) -> some View {
@@ -137,6 +155,7 @@ struct EditorDeMapeo: View {
                           width: visible.width / e.escala, height: visible.height / e.escala)
         let editar = !proyecto.show.modoShow
         let enMira = mira && editar ? posicionDeMira : nil
+        let moverContenido = moviendoContenido
         return ZStack {
             ZStack {
                 PreviaMetal(zona: zona)
@@ -167,7 +186,7 @@ struct EditorDeMapeo: View {
                 guard editar else { return }
                 var guias = ctx
                 guias.translateBy(x: e.origen.x, y: e.origen.y)
-                Self.dibujarGuias(&guias, mapeo: mapeo, seleccion: seleccion, escala: e.escala)
+                Self.dibujarGuias(&guias, mapeo: mapeo, seleccion: seleccion, escala: e.escala, conPuntos: !moverContenido)
                 if let m = enMira {
                     Self.dibujarMira(&ctx, en: e.aVista(m), punto: m, tam: tam)
                 }
@@ -249,6 +268,10 @@ struct EditorDeMapeo: View {
             toqueAnulado = nil
             inicioDelToque = g.startLocation
             let inicio = e.aLienzo(g.startLocation)
+            if moviendoContenido {
+                tomarContenido(en: inicio)
+                return
+            }
             // 28 puntos de radio para un dedo, convertidos a pixeles del proyector.
             var toque = proyecto.mapeo.tocar(inicio, radio: 28 / e.escala, elegida: proyecto.seleccion?.id,
                                              punto: proyecto.seleccion?.punto)
@@ -279,6 +302,15 @@ struct EditorDeMapeo: View {
             corrimiento = acotar(CGSize(width: c.width + g.translation.width, height: c.height + g.translation.height), zoom: zoom)
             return
         }
+        if var h = contenidoEnMano {
+            let d = p - h.inicio
+            guard h.movido || ((d * d).sum()).squareRoot() * e.escala >= 3 else { return }
+            h.movido = true
+            contenidoEnMano = h
+            let pared = proyecto.pared
+            proyecto.mover { m in m.moverContenido(h.ids, antes: h.antes, de: h.inicio, a: p, pared: pared) }
+            return
+        }
         if mira { dedo = p }
         guard var a = activo else { return }
         let d = p - a.inicio
@@ -292,8 +324,22 @@ struct EditorDeMapeo: View {
         proyecto.mover { m in arrastre.aplicar(d, en: &m, iman: 14 / e.escala) }
     }
 
+    /// Move Content: el dedo toma lo que muestra la elegida o, si cae en otra, lo de esa. Fuera, recorre el lienzo.
+    private func tomarContenido(en p: Punto) {
+        let mapeo = proyecto.mapeo
+        let debajo = mapeo.capas.reversed().filter { !$0.oculta && $0.contenido.seAcomoda && $0.superficie.contiene(p, holgura: 0) }
+        guard let c = debajo.first(where: { $0.id == proyecto.seleccion?.id }) ?? debajo.first else {
+            if zoom > 1 { paneo = corrimiento }
+            return
+        }
+        if !proyecto.idsElegidos.contains(c.id) || proyecto.seleccion?.punto != nil { proyecto.seleccion = Toque(c.id) }
+        contenidoEnMano = ContenidoEnMano(ids: proyecto.idsElegidos, antes: mapeo, inicio: p)
+    }
+
     private func soltar() {
         if let a = activo, a.movido || a.agregado { proyecto.soltar(antes: a.antes) }
+        if let h = contenidoEnMano, h.movido { proyecto.soltar(antes: h.antes) }
+        contenidoEnMano = nil
         activo = nil
         tocando = false
         paneo = nil
@@ -304,6 +350,8 @@ struct EditorDeMapeo: View {
     /// Cuando entra un segundo dedo, el primero deja lo que movía (vuelve a como estaba) y manda el pellizco.
     private func anularToque() {
         if let a = activo, a.movido || a.agregado { proyecto.mover { $0 = a.antes } }
+        if let h = contenidoEnMano, h.movido { proyecto.mover { $0 = h.antes } }
+        contenidoEnMano = nil
         if tocando { toqueAnulado = inicioDelToque }
         activo = nil
         tocando = false
@@ -314,12 +362,23 @@ struct EditorDeMapeo: View {
     /// Si un gesto de dos dedos va a la superficie elegida: lo decide al empezar, según si los dedos caen en ella.
     private func enLaFigura(_ gesto: String, _ estado: UIGestureRecognizer.State, _ donde: CGPoint?, _ e: Encuadre) -> Bool {
         if estado == .began {
-            guard let donde, let id = proyecto.seleccion?.id, let c = proyecto.mapeo.capa(id), !c.bloqueada, !c.oculta,
+            guard let donde, let id = proyecto.seleccion?.id, let c = proyecto.mapeo.capa(id), !c.oculta,
+                  moviendoContenido ? c.contenido.seAcomoda : !c.bloqueada,
                   c.superficie.contiene(e.aLienzo(donde), holgura: 28 / e.escala) else { return false }
             if enFigura == nil {
                 anularToque()
-                guard let a = Arrastre(proyecto.mapeo, Toque(id), junto: proyecto.idsElegidos) else { return false }
-                enFigura = EnFigura(arrastre: a, antes: proyecto.mapeo)
+                let (antes, ids, pared) = (proyecto.mapeo, proyecto.idsElegidos, proyecto.pared)
+                if moviendoContenido {
+                    let o = c.superficie.centro
+                    enFigura = EnFigura(aplicar: { m, giro, escala, d in
+                        m.moverContenido(ids, antes: antes, de: o, a: o + d, giro: giro, escala: escala, pared: pared)
+                    }, antes: antes)
+                } else {
+                    guard let a = Arrastre(antes, Toque(id), junto: ids) else { return false }
+                    enFigura = EnFigura(aplicar: { m, giro, escala, d in
+                        a.transformar(giro: giro, escala: escala, desplazamiento: d, en: &m)
+                    }, antes: antes)
+                }
             }
             enFigura?.activos.insert(gesto)
             return true
@@ -337,7 +396,7 @@ struct EditorDeMapeo: View {
             enFigura = f
             let escala = encuadre(tamano).escala
             let d = Punto(Double(f.corrido.x) / escala, Double(f.corrido.y) / escala)
-            proyecto.mover { m in f.arrastre.transformar(giro: f.giro, escala: f.escala, desplazamiento: d, en: &m) }
+            proyecto.mover { m in f.aplicar(&m, f.giro, f.escala, d) }
         default:
             f.activos.remove(gesto)
             if f.activos.isEmpty {
@@ -404,15 +463,24 @@ struct EditorDeMapeo: View {
 
     // MARK: Controles
 
-    /// La barra de abajo: qué está elegido, las flechas para afinar (se dejan apretadas para seguir moviendo)
-    /// y lo que cambia cómo se ve el lienzo. Deshacer y rehacer van arriba, en la barra de la app.
+    /// La barra de abajo: qué está elegido, las flechas para afinar (se dejan apretadas para seguir moviendo), lo que
+    /// se le hace al contenido y a las elegidas, y lo que cambia cómo se ve el lienzo. Deshacer y rehacer van arriba,
+    /// en la barra de la app.
     private var controles: some View {
-        // Si cabe, todo en un renglón; si no (iPad en vertical), lo elegido arriba y los interruptores solo con ícono.
+        // Si cabe, todo en un renglón; si no, los botones abajo con su nombre; y si tampoco (iPad en vertical), solo
+        // con su ícono.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 lectura.frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
                 flechas
                 separador
+                interruptores(conNombre: true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    lectura.frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+                    flechas
+                }
                 interruptores(conNombre: true)
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -532,7 +600,24 @@ struct EditorDeMapeo: View {
     @ViewBuilder
     private func interruptores(conNombre: Bool) -> some View {
         HStack(spacing: 6) {
-            interruptor("Weld", "link", $proyecto.soldar, ayuda: "Two corners in the same place move together")
+            interruptor("Don't Distort", "squareshape.split.3x3", Binding(get: { proyecto.elegida?.plana ?? false }, set: { si in
+                proyecto.cambiar { $0.aplanar(proyecto.idsElegidos, si) }
+            }), ayuda: "Squares stay square: the picture lies flat on the wall and the surface is only a window, so its corners don't have to be exact")
+            .disabled(proyecto.elegida.map { $0.superficie.forma == .mascara } ?? true)
+            interruptor("Move Content", "hand.draw", $moviendoContenido,
+                        ayuda: "Drag, pinch and turn the picture inside its surface. The surface stays where it is, even if it's locked")
+            separador
+            interruptor("Weld", "dot.squareshape.split.2x2", $proyecto.soldar, ayuda: "Two corners in the same place move together")
+            interruptor("Link", "link", Binding(get: { proyecto.elegidasVinculadas }, set: { si in
+                if !si {
+                    proyecto.cambiar { $0.desvincular(Set(proyecto.idsElegidos)) }
+                } else if proyecto.idsElegidos.count > 1 {
+                    proyecto.vincularElegidas()
+                } else {
+                    eligiendoVinculo = true
+                }
+            }), ayuda: "Link the selected surfaces: they show the same thing, in sync. With none or one selected, it asks which ones")
+            separador
             interruptor("Crosshair", "scope", $mira, ayuda: "Two lines across the canvas through the exact point you're moving, with its coordinates")
             FotoDeFondo()
         }
@@ -549,6 +634,7 @@ struct EditorDeMapeo: View {
     }
 
     private var descripcion: String {
+        if moviendoContenido { return "Drag to move the picture · pinch to zoom · turn with two fingers" }
         guard let sel = proyecto.seleccion, let c = proyecto.mapeo.capa(sel.id) else { return "Tap a surface to select it" }
         switch sel.punto {
         case .esquina(let k):

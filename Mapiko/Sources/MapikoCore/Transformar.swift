@@ -10,6 +10,8 @@ public enum Ajuste: String, Codable, CaseIterable, Sendable {
     case llenar
     /// Se ve entero sin deformarse; lo que falta queda vacío.
     case caber
+    /// Plano sobre la pared, sin seguir las esquinas: la superficie solo es una ventana (ver Plano.swift).
+    case plano
 }
 
 /// El contenido dentro de su superficie. Sin acomodo (o con el de fábrica) se ve como siempre.
@@ -36,7 +38,7 @@ public func matrizDeAcomodo(_ a: Acomodo, forma: Double, contenido: Double) -> [
     // En unidades del alto de la superficie: el contenido mide (ancho, alto).
     let alto: Double = switch a.ajuste {
     case .estirar: 1
-    case .llenar: max(1, fs / fc)
+    case .llenar, .plano: max(1, fs / fc)
     case .caber: min(1, fs / fc)
     }
     let ancho = a.ajuste == .estirar ? fs : fc * alto

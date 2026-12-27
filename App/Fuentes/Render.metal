@@ -27,8 +27,9 @@ struct Estilo {
     int mascara;        // 0 no es máscara, 1 en gris, 2 en color, 3 en gris invertida, 4 en color invertida
     int recortar;       // 1: la forma con esquinas redondeadas viene en la textura 1, del tamaño del lienzo
     float2 lienzo;      // el tamaño del lienzo en pixeles, para leer esa textura
-    float4 unido;       // One Picture: el rectángulo del lienzo (x, y, ancho, alto) donde se extiende el contenido
-                        // de todo el grupo; ancho 0 = la superficie lleva su contenido entero, como siempre
+    // Don't Distort y One Picture: el contenido va por lugar del lienzo y no por superficie. Los tres renglones de la
+    // matriz que pasa de un pixel del lienzo a (s, t) (ver CajaPlana); planoW en ceros = por superficie, como siempre.
+    float4 planoS, planoT, planoW;
 };
 
 struct Fragmento {
@@ -113,16 +114,23 @@ static float4 premultiplicado(float3 color, Fragmento f, constant Estilo &e, tex
     return listo(color, orilla(f.uv, e) * e.opacidad * dentroDeLaForma(f, e, forma, muestreo), e);
 }
 
+// Qué punto del contenido (0 a 1) cae aquí.
+static float2 lugarDelContenido(Fragmento f, constant Estilo &e) {
+    if (any(e.planoW.xyz != 0.0)) {
+        float3 p = float3(f.pix, 1.0);
+        return float2(dot(e.planoS.xyz, p), dot(e.planoT.xyz, p)) / dot(e.planoW.xyz, p);
+    }
+    float3 uv1 = float3(f.uv, 1.0);
+    return float2(dot(e.acomodoS.xyz, uv1), dot(e.acomodoT.xyz, uv1));
+}
+
 fragment float4 conTextura(Fragmento f [[stage_in]],
                            constant Estilo &e [[buffer(0)]],
                            texture2d<float> textura [[texture(0)]],
                            texture2d<float> forma [[texture(1)]],
                            sampler muestreo [[sampler(0)]]) {
     // Primero cómo entra el contenido en la superficie (llenar, caber, zoom, corrido, girado), luego el recorte.
-    // Con One Picture, el lugar del lienzo decide qué parte se ve: todas las del grupo muestran una sola imagen.
-    float3 uv1 = float3(f.uv, 1.0);
-    float2 ac = e.unido.z > 0.0 ? (f.pix - e.unido.xy) / e.unido.zw
-                                : float2(dot(e.acomodoS.xyz, uv1), dot(e.acomodoT.xyz, uv1));
+    float2 ac = lugarDelContenido(f, e);
     // Fuera del contenido (al caber, alejar o correrlo) queda vacío; con un pixel de orilla suave.
     float2 dentro = smoothstep(float2(-0.5), float2(0.5), min(ac, 1.0 - ac) / max(fwidth(ac), float2(1e-5)));
     float2 st = e.recorte.xy + ac * e.recorte.zw;
@@ -188,8 +196,7 @@ static float ruidoSuave(float2 p) {
 
 fragment float4 generador(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]],
                           texture2d<float> forma [[texture(1)]], sampler muestreo [[sampler(0)]]) {
-    // Con One Picture, el dibujo se extiende sobre todas, como en conTextura.
-    float2 uv = e.unido.z > 0.0 ? (f.pix - e.unido.xy) / e.unido.zw : f.uv;
+    float2 uv = lugarDelContenido(f, e);
     float t = e.tiempo;
     float3 color = float3(0.0);
     switch (e.generador) {
@@ -285,6 +292,23 @@ fragment float4 transicion(Fragmento f [[stage_in]],
     default:  // corte
         return k < 0.5 ? desde.sample(muestreo, uv) : hacia.sample(muestreo, uv);
     }
+}
+
+// La rejilla para enderezar la pared (Straighten the Wall): cuadros y círculos que deben verse cuadrados y redondos.
+// La matriz de planoS, planoT y planoW cuenta en cuadros desde el centro del lienzo.
+fragment float4 rejillaDePared(Fragmento f [[stage_in]], constant Estilo &e [[buffer(0)]]) {
+    float2 q = lugarDelContenido(f, e);
+    float2 w = fwidth(q);
+    float2 d = abs(fract(q + 0.5) - 0.5) / w;
+    float linea = 1.0 - smoothstep(1.0, 2.0, min(d.x, d.y));
+    // Un círculo de dos cuadros de radio en el centro, y uno chico en un cuadro de cada cuatro.
+    float ancho = max(w.x, w.y);
+    float grande = 1.0 - smoothstep(1.5, 3.0, abs(length(q) - 2.0) / ancho);
+    float2 celda = floor(q);
+    float chico = 1.0 - smoothstep(1.0, 2.0, abs(length(fract(q) - 0.5) - 0.35) / ancho);
+    if (fmod(abs(celda.x), 2.0) != 0.0 || fmod(abs(celda.y), 2.0) != 0.0) chico = 0.0;
+    float3 color = float3(0.659, 0.827, 0.0) * linea;
+    return float4(max(color, float3(max(grande, chico))), 1.0);
 }
 
 // Mismo orden y tamaño que PatronDeLuz en Motor.swift.

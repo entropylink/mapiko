@@ -166,11 +166,12 @@ nonisolated enum PintorCG {
     }
 
     /// Una muestra del pincel en una onda, para la barra del lienzo.
-    static func muestra(_ pincel: Pincel, tiempo: Double, color c: [Double], escala: CGFloat) -> CGImage? {
+    static func muestra(_ pincel: Pincel, opciones: OpcionesDePincel? = nil, tiempo: Double, color c: [Double], escala: CGFloat) -> CGImage? {
         var t = Trazo(pincel: pincel == .goma ? .pluma : pincel, puntos: (0...60).map { i in
             let x = Double(i) / 60
             return Punto(0.25 + x * 2.5, 0.5 + 0.22 * sin(x * 2 * .pi))
         }, presiones: (0...60).map { i in 0.4 + 0.6 * sin(Double(i) / 60 * .pi) }, color: c, grosor: 0.1, semilla: 7)
+        t.opciones = opciones
         if pincel == .goma { t.color = [0.5, 0.5, 0.5, 1] }
         let p = Pintura(aspecto: 3, trazos: [t])
         let (w, h) = (Int(150 * escala), Int(50 * escala))
@@ -264,7 +265,7 @@ final class Pinturas {
         }
     }
 
-    /// Una pintura vacía con el aspecto de la superficie donde va. Da su nombre.
+    /// Una pintura vacía con la forma del lienzo del proyector. Da su nombre.
     func nueva(aspecto: Double) -> String {
         var i = 1
         while nombres.contains("Paint \(i)") || cargadas["Paint \(i)"] != nil { i += 1 }
@@ -441,6 +442,19 @@ nonisolated enum Letras {
     }
 }
 
+extension Pintura {
+    /// Para las capturas de la nube: una onda con cada pincel.
+    static var ejemplo: Pintura {
+        let colores = [[1, 1, 1], [1, 0.3, 0.3], [0.66, 0.83, 0], [0.2, 0.9, 1], [1, 0.6, 0.1]]
+        return Pintura(trazos: Pincel.paraPintar.enumerated().map { i, p in
+            let (x, y) = (0.1 + Double(i % 3) * 0.56, 0.12 + Double(i / 3) * 0.19)
+            return Trazo(pincel: p, puntos: (0...50).map { k in
+                Punto(x + Double(k) / 50 * 0.44, y + 0.045 * sin(Double(k) / 50 * 2 * .pi))
+            }, color: colores[i % colores.count] + [1], grosor: 0.022, semilla: UInt32(i + 1))
+        })
+    }
+}
+
 // MARK: El editor
 
 enum Herramienta: Hashable, CaseIterable {
@@ -472,15 +486,52 @@ extension Pincel {
         case .marcador: "Marker"
         case .aerosol: "Spray"
         case .neon: "Neon"
-        case .rayitas: "Dashes"
+        case .rayitas: "Dashed"
         case .sangre: "Blood"
-        case .doble: "Double"
+        case .doble: "Scribbles"
         case .particulas: "Particles"
+        case .capsula: "Particle"
+        case .capsulaMulticolor: "Multicolor"
+        case .goo: "Goo"
+        case .ruidoDeColor: "Color Noise"
+        case .temblor: "Jitter"
+        case .degradado: "Gradient"
+        case .desvanecido: "Faded"
         case .goma: "Eraser"
         }
     }
 
-    static let paraPintar: [Pincel] = [.pluma, .marcador, .aerosol, .neon, .rayitas, .sangre, .doble, .particulas]
+    static let paraPintar: [Pincel] = [.pluma, .marcador, .aerosol, .neon, .rayitas, .capsula, .capsulaMulticolor, .particulas, .goo, .doble,
+                                      .ruidoDeColor, .temblor, .degradado, .desvanecido, .sangre]
+}
+
+extension OpcionDePincel {
+    var nombre: String {
+        switch self {
+        case .redondez: "Corner Radius"
+        case .largo: "Length"
+        case .hueco: "Gap"
+        case .segundoColor: "Second Color"
+        case .ondas: "Waviness"
+        case .largoDeOnda: "Wave Length"
+        case .caida: "Fall Off"
+        case .escala: "Scale"
+        }
+    }
+
+    /// Dónde vive en las opciones y entre qué valores va (el segundo color no es un deslizador).
+    var ajuste: (campo: WritableKeyPath<OpcionesDePincel, Double>, rango: ClosedRange<Double>)? {
+        switch self {
+        case .redondez: (\.redondez, 0...1)
+        case .largo: (\.largo, 0.5...30)
+        case .hueco: (\.hueco, 0...15)
+        case .ondas: (\.ondas, 0...2)
+        case .largoDeOnda: (\.largoDeOnda, 0.2...4)
+        case .caida: (\.caida, 0...1)
+        case .escala: (\.escala, 0.1...2)
+        case .segundoColor: nil
+        }
+    }
 }
 
 extension Movimiento {
@@ -524,8 +575,20 @@ final class EditorDePintura {
     private(set) var pintura: Pintura
     var herramienta = Herramienta.pincel
     var pincel = Pincel.pluma {
-        didSet { if pincel != oldValue { movimiento = pincel.movimientoNatural } }
+        didSet {
+            guard pincel != oldValue else { return }
+            movimiento = pincel.movimientoNatural
+            opciones = OpcionesDePincel(de: pincel)
+        }
     }
+    /// Las propias del pincel (largo, ondas, segundo color…).
+    var opciones = OpcionesDePincel(de: .pluma)
+    /// La goma quita el trazo entero que toca, en vez de pintar un hueco.
+    var borraEnteros = false
+    /// Cuánto se acerca el lienzo en el iPad (no cambia lo que se proyecta).
+    var zoom = 1.0
+    /// Ya se tocó el lienzo: el letrero de "pinta aquí" sobra.
+    private(set) var empezada = false
     var figura = Figura.rectangulo
     var relleno = false
     var color = Color.white
@@ -539,6 +602,8 @@ final class EditorDePintura {
     private(set) var adelante: [Pintura] = []
     @ObservationIgnored private var enCurso: Trazo?
     @ObservationIgnored private var inicio: Punto?
+    /// Lo que va quedando mientras la goma quita trazos enteros.
+    @ObservationIgnored private var borrando: Pintura?
 
     init(nombre: String) {
         self.nombre = nombre
@@ -559,6 +624,7 @@ final class EditorDePintura {
         t.velocidad = velocidad
         t.intensidad = intensidad
         t.senal = borra ? nil : senal
+        t.opciones = borra || pincel.opciones.isEmpty ? nil : opciones
         return t
     }
 
@@ -570,7 +636,19 @@ final class EditorDePintura {
         return t
     }
 
+    /// Quita los trazos que toca la goma en `p`.
+    private func quitar(en p: Punto) {
+        while let i = borrando?.trazo(en: p, radio: max(grosor * 1.25, 0.01)) { borrando?.quitar(i) }
+    }
+
     func empezar(_ p: Punto, presion: Double) {
+        empezada = true
+        if herramienta == .goma, borraEnteros {
+            borrando = pintura
+            quitar(en: p)
+            publicar()
+            return
+        }
         switch herramienta {
         case .pincel, .goma:
             enCurso = nuevo([p], presiones: [presion])
@@ -584,6 +662,11 @@ final class EditorDePintura {
     }
 
     func seguir(_ ps: [(Punto, Double)]) {
+        if let antes = borrando {
+            for (p, _) in ps { quitar(en: p) }
+            if borrando != antes { publicar() }
+            return
+        }
         guard var t = enCurso else { return }
         if herramienta == .figura, let a = inicio, let b = ps.last?.0 {
             enCurso = deFigura(a, b)
@@ -600,6 +683,11 @@ final class EditorDePintura {
     }
 
     func terminar() {
+        if let b = borrando {
+            borrando = nil
+            if b != pintura { confirmar(b) }
+            return
+        }
         guard let t = enCurso else { return }
         enCurso = nil
         inicio = nil
@@ -611,11 +699,12 @@ final class EditorDePintura {
     func cancelar() {
         enCurso = nil
         inicio = nil
+        borrando = nil
         publicar()
     }
 
     private func publicar() {
-        var p = pintura
+        var p = borrando ?? pintura
         if let t = enCurso { p.trazos.append(t) }
         Pinturas.compartido.poner(p, en: nombre, guardar: false)
     }
@@ -640,6 +729,15 @@ final class EditorDePintura {
         atras.append(pintura)
         pintura = p
         Pinturas.compartido.poner(p, en: nombre, guardar: true)
+    }
+
+    /// El lienzo crece a la forma `aspecto`. Lo de antes del cambio ya no se puede deshacer: era otra hoja.
+    func agrandar(a aspecto: Double) {
+        pintura.cambiarAspecto(aspecto)
+        atras = []
+        adelante = []
+        zoom = 1
+        Pinturas.compartido.poner(pintura, en: nombre, guardar: true)
     }
 
     func borrarTodo() {
@@ -684,8 +782,10 @@ final class EditorDePintura {
 
 // MARK: El lienzo
 
-/// Lo que se ve en el lienzo es el mismo cuadro que va al proyector, y aquí llegan los toques y el Pencil.
-final class VistaDeLienzo: UIView {
+/// Lo que se ve en el lienzo es el mismo cuadro que va al proyector, y aquí llegan los toques y el Pencil. La vista
+/// ocupa todo el hueco y la hoja va al centro: se puede entrar y salir de la hoja sin cortar el trazo. Con dos dedos
+/// se acerca y se mueve.
+final class VistaDeLienzo: UIView, UIGestureRecognizerDelegate {
     var nombre = ""
     var alEmpezar: ((Punto, Double) -> Void)?
     var alSeguir: (([(Punto, Double)]) -> Void)?
@@ -693,16 +793,37 @@ final class VistaDeLienzo: UIView {
     var alCancelar: (() -> Void)?
     /// Con la herramienta de texto: un toque dice dónde va.
     var alTocar: ((Punto) -> Void)?
+    var alHacerZoom: ((Double) -> Void)?
     var soloToque = false
+    var aspecto = 16.0 / 9.0 { didSet { if aspecto != oldValue { setNeedsLayout() } } }
+    private(set) var zoom = 1.0
+    /// Cuánto se corrió el centro de la hoja.
+    private var corrido = CGPoint.zero
+    private var hoja = CGRect.zero
+    private let capa = CALayer()
     private var enlace: CADisplayLink?
     private weak var tocando: UITouch?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
-        backgroundColor = .black
-        layer.contentsGravity = .resize
-        layer.magnificationFilter = .linear
+        clipsToBounds = true
+        capa.backgroundColor = UIColor.black.cgColor
+        capa.borderColor = UIColor(white: 1, alpha: 0.4).cgColor
+        capa.borderWidth = 1.5
+        capa.contentsGravity = .resize
+        capa.magnificationFilter = .linear
+        layer.addSublayer(capa)
+        let pellizco = UIPinchGestureRecognizer(target: self, action: #selector(pellizcar))
+        let dosDedos = UIPanGestureRecognizer(target: self, action: #selector(correr))
+        dosDedos.minimumNumberOfTouches = 2
+        dosDedos.maximumNumberOfTouches = 2
+        for g in [pellizco, dosDedos] {
+            g.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            g.delaysTouchesEnded = false
+            g.delegate = self
+            addGestureRecognizer(g)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -717,51 +838,121 @@ final class VistaDeLienzo: UIView {
         enlace = e
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        acomodar()
+    }
+
+    /// La hoja, con un margen, lo más grande que cabe, y luego el zoom.
+    private func acomodar() {
+        let a = max(aspecto, 0.05)
+        let ancho = max(min(bounds.width - 32, (bounds.height - 32) * a), 1) * zoom
+        let t = CGSize(width: ancho, height: ancho / a)
+        // Acercada no se puede sacar de la vista; al 100 % queda al centro.
+        func tope(_ mide: CGFloat, _ cabe: CGFloat) -> CGFloat { zoom > 1 ? max((mide - cabe) / 2 + 40, 0) : 0 }
+        let (mx, my) = (tope(t.width, bounds.width), tope(t.height, bounds.height))
+        corrido = CGPoint(x: min(max(corrido.x, -mx), mx), y: min(max(corrido.y, -my), my))
+        hoja = CGRect(x: bounds.midX + corrido.x - t.width / 2, y: bounds.midY + corrido.y - t.height / 2, width: t.width, height: t.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        capa.frame = hoja
+        CATransaction.commit()
+    }
+
+    func ponerZoom(_ z: Double) {
+        guard z != zoom else { return }
+        zoom = z
+        acomodar()
+    }
+
+    @objc private func pellizcar(_ g: UIPinchGestureRecognizer) {
+        guard g.state == .changed, g.numberOfTouches > 1 else { return }
+        let nuevo = min(max(zoom * Double(g.scale), 1), 8)
+        g.scale = 1
+        // Lo que está entre los dedos se queda entre los dedos.
+        let k = CGFloat(nuevo / zoom)
+        let q = g.location(in: self)
+        corrido.x = (q.x - bounds.midX) * (1 - k) + corrido.x * k
+        corrido.y = (q.y - bounds.midY) * (1 - k) + corrido.y * k
+        zoom = nuevo
+        acomodar()
+        alHacerZoom?(nuevo)
+    }
+
+    @objc private func correr(_ g: UIPanGestureRecognizer) {
+        guard g.state == .changed else { return }
+        let d = g.translation(in: self)
+        g.setTranslation(.zero, in: self)
+        corrido.x += d.x
+        corrido.y += d.y
+        acomodar()
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otro: UIGestureRecognizer) -> Bool { true }
+
+    /// La palma apoyada mientras se pinta con el Pencil no mueve la hoja.
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { tocando?.type != .pencil }
+
     @objc private func cuadro() {
         let pinturas = Pinturas.compartido
         let senales = pinturas.oye(nombre) ? (Motor.compartido?.isf.senalesDeAudio() ?? [:]) : [:]
         if let img = pinturas.imagen(nombre, hora: CACurrentMediaTime(), senales: senales) {
-            layer.contents = img
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            capa.contents = img
+            CATransaction.commit()
         }
     }
 
     private func puntos(_ t: UITouch, _ e: UIEvent?) -> [(Punto, Double)] {
-        let h = max(Double(bounds.height), 1)
+        let h = max(Double(hoja.height), 1)
         return (e?.coalescedTouches(for: t) ?? [t]).map { c in
             let p = c.location(in: self)
             let presion = c.type == .pencil && c.maximumPossibleForce > 0
                 ? min(Double(c.force / c.maximumPossibleForce) * 1.6, 1) : 1
-            return (Punto(Double(p.x) / h, Double(p.y) / h), presion)
+            return (Punto(Double(p.x - hoja.minX) / h, Double(p.y - hoja.minY) / h), presion)
         }
+    }
+
+    private func soltar() {
+        tocando = nil
+        if !soloToque { alCancelar?() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard tocando == nil, let t = touches.first else { return }
-        guard let primero = puntos(t, event).first else { return }
-        if soloToque {
-            alTocar?(primero.0)
+        if let t = tocando {
+            // Un segundo dedo es para acercar: el trazo que empezó el primero no cuenta.
+            if t.type == .direct, touches.contains(where: { $0.type == .direct }) { soltar() }
             return
         }
+        // Dos dedos que llegan juntos tampoco pintan.
+        guard let t = touches.first(where: { $0.type == .pencil }) ?? (touches.count == 1 ? touches.first : nil),
+              event?.allTouches?.contains(where: { $0 !== t && $0.type == .direct && t.type == .direct && $0.phase != .ended && $0.phase != .cancelled }) != true,
+              let primero = puntos(t, event).first else { return }
         tocando = t
-        alEmpezar?(primero.0, primero.1)
+        if !soloToque { alEmpezar?(primero.0, primero.1) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = tocando, touches.contains(t) else { return }
+        guard !soloToque, let t = tocando, touches.contains(t) else { return }
         alSeguir?(puntos(t, event))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = tocando, touches.contains(t) else { return }
-        alSeguir?(puntos(t, event))
+        let ps = puntos(t, event)
         tocando = nil
+        if soloToque {
+            if let p = ps.last { alTocar?(p.0) }
+            return
+        }
+        alSeguir?(ps)
         alTerminar?()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = tocando, touches.contains(t) else { return }
-        tocando = nil
-        alCancelar?()
+        soltar()
     }
 }
 
@@ -776,18 +967,21 @@ private struct Lienzo: UIViewRepresentable {
         v.alSeguir = { [editor] in editor.seguir($0) }
         v.alTerminar = { [editor] in editor.terminar() }
         v.alCancelar = { [editor] in editor.cancelar() }
+        v.alHacerZoom = { [editor] in editor.zoom = $0 }
         return v
     }
 
     func updateUIView(_ v: VistaDeLienzo, context: Context) {
         v.soloToque = editor.herramienta == .texto
+        v.aspecto = editor.pintura.aspecto
+        v.ponerZoom(editor.zoom)
         v.alTocar = alTocar
     }
 }
 
 // MARK: La pantalla
 
-/// Pantalla completa: herramientas a la izquierda, el lienzo al centro (con la forma de la superficie) y los
+/// Pantalla completa: herramientas a la izquierda, el lienzo al centro (con la forma de la salida) y los
 /// ajustes del pincel a la derecha. Lo que se pinta sale por el proyector al momento.
 struct PantallaDePintura: View {
     let superficie: String
@@ -798,7 +992,10 @@ struct PantallaDePintura: View {
     @State private var limpiando = false
 
     init(nombre: String, superficie: String, alCerrar: @escaping () -> Void) {
-        _editor = State(initialValue: EditorDePintura(nombre: nombre))
+        let e = EditorDePintura(nombre: nombre)
+        // Para las capturas de la nube: el pincel que se enseña elegido.
+        if let p = UserDefaults.standard.string(forKey: "pincel").flatMap(Pincel.init) { e.pincel = p }
+        _editor = State(initialValue: e)
         self.superficie = superficie
         self.alCerrar = alCerrar
     }
@@ -858,6 +1055,17 @@ struct PantallaDePintura: View {
             Button { editor.rehacer() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(editor.adelante.isEmpty)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
+            if angosto {
+                Button {
+                    let viejo = editor.pintura.aspecto
+                    editor.agrandar(a: aspectoDeSalida)
+                    Proyecto.compartido.cambiar { $0.crecerLienzo(de: .pintura(editor.nombre), viejo: viejo, a: aspectoDeSalida) }
+                } label: {
+                    Label("Bigger Canvas", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .tint(Marca.lima)
+                .help("Give this painting a canvas shaped like the projector. What you already painted stays where it is on the wall")
+            }
             Menu {
                 Button("Transparent") { editor.ponerFondo(nil) }
                 Button("Black") { editor.ponerFondo([0, 0, 0, 1]) }
@@ -874,6 +1082,14 @@ struct PantallaDePintura: View {
         .frame(height: 56)
         .background(Marca.alto)
     }
+
+    private var aspectoDeSalida: Double {
+        let l = Proyecto.compartido.mapeo.lienzo
+        return l.y > 0 ? l.x / l.y : 16.0 / 9.0
+    }
+
+    /// Pinturas de antes, con la forma de una superficie larga o flaca.
+    private var angosto: Bool { abs(log(max(editor.pintura.aspecto, 0.01) / aspectoDeSalida)) > 0.2 }
 
     private var colorActual: [Double] {
         var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (1, 1, 1, 1)
@@ -903,17 +1119,33 @@ struct PantallaDePintura: View {
     }
 
     private var lienzo: some View {
-        GeometryReader { g in
-            let a = max(editor.pintura.aspecto, 0.05)
-            let caja = CGSize(width: g.size.width - 32, height: g.size.height - 32)
-            let ancho = min(caja.width, caja.height * a)
-            Lienzo(editor: editor) { p in
-                texto = ""
-                textoEn = p
+        Lienzo(editor: editor) { p in
+            texto = ""
+            textoEn = p
+        }
+        .overlay {
+            if editor.pintura.trazos.isEmpty, !editor.empezada {
+                VStack(spacing: 6) {
+                    Text("Paint here with your finger or the Pencil").font(.title3.weight(.semibold))
+                    Text("Pinch to zoom. Move and resize it later like any surface.").font(.callout)
+                }
+                .foregroundStyle(Marca.tenue)
+                .allowsHitTesting(false)
             }
-            .frame(width: ancho, height: ancho / a)
-            .overlay(Rectangle().strokeBorder(Marca.fila, lineWidth: 1).allowsHitTesting(false))
-            .position(x: g.size.width / 2, y: g.size.height / 2)
+        }
+        .overlay(alignment: .bottom) {
+            if editor.zoom > 1.01 {
+                Button { editor.zoom = 1 } label: {
+                    Label("\(Int((editor.zoom * 100).rounded())) %", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .monospacedDigit()
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Marca.alto, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 14)
+                .accessibilityLabel("Zoom back to the whole canvas")
+            }
         }
         .background(Marca.lienzo)
     }
@@ -924,7 +1156,9 @@ struct PantallaDePintura: View {
             switch editor.herramienta {
             case .goma:
                 titulo("Eraser")
-                Text("Erases anything below it, even what moves.").font(.callout).foregroundStyle(Marca.tenue)
+                Toggle("Erase Whole Strokes", isOn: $editor.borraEnteros).tint(Marca.lima)
+                Text(editor.borraEnteros ? "Touch a stroke and all of it goes away." : "Erases anything below it, even what moves.")
+                    .font(.callout).foregroundStyle(Marca.tenue)
                 tamano
             case .figura:
                 titulo("Shape")
@@ -973,6 +1207,7 @@ struct PantallaDePintura: View {
         }
         tamano
         deslizador("Opacity", $editor.opacidad, 0.05...1, texto: "\(Int((editor.opacidad * 100).rounded())) %")
+        opcionesDelPincel
         titulo("Motion")
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
             ForEach(Movimiento.allCases, id: \.self) { m in
@@ -986,7 +1221,8 @@ struct PantallaDePintura: View {
                 .buttonStyle(.plain)
             }
         }
-        deslizador("Speed", $editor.velocidad, 0.1...4, texto: String(format: "%.1f×", editor.velocidad))
+        deslizador("Speed", $editor.velocidad, 0...4,
+                   texto: editor.velocidad < 0.001 ? "Still" : String(format: "%.1f×", editor.velocidad))
         deslizador("Amount", $editor.intensidad, 0...3, texto: String(format: "%.1f×", editor.intensidad))
         Menu {
             Button("Off") { editor.senal = nil }
@@ -1022,6 +1258,50 @@ struct PantallaDePintura: View {
             .font(.caption).foregroundStyle(Marca.tenue)
     }
 
+    /// Lo propio de cada pincel, con los nombres de siempre: Length, Waviness, Second Color…
+    @ViewBuilder
+    private var opcionesDelPincel: some View {
+        if !editor.pincel.opciones.isEmpty {
+            HStack {
+                titulo("\(editor.pincel.nombre) Options")
+                Spacer()
+                Button("Reset") { editor.opciones = OpcionesDePincel(de: editor.pincel) }
+                    .disabled(editor.opciones == OpcionesDePincel(de: editor.pincel))
+            }
+            ForEach(editor.pincel.opciones, id: \.self) { o in
+                if let a = o.ajuste {
+                    let v = editor.opciones[keyPath: a.campo]
+                    deslizador(o.nombre, Binding(get: { editor.opciones[keyPath: a.campo] }, set: { editor.opciones[keyPath: a.campo] = $0 }), a.rango,
+                               texto: o == .largo || o == .hueco ? String(format: "%.1f×", v) : "\(Int((v * 100).rounded())) %")
+                } else {
+                    segundoColor
+                }
+            }
+        }
+    }
+
+    private var segundoColor: some View {
+        HStack {
+            Text(OpcionDePincel.segundoColor.nombre)
+            Spacer()
+            if editor.opciones.color2 != nil {
+                Button("None") { editor.opciones.color2 = nil }
+            }
+            ColorPicker("Second Color", selection: Binding(
+                get: {
+                    guard let c = editor.opciones.color2, c.count > 2 else { return .clear }
+                    return Color(.sRGB, red: c[0], green: c[1], blue: c[2])
+                },
+                set: { nuevo in
+                    var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (1, 1, 1, 1)
+                    UIColor(nuevo).getRed(&r, green: &g, blue: &b, alpha: &a)
+                    editor.opciones.color2 = [r, g, b].map { min(max(Double($0), 0), 1) }
+                }), supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: 44, height: 44)
+        }
+    }
+
     private var tamano: some View {
         deslizador("Size", $editor.grosor, 0.002...0.08, texto: "\(Int((editor.grosor * 1000).rounded()))")
     }
@@ -1040,14 +1320,14 @@ struct PantallaDePintura: View {
     /// Las muestras quietas, pintadas una sola vez.
     private static var quietas: [Pincel: CGImage] = [:]
 
-    private static func muestra(_ p: Pincel, tiempo: Double, seMueve: Bool) -> CGImage? {
+    private static func muestra(_ p: Pincel, opciones: OpcionesDePincel, tiempo: Double, seMueve: Bool) -> CGImage? {
         if !seMueve, let q = quietas[p] { return q }
-        let img = PintorCG.muestra(p, tiempo: seMueve ? tiempo : 1, color: [1, 1, 1, 1], escala: 2)
+        let img = PintorCG.muestra(p, opciones: seMueve ? opciones : nil, tiempo: seMueve ? tiempo : 1, color: [1, 1, 1, 1], escala: 2)
         if !seMueve { quietas[p] = img }
         return img
     }
 
-    /// Los ocho pinceles; el elegido se mueve como se va a ver.
+    /// Los pinceles; el elegido se mueve como se va a ver.
     private func pinceles(_ titulo: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             self.titulo(titulo)
@@ -1057,7 +1337,7 @@ struct PantallaDePintura: View {
                     ForEach(Pincel.paraPintar, id: \.self) { p in
                         Button { editor.pincel = p } label: {
                             VStack(spacing: 2) {
-                                if let img = Self.muestra(p, tiempo: t, seMueve: editor.pincel == p) {
+                                if let img = Self.muestra(p, opciones: editor.opciones, tiempo: t, seMueve: editor.pincel == p) {
                                     Image(decorative: img, scale: 2).resizable().scaledToFit().frame(height: 40)
                                 }
                                 Text(p.nombre).font(.caption.weight(.medium))

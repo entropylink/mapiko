@@ -45,7 +45,8 @@ struct ControlesDeVinculo: View {
             .padding(.vertical, 4)
             .sheet(isPresented: $eligiendo) { HojaDeVinculo(capa: capa) }
         } else {
-            Button { eligiendo = true } label: {
+            // Con varias elegidas ya se sabe cuáles: se vinculan de una vez. La hoja es para cuando falta elegirlas.
+            Button { if elegidas > 1 { proyecto.vincularElegidas() } else { eligiendo = true } } label: {
                 Label(elegidas > 1 ? "Link These \(elegidas) Surfaces" : "Put on More Surfaces", systemImage: "link")
                     .frame(maxWidth: .infinity, minHeight: 36)
             }
@@ -58,23 +59,27 @@ struct ControlesDeVinculo: View {
 }
 
 /// En qué superficies va lo mismo que en `capa`, y si cada una lo muestra completo o entre todas forman una imagen.
-private struct HojaDeVinculo: View {
-    let capa: CapaDeMapeo
+/// Sin `capa` (no hay ninguna elegida), se marcan todas las que van juntas y muestran lo de la primera que tenga algo.
+struct HojaDeVinculo: View {
+    let capa: CapaDeMapeo?
     @Environment(\.dismiss) private var cerrar
     @State private var elegidas: Set<Int>
     @State private var unida: Bool
     private let proyecto = Proyecto.compartido
 
-    init(capa: CapaDeMapeo) {
+    init(capa: CapaDeMapeo?) {
         self.capa = capa
         let p = Proyecto.compartido
-        _elegidas = State(initialValue: Set(p.mapeo.vinculadas(capa.id) + p.idsElegidos).subtracting([capa.id]))
-        _unida = State(initialValue: capa.vinculo != nil && capa.unida)
+        _elegidas = State(initialValue: capa.map { Set(p.mapeo.vinculadas($0.id) + p.idsElegidos).subtracting([$0.id]) } ?? [])
+        _unida = State(initialValue: capa.map { $0.vinculo != nil && $0.unida } ?? false)
     }
 
     var body: some View {
-        let otras = proyecto.mapeo.capas.reversed().filter { $0.id != capa.id && $0.superficie.forma != .mascara }
-        let puestas = otras.filter { elegidas.contains($0.id) }.count
+        let otras = proyecto.mapeo.capas.reversed().filter { $0.id != capa?.id && $0.superficie.forma != .mascara }
+        let marcadas = otras.filter { elegidas.contains($0.id) }
+        let puestas = marcadas.count
+        let fuente = capa ?? marcadas.first { $0.contenido != .nada } ?? marcadas.first
+        let total = puestas + (capa == nil ? 0 : 1)
         NavigationStack {
             List {
                 Section("How It Shows") {
@@ -85,13 +90,13 @@ private struct HojaDeVinculo: View {
                 }
                 Section {
                     if otras.isEmpty {
-                        Text("There's only this surface. Add more in the Surfaces tab first.")
+                        Text(capa == nil ? "No surfaces yet. Add some in the Surfaces tab first." : "There's only this surface. Add more in the Surfaces tab first.")
                             .foregroundStyle(Marca.tenue)
                     }
                     ForEach(otras) { c in renglon(c) }
                 } header: {
                     HStack {
-                        Text("Show \(capa.contenido.nombre) On")
+                        Text(fuente.map { "Show \($0.contenido.nombre) On" } ?? "Which Ones")
                         Spacer()
                         if otras.count > 1 {
                             Button(puestas == otras.count ? "Select None" : "Select All") {
@@ -102,7 +107,7 @@ private struct HojaDeVinculo: View {
                         }
                     }
                 } footer: {
-                    Text("They take the content, effects, sound and color of \(capa.nombre), and keep their shape. Undo brings back what they had.")
+                    Text("They take the content, effects, sound and color of \(fuente?.nombre ?? "the first one that shows something"), and keep their shape. Undo brings back what they had.")
                 }
             }
             .listaDeMapiko()
@@ -113,11 +118,11 @@ private struct HojaDeVinculo: View {
                     Button("Cancel") { cerrar() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(puestas == 0 ? "Link" : "Link \(puestas + 1)") {
-                        proyecto.vincular(Set(otras.map(\.id)).intersection(elegidas), con: capa.id, unida: unida)
+                    Button(total < 2 ? "Link" : "Link \(total)") {
+                        if let fuente { proyecto.vincular(Set(marcadas.map(\.id)), con: fuente.id, unida: unida) }
                         cerrar()
                     }
-                    .disabled(puestas == 0)
+                    .disabled(total < 2)
                 }
             }
         }

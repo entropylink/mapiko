@@ -202,6 +202,8 @@ final class Proyecto {
     /// Foto del lugar tomada desde el proyector, para trazar encima. Solo se ve en el iPad.
     private(set) var fondo: UIImage?
     var fondoOpacidad = 0.6
+    /// Cómo pega el proyector en la pared: endereza el contenido con Don't Distort en todo el show.
+    var pared = Pared()
     /// Un video recién importado con avisos, para preguntar si se convierte.
     var videoConAvisos: VideoConAvisos?
     /// El video que se está convirtiendo y cuánto lleva (0 a 1).
@@ -271,6 +273,7 @@ final class Proyecto {
         var escenas: Escenas?
         var salida: ModoDeSalida
         var fondoOpacidad: Double?
+        var pared: Pared?
     }
 
     static var carpeta: URL { URL.documentosDeMapiko.appending(path: "Proyecto.mapiko", directoryHint: .isDirectory) }
@@ -385,6 +388,7 @@ final class Proyecto {
                 escenas = g.escenas ?? Escenas(primera: g.mapeo)
                 salida = g.salida
                 fondoOpacidad = g.fondoOpacidad ?? 0.6
+                pared = g.pared ?? Pared()
             } catch {
                 registro.error("mapeo.json ilegible, se empieza de cero: \(error.localizedDescription, privacy: .public)")
                 apartarIlegible(Self.archivo)
@@ -546,6 +550,21 @@ final class Proyecto {
         Bitacora.compartido.anotar("Linked \(mapeo.vinculadas(fuente).count) surfaces\(unida ? " as one picture" : "").")
     }
 
+    /// Link directo: vincula las elegidas sin preguntar, con lo que muestra la principal (o, si está vacía, la de más
+    /// arriba que muestre algo). Las que ya estaban vinculadas con ella siguen.
+    func vincularElegidas() {
+        let sirven = mapeo.capas.reversed().filter { idsElegidos.contains($0.id) && $0.superficie.forma != .mascara }
+        let conAlgo = sirven.filter { $0.contenido != .nada }
+        guard sirven.count > 1, let f = conAlgo.first(where: { $0.id == seleccion?.id }) ?? conAlgo.first ?? sirven.first else { return }
+        vincular(Set(sirven.map(\.id) + mapeo.vinculadas(f.id)), con: f.id, unida: f.unida)
+    }
+
+    /// Si todas las elegidas ya van vinculadas entre ellas (con una sola, si va vinculada con otras).
+    var elegidasVinculadas: Bool {
+        guard let c = elegida, c.vinculo != nil else { return false }
+        return Set(idsElegidos).isSubset(of: mapeo.vinculadas(c.id))
+    }
+
     /// Para las capturas de la nube: tres cuadros separados con el mismo shader, vinculados.
     func ejemploDeVinculos(unida: Bool) {
         var ids: [Int] = []
@@ -561,6 +580,25 @@ final class Proyecto {
         seleccion = Toque(ids[0])
         if let s = Self.incluidos.first(where: { $0.fs.lastPathComponent == "ondas.fs" }) { try? ponerIncluido(s) }
         vincular(Set(ids), con: ids[0], unida: unida)
+    }
+
+    /// Para las capturas de la nube: el mismo cuadro chueco dos veces, el de la izquierda estirado y el de la derecha con
+    /// Don't Distort, y uno más con candado.
+    func ejemploSinDeformar() {
+        var ids: [Int] = []
+        cambiar { m in
+            m.capas = []
+            for (x, ajuste) in [(140.0, Ajuste.estirar), (1010, .plano)] {
+                ids.append(m.nueva(.cuadro, contenido: .generador(.anillos)))
+                let i = m.capas.count - 1
+                m.capas[i].superficie.pts = [Punto(0, 0), Punto(770, 130), Punto(690, 560), Punto(60, 700)].map { $0 + Punto(x, 90) }
+                m.capas[i].acomodo = Acomodo(ajuste: ajuste)
+            }
+            ids.append(m.nueva(.cuadro, contenido: .generador(.ondas)))
+            m.capas[2].superficie.pts = [Punto(300, 840), Punto(1620, 840), Punto(1620, 1040), Punto(300, 1040)]
+            m.capas[2].bloqueada = true
+        }
+        seleccion = Toque(ids[1])
     }
 
     /// El loop de un control, esté en esta superficie o en una vinculada con ella.
@@ -595,7 +633,7 @@ final class Proyecto {
         guardadoPendiente?.cancel()
         guardadoPendiente = nil
         escenas.guardar(mapeo, en: escenas.editada)
-        escribir(Guardado(formato: 1, mapeo: mapeo, escenas: escenas, salida: salida, fondoOpacidad: fondoOpacidad), en: Self.archivo)
+        escribir(Guardado(formato: 1, mapeo: mapeo, escenas: escenas, salida: salida, fondoOpacidad: fondoOpacidad, pared: pared), en: Self.archivo)
     }
 
     /// Escribe el mapeo y el show y espera a que estén en el disco: al irse la app al fondo, o antes de copiar o

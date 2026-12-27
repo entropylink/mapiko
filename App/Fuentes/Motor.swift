@@ -28,7 +28,17 @@ private struct Estilo {
     var mascara: Int32 = 0
     var recortar: Int32 = 0
     var lienzo = SIMD2<Float>(1, 1)
-    var unido = SIMD4<Float>(0, 0, 0, 0)
+    var planoS = SIMD4<Float>(0, 0, 0, 0)
+    var planoT = SIMD4<Float>(0, 0, 0, 0)
+    var planoW = SIMD4<Float>(0, 0, 0, 0)
+
+    /// El contenido va por lugar del lienzo: `m` es la matriz de 3×3 de `CajaPlana.matriz`.
+    mutating func poner(plano m: [Double]) {
+        let f = m.map(Float.init)
+        planoS = SIMD4<Float>(f[0], f[1], f[2], 0)
+        planoT = SIMD4<Float>(f[3], f[4], f[5], 0)
+        planoW = SIMD4<Float>(f[6], f[7], f[8], 0)
+    }
 }
 
 /// Mismo orden y tamaño que `PatronDeLuz` en Render.metal: lo que proyecta el AI mapping mientras escanea.
@@ -65,6 +75,8 @@ private struct Llave: Hashable {
 final class Motor {
     /// Mientras el AI mapping escanea, todas las salidas proyectan esto en lugar del show.
     static var patron: PatronDeLuz?
+    /// Mientras se endereza la pared, todas las salidas proyectan la rejilla en lugar del show.
+    static var enderezando = false
     /// `nil` solo si no hay GPU de Metal, lo que no pasa en un iPad real.
     static let compartido: Motor? = Motor()
     static let formato = MTLPixelFormat.bgra8Unorm
@@ -147,8 +159,9 @@ final class Motor {
         dm.sAddressMode = .clampToEdge
         dm.tAddressMode = .clampToEdge
         var tuberias: [String: [Mezcla: MTLRenderPipelineState]] = [:]
-        for f in ["conTextura", "blanco", "alineacion", "generador", "tapa", "patronDeLuz"] {
-            for mezcla in Mezcla.allCases where (f != "tapa" && f != "patronDeLuz") || mezcla == .normal {
+        let sinMezcla: Set = ["tapa", "patronDeLuz", "rejillaDePared"]
+        for f in ["conTextura", "blanco", "alineacion", "generador", "tapa", "patronDeLuz", "rejillaDePared"] {
+            for mezcla in Mezcla.allCases where !sinMezcla.contains(f) || mezcla == .normal {
                 guard let t = tuberia(f, mezcla) else { return nil }
                 tuberias[f, default: [:]][mezcla] = t
             }
@@ -249,7 +262,12 @@ final class Motor {
                         zona: CGRect?, comandos: any MTLCommandBuffer) {
         let mapeo = escena.mapeo
         let zonas = mapeo.zonasUnidas()
-        let texturas = texturasDe(escena, zonas: zonas, revision: revision, hora: hora)
+        let pared = Proyecto.compartido.pared
+        // Don't Distort: dónde va plano el contenido de cada una.
+        let cajas = Dictionary(mapeo.capas.filter { $0.plana && !$0.oculta && $0.superficie.forma != .mascara }.compactMap { c in
+            mapeo.cajaPlana(c.id, pared: pared).map { (c.id, $0) }
+        }, uniquingKeysWith: { a, _ in a })
+        let texturas = texturasDe(escena, zonas: zonas, cajas: cajas, revision: revision, hora: hora)
         let senales: [Senal: Double] = mapeo.capas.contains { $0.colorConAudio.map { $0 != .ninguna } ?? false }
             ? isf.senalesDeAudio() : [:]
         let pase = MTLRenderPassDescriptor()
@@ -268,6 +286,19 @@ final class Motor {
             cod.setRenderPipelineState(tuberia("patronDeLuz", .normal))
             cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
             cod.setFragmentBytes(&p, length: MemoryLayout<PatronDeLuz>.stride, index: 0)
+            cod.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16,
+                                      indexBuffer: q.indices, indexBufferOffset: 0)
+            cod.endEncoding()
+            return
+        }
+        if Motor.enderezando, let q = cuadroDe(mapeo.lienzo) {
+            var estilo = Estilo(forma: 0, difuminado: 0)
+            let cuadro = mapeo.lienzo.y / 9
+            let m = pared.matriz(mapeo.lienzo)
+            estilo.poner(plano: m.prefix(6).map { $0 / cuadro } + m.suffix(3))
+            cod.setRenderPipelineState(tuberia("rejillaDePared", .normal))
+            cod.setVertexBuffer(q.vertices, offset: 0, index: 0)
+            cod.setFragmentBytes(&estilo, length: MemoryLayout<Estilo>.stride, index: 0)
             cod.drawIndexedPrimitives(type: .triangle, indexCount: 6, indexType: .uint16,
                                       indexBuffer: q.indices, indexBufferOffset: 0)
             cod.endEncoding()
@@ -309,7 +340,19 @@ final class Motor {
                 estilo.lienzo = SIMD2<Float>(Float(mapeo.lienzo.x), Float(mapeo.lienzo.y))
             }
             if let z = c.zonaUnida.flatMap({ zonas[$0] }) {
-                estilo.unido = SIMD4<Float>(Float(z.min.x), Float(z.min.y), Float(z.max.x - z.min.x), Float(z.max.y - z.min.y))
+                let n = z.max - z.min
+                estilo.poner(plano: [1 / n.x, 0, -z.min.x / n.x, 0, 1 / n.y, -z.min.y / n.y, 0, 0, 1])
+            }
+            // Cómo entra un contenido de esa proporción: plano sobre la pared o acomodado en la superficie.
+            func acomodar(_ a: Acomodo, _ proporcion: Double) {
+                if let caja = cajas[c.id] {
+                    estilo.poner(plano: caja.matriz(a, contenido: proporcion))
+                } else if a != Acomodo() {
+                    let n = c.superficie.tamanoNatural
+                    let m = matrizDeAcomodo(a, forma: n.y > 0 ? n.x / n.y : 1, contenido: proporcion).map(Float.init)
+                    estilo.acomodoS = SIMD4<Float>(m[0], m[1], m[2], 0)
+                    estilo.acomodoT = SIMD4<Float>(m[3], m[4], m[5], 0)
+                }
             }
             var fragmento = "alineacion"
             switch c.contenido {
@@ -320,6 +363,8 @@ final class Motor {
             case .generador(let g):
                 fragmento = "generador"
                 estilo.generador = Int32(Generador.allCases.firstIndex(of: g) ?? 0)
+                // Un generador no tiene proporciones: cuenta como un cuadrado, para que sus anillos salgan redondos.
+                acomodar(c.acomodo ?? Acomodo(), 1)
             case .imagen, .video, .shader, .pintura:
                 if let t = texturas[c.id] {
                     fragmento = "conTextura"
@@ -328,13 +373,7 @@ final class Motor {
                     // llena la superficie en vez de estirarse, para que un círculo siga siendo un círculo.
                     let suyo = c.acomodo ?? Acomodo()
                     let a = suyo == Acomodo() && c.vinculo != nil && t.deAbajo ? Acomodo(ajuste: .llenar) : suyo
-                    if a != Acomodo() {
-                        let n = c.superficie.tamanoNatural
-                        let m = matrizDeAcomodo(a, forma: n.y > 0 ? n.x / n.y : 1,
-                                                contenido: Double(t.textura.width) / Double(max(t.textura.height, 1))).map(Float.init)
-                        estilo.acomodoS = SIMD4<Float>(m[0], m[1], m[2], 0)
-                        estilo.acomodoT = SIMD4<Float>(m[3], m[4], m[5], 0)
-                    }
+                    acomodar(a, Double(t.textura.width) / Double(max(t.textura.height, 1)))
                     // Lo que dibujó un shader tiene la fila de abajo primero: se lee de abajo hacia arriba.
                     if t.deAbajo { estilo.recorte = SIMD4<Float>(Float(r.x), Float(1 - r.y), Float(r.ancho), Float(-r.alto)) }
                 }
@@ -370,8 +409,8 @@ final class Motor {
 
     /// La textura de cada superficie con imagen, video o shader, con sus efectos encima si tiene. Los shaders y
     /// los efectos se dibujan aquí, antes de empezar a dibujar las superficies.
-    private func texturasDe(_ escena: EscenaADibujar, zonas: [String: (min: Punto, max: Punto)], revision: Int,
-                            hora: CFTimeInterval) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
+    private func texturasDe(_ escena: EscenaADibujar, zonas: [String: (min: Punto, max: Punto)], cajas: [Int: CajaPlana],
+                            revision: Int, hora: CFTimeInterval) -> [Int: (textura: any MTLTexture, deAbajo: Bool)] {
         var r: [Int: (textura: any MTLTexture, deAbajo: Bool)] = [:]
         let vigilante = Vigilante.compartido
         // Las vinculadas, y con One Picture las del grupo con el mismo shader, se dibujan una sola vez con los
@@ -381,7 +420,7 @@ final class Motor {
         var mayores: [Int: Punto] = [:]
         for c in escena.mapeo.capas where !c.oculta && c.superficie.forma != .mascara {
             guard let v = c.vinculo else { continue }
-            let n = c.superficie.tamanoNatural
+            let n = cajas[c.id]?.tamano ?? c.superficie.tamanoNatural
             if let m = mayores[v], m.x * m.y >= n.x * n.y { continue }
             mayores[v] = n
         }
@@ -394,7 +433,7 @@ final class Motor {
             }
             // Del tamaño completo de la superficie; si la GPU no alcanza o la superficie tiene Heat Saver, más chico
             // y MetalFX lo agranda. Con Heat Saver, además, se dibuja a menos cuadros por segundo.
-            let natural = c.zonaUnida.flatMap { llave == nil ? nil : zonas[$0] }.map { $0.max - $0.min }
+            let natural = (c.vinculo == nil || c.unida ? cajas[c.id]?.tamano : nil) ?? c.zonaUnida.flatMap { llave == nil ? nil : zonas[$0] }.map { $0.max - $0.min }
                 ?? c.vinculo.flatMap { mayores[$0] } ?? c.superficie.tamanoNatural
             let completo = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica)
             let tamano = Self.tamanoDeShader(natural, escala: vigilante.escalaTermica * vigilante.escalaPorCarga

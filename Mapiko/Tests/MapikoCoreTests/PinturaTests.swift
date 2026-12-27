@@ -135,6 +135,85 @@ func guardar() throws {
     #expect(try JSONDecoder().decode(Contenido.self, from: JSONEncoder().encode(c)) == c)
 }
 
+@Test("una pintura de antes, sin opciones, se abre; las de cada pincel cambian lo que se ve")
+func opcionesDePincel() throws {
+    let viejo = #"{"pincel":"rayitas","puntos":[[0.1,0.5],[0.9,0.5]],"color":[1,1,1,1],"grosor":0.02,"movimiento":"avanzar","velocidad":1,"intensidad":1,"cerrado":false,"relleno":false,"semilla":3}"#
+    let t = try JSONDecoder().decode(Trazo.self, from: Data(viejo.utf8))
+    #expect(t.opciones == nil)
+    #expect(try JSONDecoder().decode(OpcionesDePincel.self, from: Data("{}".utf8)) == OpcionesDePincel())
+    for p in Pincel.allCases {
+        let base = trazo(p)
+        for op in p.opciones {
+            var (a, b) = (base, base)
+            var (oa, ob) = (OpcionesDePincel(de: p), OpcionesDePincel(de: p))
+            switch op {
+            case .redondez: (oa.redondez, ob.redondez) = (0, 1)
+            case .largo: (oa.largo, ob.largo) = (2, 8)
+            case .hueco: (oa.hueco, ob.hueco) = (1, 6)
+            case .segundoColor: (oa.color2, ob.color2) = ([1, 0, 0], [0, 1, 0])
+            case .ondas: (oa.ondas, ob.ondas) = (0, 1)
+            case .largoDeOnda: (oa.largoDeOnda, ob.largoDeOnda) = (0.5, 3)
+            case .caida: (oa.caida, ob.caida) = (0, 1)
+            case .escala: (oa.escala, ob.escala) = (0.1, 1)
+            }
+            (a.opciones, b.opciones) = (oa, ob)
+            #expect(primitivas(de: a, en: 1.5) != primitivas(de: b, en: 1.5), "\(p) \(op)")
+        }
+    }
+}
+
+@Test("con velocidad 0 cualquier pincel se queda quieto y no pide cuadros")
+func velocidadCero() {
+    for p in Pincel.allCases {
+        var t = trazo(p)
+        t.velocidad = 0
+        #expect(t.cuadrosPorSegundo == 0, "\(p)")
+        #expect(primitivas(de: t, en: 0) == primitivas(de: t, en: 7.3), "\(p)")
+        #expect(!primitivas(de: t, en: 0).primitivas.isEmpty, "\(p)")
+    }
+}
+
+@Test("la cápsula corre por el trazo y da la vuelta; en una figura cerrada nunca falta")
+func capsulaCorre() {
+    let t = trazo(.capsula)
+    let a = puntos(primitivas(de: t, en: 0.5)), b = puntos(primitivas(de: t, en: 0.8))
+    #expect(!a.isEmpty && !b.isEmpty && a != b)
+    // Va sobre la línea, no más lejos que su grosor.
+    for p in a { #expect(ene().contains { ((($0 - p) * ($0 - p)).sum()).squareRoot() < 0.03 }) }
+    var c = Trazo(pincel: .capsulaMulticolor, puntos: Figura.elipse.contorno(de: Punto(0.2, 0.2), a: Punto(0.8, 0.8)).puntos,
+                  color: [0, 1, 1, 1], grosor: 0.02, semilla: 1)
+    c.cerrado = true
+    var colores = Set<[Double]>()
+    for i in 0..<60 {
+        let r = primitivas(de: c, en: Double(i) * 0.1).primitivas
+        #expect(!r.isEmpty)
+        for case .linea(_, _, let k) in r { colores.insert(k) }
+    }
+    #expect(colores.count > 10)
+}
+
+@Test("borrar un trazo entero: el de más arriba bajo el dedo, y la goma sola se va")
+func borrarTrazo() {
+    let raya = { (y: Double, p: Pincel) in Trazo(pincel: p, puntos: [Punto(0.1, y), Punto(0.9, y)], color: [1, 1, 1, 1], grosor: 0.02, semilla: 1) }
+    var p = Pintura(trazos: [raya(0.3, .pluma), raya(0.31, .neon), raya(0.3, .goma), raya(0.7, .pluma)])
+    #expect(p.trazo(en: Punto(0.5, 0.31), radio: 0.01) == 1)
+    #expect(p.trazo(en: Punto(0.5, 0.5), radio: 0.01) == nil)
+    p.quitar(1)
+    #expect(p.trazo(en: Punto(0.5, 0.31), radio: 0.01) == 0)
+    p.quitar(0)
+    p.quitar(1)
+    #expect(p.trazos.isEmpty)
+    var q = Pintura(aspecto: 0.1, trazos: [raya(0.5, .pluma)])
+    q.cambiarAspecto(1.7)
+    #expect(abs(q.trazos[0].puntos[0].x - 0.9) < 1e-12)
+    // De una tira larga a un lienzo normal: se encoge parejo y todo queda adentro.
+    var l = Pintura(aspecto: 10, trazos: [Trazo(pincel: .pluma, puntos: [Punto(0, 0), Punto(10, 1)], color: [1, 1, 1, 1], grosor: 0.1, semilla: 1)])
+    l.cambiarAspecto(2)
+    #expect(abs(l.trazos[0].puntos[0].x) < 1e-12 && abs(l.trazos[0].puntos[0].y - 0.4) < 1e-12)
+    #expect(abs(l.trazos[0].puntos[1].x - 2) < 1e-12 && abs(l.trazos[0].puntos[1].y - 0.6) < 1e-12)
+    #expect(abs(l.trazos[0].grosor - 0.02) < 1e-12)
+}
+
 /// Con MAPIKO_VOLCADO=carpeta, escribe cuadros de cada pincel en JSON para verlos (ver herramientas).
 @Test("volcado de cuadros para revisarlos a ojo")
 func volcado() throws {
